@@ -1,0 +1,266 @@
+// Typed wrappers around the Rust commands. Field names mirror the Rust structs (camelCase).
+
+import { invoke } from "@tauri-apps/api/core";
+
+export type ModSource = "core" | "dlc" | "local" | "workshop" | "steamCmd";
+
+export interface Dependency {
+  id: string;
+  name?: string | null;
+  workshopId?: string | null;
+  url?: string | null;
+  alternatives?: string[];
+}
+
+export interface ModInfo {
+  id: string;
+  packageId: string;
+  name: string;
+  authors: string[];
+  description: string;
+  url?: string | null;
+  modVersion?: string | null;
+  supportedVersions: string[];
+  supportsCurrent: boolean;
+  source: ModSource;
+  path: string;
+  folder: string;
+  workshopId?: string | null;
+  preview?: string | null;
+  icon?: string | null;
+  dependencies: Dependency[];
+  loadAfter: string[];
+  loadBefore: string[];
+  incompatibleWith: string[];
+  timeUpdated?: number | null;
+  size?: number | null;
+  problem?: string | null;
+}
+
+export interface ScanResult {
+  mods: ModInfo[];
+  problems: { path: string; message: string }[];
+  millis: number;
+}
+
+export interface ProfileEntry {
+  id: string;
+  workshopId?: string | null;
+  name?: string | null;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  mods: ProfileEntry[];
+  isolated: boolean;
+  launchArgs: string;
+  notes: string;
+  created: number;
+  modified: number;
+  lastLaunched?: number | null;
+}
+
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  modCount: number;
+  isolated: boolean;
+  modified: number;
+  lastLaunched?: number | null;
+}
+
+export interface GameEnv {
+  steamRoot?: string | null;
+  gameDir?: string | null;
+  workshopDir?: string | null;
+  configDir?: string | null;
+  versionFull?: string | null;
+  version: string;
+  exe?: string | null;
+  problems: string[];
+}
+
+export type SortMethod = "alphabetical" | "keepOrder";
+
+export interface Settings {
+  gameDir?: string | null;
+  workshopDir?: string | null;
+  configDir?: string | null;
+  steamcmdPath?: string | null;
+  activeProfile?: string | null;
+  sortMethod: SortMethod;
+  useCommunityRules: boolean;
+  launchArgs: string;
+  applyOnSave: boolean;
+}
+
+export interface RulesInfo {
+  communityCount: number;
+  communityTimestamp: number;
+  communityFromDownload: boolean;
+  userCount: number;
+  useCommunity: boolean;
+}
+
+export interface Rule {
+  loadAfter: string[];
+  loadBefore: string[];
+  incompatibleWith: string[];
+  loadTop: boolean;
+  loadBottom: boolean;
+}
+
+export type Severity = "info" | "warning" | "error";
+export type IssueKind =
+  | "notInstalled"
+  | "missingDependency"
+  | "incompatible"
+  | "loadOrder"
+  | "wrongVersion"
+  | "duplicate"
+  | "unusable";
+export type RuleSource = "community" | "dependency" | "about" | "user" | "builtin";
+
+export interface Issue {
+  severity: Severity;
+  kind: IssueKind;
+  modId: string;
+  otherId?: string | null;
+  installed: boolean;
+  workshopId?: string | null;
+  source?: RuleSource | null;
+  message: string;
+}
+
+export interface IgnoredRule {
+  before: string;
+  after: string;
+  source: RuleSource;
+  cycle: string[];
+}
+
+export interface SortResult {
+  order: string[];
+  moved: number;
+  ignored: IgnoredRule[];
+}
+
+export interface WorkshopItem {
+  id: string;
+  found: boolean;
+  title: string;
+  previewUrl?: string | null;
+  timeUpdated?: number | null;
+  timeCreated?: number | null;
+  fileSize?: number | null;
+  subscriptions?: number | null;
+  favorited?: number | null;
+  appId?: number | null;
+  tags: string[];
+  description: string;
+}
+
+export interface SteamCmdInfo {
+  path: string;
+  installed: boolean;
+}
+
+export interface DownloadOutcome {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface SteamOutcome {
+  id: string;
+  ok: boolean;
+  installed: boolean;
+  message: string;
+}
+
+export interface SubscribedItem {
+  id: string;
+  installed: boolean;
+  needsUpdate: boolean;
+  downloading: boolean;
+}
+
+/** Progress from the Steam worker, relayed as `steam-progress` events. */
+export type SteamEvent =
+  | { event: "ready" | "done" }
+  | { event: "error"; message: string }
+  | { event: "result"; id: string; ok: boolean; message: string }
+  | { event: "progress"; id: string; downloaded: number; total: number }
+  | { event: "installed"; id: string; folder: string }
+  | { event: "pending"; id: string }
+  | { event: "item"; id: string; installed: boolean; needsUpdate: boolean; downloading: boolean };
+
+export interface InitData {
+  env: GameEnv;
+  settings: Settings;
+  scan: ScanResult;
+  profiles: ProfileSummary[];
+  profile: Profile;
+  rules: RulesInfo;
+  gameList?: string[] | null;
+  steamcmd: SteamCmdInfo;
+}
+
+export interface ProfileChange {
+  profile: Profile;
+  profiles: ProfileSummary[];
+  appliedTo?: string | null;
+}
+
+export const api = {
+  init: () => invoke<InitData>("init"),
+  rescan: () => invoke<ScanResult>("rescan"),
+  readGameList: () => invoke<string[] | null>("read_game_list"),
+  checkOrder: (ids: string[]) => invoke<Issue[]>("check_order", { ids }),
+  autoSort: (ids: string[], method?: SortMethod) => invoke<SortResult>("auto_sort", { ids, method }),
+  rulesInfo: () => invoke<RulesInfo>("rules_info"),
+  updateCommunityRules: () => invoke<RulesInfo>("update_community_rules"),
+  getUserRule: (id: string) => invoke<Rule>("get_user_rule", { id }),
+  setUserRule: (id: string, rule: Rule) => invoke<RulesInfo>("set_user_rule", { id, rule }),
+  getProfile: (id: string) => invoke<Profile>("get_profile", { id }),
+  saveProfile: (profile: Profile) => invoke<ProfileChange>("save_profile", { profile }),
+  applyProfile: (id: string) => invoke<string>("apply_profile", { id }),
+  launchGame: (id: string) => invoke<string>("launch_game", { id }),
+  createProfile: (req: { name: string; from: string; isolated: boolean; copySettings: boolean }) =>
+    invoke<ProfileChange>("create_profile", { req }),
+  renameProfile: (id: string, name: string) => invoke<ProfileChange>("rename_profile", { id, name }),
+  deleteProfile: (id: string) => invoke<ProfileSummary[]>("delete_profile", { id }),
+  setActiveProfile: (id: string) => invoke<ProfileChange>("set_active_profile", { id }),
+  exportProfileCode: (id: string) => invoke<string>("export_profile_code", { id }),
+  exportProfileFile: (id: string, path: string) => invoke<void>("export_profile_file", { id, path }),
+  importProfile: (req: { kind: "code" | "file" | "collection"; value: string; name?: string; isolated: boolean }) =>
+    invoke<ProfileChange>("import_profile", { req }),
+  openProfileFolder: (id: string) => invoke<void>("open_profile_folder", { id }),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  detectPaths: () => invoke<GameEnv>("detect_paths"),
+  workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),
+  workshopShow: (x: number, y: number, width: number, height: number, url?: string) =>
+    invoke<void>("workshop_show", { x, y, width, height, url }),
+  workshopHide: () => invoke<void>("workshop_hide"),
+  workshopNavigate: (url: string) => invoke<void>("workshop_navigate", { url }),
+  workshopHistory: (action: "back" | "forward" | "reload") => invoke<void>("workshop_history", { action }),
+  openInSteam: (workshopId: string) => invoke<void>("open_in_steam", { workshopId }),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  steamcmdSetup: () => invoke<SteamCmdInfo>("steamcmd_setup"),
+  steamcmdDownload: (ids: string[]) => invoke<DownloadOutcome[]>("steamcmd_download", { ids }),
+  steamcmdInfo: () => invoke<SteamCmdInfo>("steamcmd_info"),
+  steamStatus: () => invoke<SubscribedItem[]>("steam_status"),
+  steamSubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_subscribe", { ids }),
+  steamUnsubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_unsubscribe", { ids }),
+  steamUpdate: (ids: string[]) => invoke<SteamOutcome[]>("steam_update", { ids }),
+};
+
+export const workshopUrl = (id: string) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`;
+
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return JSON.stringify(e);
+}

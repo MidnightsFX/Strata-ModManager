@@ -1,0 +1,41 @@
+[package]
+name = "steam-mod-manager"
+version = "0.1.0"
+description = "A fast mod manager for Steam Workshop games, starting with RimWorld."
+authors = ["Carl Creeden-Stutz"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "smm_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "unstable"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+roxmltree = "0.20"
+rayon = "1"
+ureq = { version = "2", features = ["json"] }
+flate2 = "1"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+junction = "1"
+# Subscribing through the Steam client. Only the short-lived worker process loads it; see
+# build.rs for how steam_api64.dll is delay-loaded.
+steamworks = "0.13"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+panic = "abort"
