@@ -4,8 +4,6 @@
 use crate::profiles::ProfileEntry;
 use crate::util::{Ctx, Res};
 use roxmltree::{Document, Node};
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 fn find<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
@@ -54,16 +52,7 @@ pub fn entries_from_xml(xml: &str) -> Res<Vec<ProfileEntry>> {
 /// A save's mod list sits in `<meta>` at the top; saves can be hundreds of MB, so only
 /// the start of the file is read.
 pub fn entries_from_save(path: &Path) -> Res<Vec<ProfileEntry>> {
-    let mut buf = Vec::new();
-    File::open(path)
-        .ctx(|| format!("Could not open {}", path.display()))?
-        .take(4 * 1024 * 1024)
-        .read_to_end(&mut buf)
-        .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&buf);
-    let start = text.find("<meta>").ok_or("This save has no <meta> section.")?;
-    let end = text[start..].find("</meta>").ok_or("This save's <meta> section is cut off.")? + start + "</meta>".len();
-    entries_from_xml(&text[start..end])
+    entries_from_xml(super::saves::Head::read(path)?.meta()?)
 }
 
 pub fn entries_from_file(path: &Path) -> Res<Vec<ProfileEntry>> {

@@ -4,6 +4,7 @@ use crate::issues::{self, Issue};
 use crate::model::{Catalog, ModSource};
 use crate::profiles::{self, ExportFile, Profile, ProfileEntry, ProfileSummary, EXPORT_FORMAT};
 use crate::rimworld::game::{self, GameEnv, APP_ID};
+use crate::rimworld::saves::{self, SaveFolder, SaveSummary};
 use crate::rimworld::{import, modsconfig, scan};
 use crate::rules::{self, Rule, RulesInfo};
 use crate::settings::{Settings, SortMethod};
@@ -11,7 +12,7 @@ use crate::sorter::{self, SortResult};
 use crate::steam::client;
 use crate::steam::steamcmd::{self, DownloadOutcome, SteamCmdInfo};
 use crate::steam::webapi::{self, WorkshopItem};
-use crate::util::{now, read_json, split_args, workshop_id_from, write_json, Res};
+use crate::util::{now, read_json, split_args, workshop_id_from, write_json, Ctx, Res};
 use crate::workshop_view;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -364,10 +365,18 @@ pub async fn launch_game(app: AppHandle, id: String) -> Res<String> {
 pub struct CreateRequest {
     name: String,
     /// "base" (game and expansions), "game" (the game's current list) or a profile id to copy.
+    /// Ignored when `save` is set.
     from: String,
     isolated: bool,
-    /// For isolated profiles: copy the game's mod settings into the new data folder.
+    /// For isolated profiles: copy mod settings into the new data folder, from the profile
+    /// being copied, the save's own data folder, or else the game's.
     copy_settings: bool,
+    /// A save (`.rws`) whose mod list the profile starts with.
+    #[serde(default)]
+    save: Option<String>,
+    /// For isolated profiles made from a save: copy the save into the profile to play on there.
+    #[serde(default)]
+    copy_save: bool,
 }
 
 #[tauri::command]
@@ -378,23 +387,33 @@ pub async fn create_profile(app: AppHandle, req: CreateRequest) -> Res<ProfileCh
             let g = state.lock();
             (g.env.clone(), g.catalog.clone())
         };
-        let mut mods = match req.from.as_str() {
-            "base" => base_entries(&catalog),
-            "game" => ids_to_entries(&game_list(&env).ok_or("The game's mod list could not be read.")?),
-            other => profiles::load(&state.data_dir, other)?.mods,
+        let save = req.save.as_ref().map(PathBuf::from);
+        let mut mods = match (&save, req.from.as_str()) {
+            (Some(path), _) => saves::mods(path, &catalog)?,
+            (None, "base") => base_entries(&catalog),
+            (None, "game") => ids_to_entries(&game_list(&env).ok_or("The game's mod list could not be read.")?),
+            (None, other) => profiles::load(&state.data_dir, other)?.mods,
         };
         profiles::enrich(&mut mods, &catalog);
         let mut p = profiles::create(&state.data_dir, &req.name, mods, req.isolated)?;
+        let own_data = profiles::save_data_dir(&state.data_dir, &p.id);
         if req.isolated && req.copy_settings {
-            let from = if let Ok(src) = profiles::load(&state.data_dir, &req.from).map(|s| s.isolated.then_some(s.id)) {
-                src.map(|id| profiles::save_data_dir(&state.data_dir, &id))
-            } else {
-                None
+            let from = match &save {
+                Some(path) => saves::data_dir_of(path).filter(|d| d.join("Config").is_dir()),
+                None => profiles::load(&state.data_dir, &req.from)
+                    .ok()
+                    .filter(|src| src.isolated)
+                    .map(|src| profiles::save_data_dir(&state.data_dir, &src.id)),
             };
-            let from = from.or_else(|| env.config_dir());
-            if let Some(from) = from {
-                profiles::copy_settings(&from, &profiles::save_data_dir(&state.data_dir, &p.id))?;
+            if let Some(from) = from.or_else(|| env.config_dir()) {
+                profiles::copy_settings(&from, &own_data)?;
             }
+        }
+        if let (true, true, Some(path)) = (req.isolated, req.copy_save, &save) {
+            let file = path.file_name().ok_or("Bad save path")?;
+            let dir = own_data.join("Saves");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            std::fs::copy(path, dir.join(file)).ctx(|| format!("Could not copy the save into {}", dir.display()))?;
         }
         profiles::save(&state.data_dir, &mut p)?;
         Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to: None })
@@ -487,7 +506,7 @@ pub async fn import_profile(app: AppHandle, req: ImportRequest) -> Res<ProfileCh
                     }
                     (f.name, f.mods)
                 } else {
-                    (stem, import::entries_from_file(&path)?)
+                    (stem, saves::resolve(import::entries_from_file(&path)?, &catalog))
                 }
             }
             "collection" => {
@@ -530,6 +549,85 @@ pub async fn open_profile_folder(app: AppHandle, id: String) -> Res<()> {
     let state = app_state(&app);
     let dir = profiles::dir(&state.data_dir).join(&id);
     app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|e| e.to_string())
+}
+
+// ---- Saves ----------------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFolderInfo {
+    /// None for the game's own data folder.
+    profile_id: Option<String>,
+    path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveList {
+    saves: Vec<SaveSummary>,
+    folders: Vec<SaveFolderInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDetails {
+    save: SaveSummary,
+    /// The save's mod list in load order, matched to the mods installed now.
+    mods: Vec<ProfileEntry>,
+}
+
+/// Lets the UI show the screenshots the RimSaves mod keeps next to a data folder's saves.
+fn allow_previews(app: &AppHandle, data_dir: &Path) {
+    let dir = saves::previews_dir(data_dir);
+    if dir.is_dir() {
+        let _ = app.asset_protocol_scope().allow_directory(&dir, false);
+    }
+}
+
+/// Every save in the game's data folder and in each isolated profile's, newest first.
+#[tauri::command]
+pub async fn list_saves(app: AppHandle) -> Res<SaveList> {
+    blocking(move || {
+        let state = app_state(&app);
+        let env = state.lock().env.clone();
+        let mut folders = Vec::new();
+        if let Some(dir) = env.config_dir() {
+            folders.push(SaveFolder { data_dir: dir, profile_id: None });
+        }
+        for p in profiles::list(&state.data_dir).into_iter().filter(|p| p.isolated) {
+            folders.push(SaveFolder { data_dir: profiles::save_data_dir(&state.data_dir, &p.id), profile_id: Some(p.id) });
+        }
+        for f in &folders {
+            allow_previews(&app, &f.data_dir);
+        }
+        Ok(SaveList {
+            saves: saves::list(&folders),
+            folders: folders
+                .iter()
+                .map(|f| SaveFolderInfo { profile_id: f.profile_id.clone(), path: f.data_dir.join("Saves").display().to_string() })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// One save's details and mod list. Only reads the file.
+#[tauri::command]
+pub async fn read_save(app: AppHandle, path: String) -> Res<SaveDetails> {
+    blocking(move || {
+        let path = PathBuf::from(path);
+        if !saves::is_save(&path) {
+            return Err("That is not a RimWorld save (.rws).".into());
+        }
+        let state = app_state(&app);
+        let catalog = state.lock().catalog.clone();
+        if let Some(dir) = saves::data_dir_of(&path) {
+            allow_previews(&app, &dir);
+        }
+        let (save, mods) = saves::details(&path, saves::profile_of(&path, &state.data_dir), &catalog)?;
+        Ok(SaveDetails { save, mods })
+    })
+    .await
 }
 
 // ---- Settings -------------------------------------------------------------------------------

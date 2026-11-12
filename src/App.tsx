@@ -8,6 +8,7 @@ import { Sidebar } from "./components/Sidebar";
 import { ModsView } from "./components/ModsView";
 import { WorkshopView } from "./components/WorkshopView";
 import { ProfilesView } from "./components/ProfilesView";
+import { SavesView } from "./components/SavesView";
 import { SettingsView } from "./components/SettingsView";
 import { DragGhost } from "./components/ModList";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "./components/ui";
@@ -101,6 +102,7 @@ export default function App() {
       <Sidebar />
       <main className="main">
         {view === "mods" && <ModsView />}
+        {view === "saves" && <SavesView />}
         {view === "workshop" && <WorkshopView />}
         {view === "profiles" && <ProfilesView />}
         {view === "settings" && <SettingsView />}

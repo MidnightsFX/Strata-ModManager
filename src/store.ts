@@ -18,7 +18,7 @@ import {
   type SteamCmdInfo,
 } from "./api";
 
-export type View = "mods" | "workshop" | "profiles" | "settings";
+export type View = "mods" | "saves" | "workshop" | "profiles" | "settings";
 export type ListName = "active" | "inactive";
 export type Filter = "all" | "workshop" | "local" | "official" | "issues" | "outdated";
 
@@ -74,6 +74,8 @@ interface Actions {
   deactivate: (ids: string[]) => void;
   move: (ids: string[], at: number) => void;
   replace: (oldId: string, newId: string) => void;
+  /** Replaces the whole working list, e.g. with a save's mods. Undoable; not saved yet. */
+  replaceList: (entries: ProfileEntry[]) => void;
   undo: () => void;
   redo: () => void;
   autoSort: (method?: SortMethod) => Promise<void>;
@@ -292,6 +294,18 @@ export const useStore = create<Store>((set, get) => {
       const { active } = get();
       if (active.includes(newId)) commit(active.filter((id) => id !== oldId));
       else commit(active.map((id) => (id === oldId ? newId : id)));
+    },
+
+    replaceList: (entries) => {
+      // Keep what is known about each entry, so mods that are not installed still have their
+      // Workshop id for Subscribe.
+      const info = new Map(get().entryInfo);
+      for (const e of entries) {
+        const old = info.get(e.id);
+        info.set(e.id, { id: e.id, workshopId: e.workshopId ?? old?.workshopId, name: e.name ?? old?.name });
+      }
+      set({ entryInfo: info, selected: new Set(), focused: null });
+      commit([...new Set(entries.map((e) => e.id))]);
     },
 
     undo: () => {

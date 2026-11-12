@@ -3,7 +3,7 @@
 
 use crate::issues::{self, Severity};
 use crate::model::Catalog;
-use crate::rimworld::{game, modsconfig, scan};
+use crate::rimworld::{game, modsconfig, saves, scan};
 use crate::settings::{Settings, SortMethod};
 use crate::{rules, sorter};
 use std::time::Instant;
@@ -74,5 +74,33 @@ fn real_install() {
         println!("  first 12: {:?}", &sorted.order[..12.min(sorted.order.len())]);
         println!("  last 5: {:?}", &sorted.order[sorted.order.len().saturating_sub(5)..]);
         assert_eq!(sorted.order.len(), cfg.active.len());
+    }
+
+    let t = Instant::now();
+    let folders = [saves::SaveFolder { data_dir: env.config_dir().unwrap(), profile_id: None }];
+    let all = saves::list(&folders);
+    println!("listed {} saves in {:?}", all.len(), t.elapsed());
+    for s in all.iter().take(6) {
+        println!(
+            "  {} | {:?} | {} mods | {:?} | {:?} {:?} | day {:?} | {:?} s | preview {} | {:?}",
+            s.name,
+            s.game_version,
+            s.mod_count,
+            s.scenario,
+            s.storyteller,
+            s.difficulty,
+            s.days,
+            s.play_seconds.map(|p| p as u64),
+            s.preview.is_some(),
+            s.problem
+        );
+    }
+    let unreadable: Vec<_> = all.iter().filter(|s| s.problem.is_some()).map(|s| (&s.name, &s.problem)).collect();
+    println!("  unreadable: {unreadable:?}");
+    if let Some(newest) = all.first() {
+        let t = Instant::now();
+        let (_, mods) = saves::details(std::path::Path::new(&newest.path), None, &catalog).unwrap();
+        let missing = mods.iter().filter(|e| catalog.get(&e.id).is_none()).count();
+        println!("  {}: {} mods, {} not installed, read in {:?}", newest.name, mods.len(), missing, t.elapsed());
     }
 }

@@ -213,6 +213,49 @@ export interface ProfileChange {
   appliedTo?: string | null;
 }
 
+export interface SaveSummary {
+  path: string;
+  /** The file name without `.rws`; the game names saves after the colony. */
+  name: string;
+  /** The isolated profile whose folder holds the save; none for the game's own folder. */
+  profileId?: string | null;
+  size: number;
+  modified?: number | null;
+  gameVersion?: string | null;
+  modCount: number;
+  scenario?: string | null;
+  storyteller?: string | null;
+  difficulty?: string | null;
+  days?: number | null;
+  playSeconds?: number | null;
+  /** A screenshot taken by the RimSaves mod. */
+  preview?: string | null;
+  problem?: string | null;
+}
+
+export interface SaveList {
+  saves: SaveSummary[];
+  folders: { profileId?: string | null; path: string }[];
+}
+
+export interface SaveDetails {
+  save: SaveSummary;
+  /** The save's mod list in load order, matched to the mods installed now. */
+  mods: ProfileEntry[];
+}
+
+export interface CreateProfileRequest {
+  name: string;
+  /** "base", "game" or a profile id to copy. Ignored when `save` is set. */
+  from: string;
+  isolated: boolean;
+  copySettings: boolean;
+  /** A save whose mod list the profile starts with. */
+  save?: string;
+  /** Copy that save into the new isolated profile. */
+  copySave?: boolean;
+}
+
 export const api = {
   init: () => invoke<InitData>("init"),
   rescan: () => invoke<ScanResult>("rescan"),
@@ -227,8 +270,7 @@ export const api = {
   saveProfile: (profile: Profile) => invoke<ProfileChange>("save_profile", { profile }),
   applyProfile: (id: string) => invoke<string>("apply_profile", { id }),
   launchGame: (id: string) => invoke<string>("launch_game", { id }),
-  createProfile: (req: { name: string; from: string; isolated: boolean; copySettings: boolean }) =>
-    invoke<ProfileChange>("create_profile", { req }),
+  createProfile: (req: CreateProfileRequest) => invoke<ProfileChange>("create_profile", { req }),
   renameProfile: (id: string, name: string) => invoke<ProfileChange>("rename_profile", { id, name }),
   deleteProfile: (id: string) => invoke<ProfileSummary[]>("delete_profile", { id }),
   setActiveProfile: (id: string) => invoke<ProfileChange>("set_active_profile", { id }),
@@ -237,6 +279,8 @@ export const api = {
   importProfile: (req: { kind: "code" | "file" | "collection"; value: string; name?: string; isolated: boolean }) =>
     invoke<ProfileChange>("import_profile", { req }),
   openProfileFolder: (id: string) => invoke<void>("open_profile_folder", { id }),
+  listSaves: () => invoke<SaveList>("list_saves"),
+  readSave: (path: string) => invoke<SaveDetails>("read_save", { path }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   detectPaths: () => invoke<GameEnv>("detect_paths"),
   workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),

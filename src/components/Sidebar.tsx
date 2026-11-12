@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Check, ChevronsUpDown, Globe, Layers, Play, Settings2, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Globe, Layers, Play, Save, Settings2, Users } from "lucide-react";
 import logo from "../assets/logo.png";
 import { isDirty, useStore, type View } from "../store";
 import { Dropdown, type MenuItem } from "./ui";
@@ -17,6 +17,7 @@ export function Sidebar() {
       icon: <Layers size={16} />,
       badge: errors ? <span className="nav-badge">{errors}</span> : warnings ? <span className="nav-badge warn">{warnings}</span> : null,
     },
+    { view: "saves", label: "Saves", icon: <Save size={16} /> },
     { view: "workshop", label: "Workshop", icon: <Globe size={16} /> },
     { view: "profiles", label: "Profiles", icon: <Users size={16} /> },
     { view: "settings", label: "Settings", icon: <Settings2 size={16} /> },

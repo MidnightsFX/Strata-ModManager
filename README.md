@@ -23,6 +23,12 @@ about 500 mods in about 60 ms, and checks or sorts a 165-mod list in under a mil
   own data folder (its list is written to the game's `ModsConfig.xml`), or is **isolated**, with
   its own mod settings and saves; the game is then started with `-savedatafolder` pointing at the
   profile. Create, rename, duplicate, delete, switch, launch.
+- **Saves**: every save in the game's data folder and in each isolated profile, newest first, with
+  the game version, scenario, storyteller, days and time played (and a screenshot if the RimSaves
+  mod took one). A save's mod list shows which mods are not installed and how it differs from the
+  current profile. Start a new profile from it (an isolated one can take a copy of the save to
+  play on), or replace the current profile's list with it (undoable, not saved until you save).
+  *Open a save file…* reads a save from any folder.
 - **Sharing**: copy a profile as a short text code, export it to a file (`.json`, or a
   `ModsConfig.xml`-style `.xml`), or import from a code, a file, a RimSort/RimPy list, a save game
   (`.rws`), or a Steam Workshop collection.
@@ -122,10 +128,10 @@ src/                     UI (React + TypeScript)
   api.ts                 typed wrappers for the Rust commands
   store.ts               app state: working list, undo/redo, live checks
   drag.ts                drag and drop for the virtualized lists
-  components/            Mods, Workshop, Profiles and Settings pages
+  components/            Mods, Saves, Workshop, Profiles and Settings pages
 src-tauri/src/
   commands.rs            commands the UI calls
-  rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, game paths, launch, imports
+  rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch, imports
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs)
   sorter.rs              rule graph, tiers and sorting
   issues.rs              problem checks

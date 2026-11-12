@@ -56,6 +56,8 @@ pub fn run() {
             commands::export_profile_file,
             commands::import_profile,
             commands::open_profile_folder,
+            commands::list_saves,
+            commands::read_save,
             commands::save_settings,
             commands::detect_paths,
             commands::workshop_details,
