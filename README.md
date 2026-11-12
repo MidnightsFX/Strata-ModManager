@@ -95,7 +95,12 @@ Set `SMM_DATA_DIR` to use another folder, which is handy for testing.
 
 ## Development
 
-Needs Node.js, Rust (stable, MSVC toolchain) and the Visual Studio C++ build tools.
+Needs Node.js and Rust (stable). On Windows, also the Visual Studio C++ build tools (Rust's MSVC
+toolchain). On Linux, also the libraries Tauri builds against; on Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
 
 ```bash
 npm install
@@ -115,11 +120,31 @@ npm run build
 
 - `npm run dev` starts the app with hot reload.
 - `npm test` runs the Rust unit tests.
-- `npm run build` writes the installer to `src-tauri/target/release/bundle/nsis/`.
+- `npm run build` builds for the system it runs on: the Windows installer in
+  `src-tauri/target/release/bundle/nsis/`, or on Linux a `.deb` and an AppImage in
+  `src-tauri/target/release/bundle/`. A build made in WSL is a Linux build.
 - `npm run typecheck` type-checks the UI.
+
+If PowerShell refuses to run `npm` because scripts must be signed, type `npm.cmd` instead.
 
 `cargo test --release -- --ignored --nocapture` (in `src-tauri`) also scans the RimWorld install on
 the machine and sorts its current mod list. It only reads.
+
+### Releases
+
+The *Release* workflow (`.github/workflows/release.yml`) builds the Windows installer, a Linux
+`.deb` and a Linux AppImage on GitHub's machines, runs the tests on both systems, and publishes the
+files with their checksums as a GitHub release for the version.
+
+1. Set the new version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. Commit and push.
+3. Run `npm run release`. It checks that the three versions agree, that everything is committed and
+   pushed, and that the version has no release yet. Then it tags the commit `v<version>` and pushes
+   the tag, which starts the workflow. `npm run release -- --dry-run` only checks.
+
+The workflow can also be started from the repository's *Actions* tab (*Release → Run workflow*),
+which tags the commit itself. A version with a suffix, such as `1.2.0-beta.1`, is published as a
+pre-release. The Windows installer is not code-signed, so SmartScreen may warn before it runs.
 
 ### Layout
 
@@ -139,6 +164,9 @@ src-tauri/src/
   profiles.rs            profiles and share codes
   workshop_view.rs       the embedded Workshop webview
 src-tauri/data/          bundled community rules (CC0)
+src-tauri/tauri.*.json   app settings; the .windows and .linux files pick each system's bundles
+scripts/release.mjs      tags a release (npm run release)
+.github/workflows/       the Release workflow
 ```
 
 ## Not done yet
@@ -146,7 +174,8 @@ src-tauri/data/          bundled community rules (CC0)
 - Steam subscriptions on macOS and Linux (the helper is Windows-only for now).
 - Other games. The Steam and profile code is not tied to RimWorld; the RimWorld specifics live in
   `src-tauri/src/rimworld`.
-- macOS and Linux builds are written for but have not been tried.
+- The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
+  a real RimWorld install. macOS builds are written for but have not been tried.
 
 ## Credits
 

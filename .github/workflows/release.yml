@@ -1,0 +1,168 @@
+# Builds the Windows and Linux versions and publishes them as a GitHub release.
+#
+# It starts when a version tag such as v1.2.3 is pushed (`npm run release` does that), or by hand
+# from the Actions tab ("Run workflow"), which tags the chosen commit itself. The version comes
+# from package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json, which must agree.
+#
+# Actions are pinned to commits; the comment names the version.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(node scripts/release.mjs version)
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME doesn't match the version $version in package.json, Cargo.toml and tauri.conf.json."
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag is already released. Raise the version to make a new release."
+            exit 1
+          fi
+          if tagged=$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha 2>/dev/null) && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$tag already exists on another commit ($tagged). Raise the version to make a new release."
+            exit 1
+          fi
+          echo "Releasing $tag from $GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            # The oldest Ubuntu the runners offer, so the .deb and AppImage also run on older systems.
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - name: Install the Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Install npm packages
+        run: npm ci
+
+      # The Rust tests embed the built UI, so it is built first.
+      - name: Test
+        run: |
+          npm run web:build
+          npm test
+
+      # Bundles come from tauri.windows.conf.json (NSIS installer) and tauri.linux.conf.json
+      # (.deb and AppImage).
+      - name: Build
+        run: npm run build
+
+      - name: Collect the files
+        run: |
+          bundle=src-tauri/target/release/bundle
+          mkdir out
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$bundle"/nsis/*-setup.exe "out/steam-mod-manager_${VERSION}_x64-setup.exe"
+          else
+            cp "$bundle"/deb/*.deb "out/steam-mod-manager_${VERSION}_amd64.deb"
+            cp "$bundle"/appimage/*.AppImage "out/steam-mod-manager_${VERSION}_amd64.AppImage"
+          fi
+          ls -l out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          cd release
+          sha256sum -- * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat > ../notes.md <<EOF
+          **Windows:** \`steam-mod-manager_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
+
+          **Linux:** \`steam-mod-manager_${VERSION}_amd64.AppImage\` runs on most distributions; \`steam-mod-manager_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. One-click Steam subscriptions are Windows-only for now.
+
+          \`SHA256SUMS.txt\` lists the checksums of the files.
+          EOF
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Steam Mod Manager $VERSION" \
+            --notes-file ../notes.md \
+            --generate-notes \
+            "${prerelease[@]}" \
+            -- *
+          echo "Published $TAG: $GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG"
