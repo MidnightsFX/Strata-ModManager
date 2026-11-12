@@ -204,11 +204,31 @@ pub async fn read_game_list(app: AppHandle) -> Res<Option<Vec<String>>> {
 
 #[tauri::command]
 pub async fn check_order(state: State<'_, AppState>, ids: Vec<String>) -> Res<Vec<Issue>> {
-    let (catalog, rules, version) = {
+    let (catalog, rules, version, settings) = {
         let g = state.lock();
-        (g.catalog.clone(), g.rules.clone(), g.env.version.clone())
+        (g.catalog.clone(), g.rules.clone(), g.env.version.clone(), g.settings.clone())
     };
-    Ok(issues::check(&ids, &catalog, &rules, &version))
+    Ok(issues::check(&ids, &catalog, &rules, &version, |p| settings.version_warning_dismissed(p, &version)))
+}
+
+/// Dismisses (or brings back) the "not marked for this game version" warning of the given mods,
+/// for the installed game version. Returns the updated settings.
+#[tauri::command]
+pub async fn dismiss_version_warning(state: State<'_, AppState>, ids: Vec<String>, dismiss: bool) -> Res<Settings> {
+    // Held throughout, so no other settings change lands between reading and writing.
+    let mut g = state.lock();
+    let mut settings = g.settings.clone();
+    for id in &ids {
+        let key = g.catalog.get(id).map(|m| m.package_id.to_lowercase()).unwrap_or_else(|| id.to_lowercase());
+        if dismiss {
+            settings.version_warnings_dismissed.insert(key, g.env.version.clone());
+        } else {
+            settings.version_warnings_dismissed.remove(&key);
+        }
+    }
+    state.save_settings(&settings)?;
+    g.settings = settings.clone();
+    Ok(settings)
 }
 
 #[tauri::command]

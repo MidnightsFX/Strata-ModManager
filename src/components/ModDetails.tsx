@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, workshopUrl, type Issue, type ModInfo } from "../api";
-import { formatBytes, formatDate, plainText, useStore } from "../store";
+import { formatBytes, formatDate, plainText, useStore, versionDismissed } from "../store";
 import { SourceIcon, sourceLabel } from "./ModList";
 import { RulesDialog } from "./RulesDialog";
 import { confirmAction, SeverityIcon } from "./ui";
@@ -75,7 +75,41 @@ export function IssueActions({ issue }: { issue: Issue }) {
       </button>
     );
   }
+  if (issue.kind === "wrongVersion") {
+    return (
+      <button
+        className="btn small"
+        title={`It works for you: stop warning about this mod until the game moves past ${s.env?.version ?? "this version"}`}
+        onClick={() => s.dismissVersionWarning([issue.modId], true)}
+      >
+        Dismiss
+      </button>
+    );
+  }
   return null;
+}
+
+/** Explains a mod's game version status when it isn't marked for the installed version. */
+function VersionNote({ mod, isActive }: { mod: ModInfo; isActive: boolean }) {
+  const s = useStore();
+  if (mod.supportsCurrent || mod.source === "core" || mod.source === "dlc") return null;
+  const version = s.env?.version;
+  if (versionDismissed(s, mod)) {
+    return (
+      <div className="dim" style={{ fontSize: 12.5 }}>
+        You dismissed the warning that it isn't marked for RimWorld {version}.{" "}
+        <a onClick={() => s.dismissVersionWarning([mod.id], false)}>Warn again</a>
+      </div>
+    );
+  }
+  // An active mod's warning is in the problem list below, with its own Dismiss button.
+  if (isActive) return null;
+  return (
+    <div className="dim" style={{ fontSize: 12.5 }}>
+      Not marked for RimWorld {version}. It may still work.{" "}
+      <a onClick={() => s.dismissVersionWarning([mod.id], true)}>Dismiss the warning</a>
+    </div>
+  );
 }
 
 function Ref({ id, onPick }: { id: string; onPick: (id: string) => void }) {
@@ -172,10 +206,11 @@ export function ModDetails() {
           {m.supportsCurrent ? (
             <span className="chip good">Supports {s.env?.version}</span>
           ) : (
-            <span className="chip bad">Made for {m.supportedVersions.join(", ") || "?"}</span>
+            <span className={`chip${versionDismissed(s, m) ? "" : " bad"}`}>Made for {m.supportedVersions.join(", ") || "?"}</span>
           )}
           {m.modVersion && <span className="chip">v{m.modVersion}</span>}
         </div>
+        <VersionNote mod={m} isActive={isActive} />
         <div className="actions">
           {isActive ? (
             <button className="btn" onClick={() => s.deactivate([id])}>

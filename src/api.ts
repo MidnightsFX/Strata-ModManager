@@ -93,6 +93,8 @@ export interface Settings {
   useCommunityRules: boolean;
   launchArgs: string;
   applyOnSave: boolean;
+  /** Lowercase package id → the game version its "not marked for this version" warning was dismissed for. */
+  versionWarningsDismissed: Record<string, string>;
 }
 
 export interface RulesInfo {
@@ -261,6 +263,7 @@ export const api = {
   rescan: () => invoke<ScanResult>("rescan"),
   readGameList: () => invoke<string[] | null>("read_game_list"),
   checkOrder: (ids: string[]) => invoke<Issue[]>("check_order", { ids }),
+  dismissVersionWarning: (ids: string[], dismiss: boolean) => invoke<Settings>("dismiss_version_warning", { ids, dismiss }),
   autoSort: (ids: string[], method?: SortMethod) => invoke<SortResult>("auto_sort", { ids, method }),
   rulesInfo: () => invoke<RulesInfo>("rules_info"),
   updateCommunityRules: () => invoke<RulesInfo>("update_community_rules"),

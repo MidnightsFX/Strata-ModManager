@@ -91,6 +91,8 @@ interface Actions {
   toast: (kind: Toast["kind"], text: string) => void;
   dismissToast: (id: number) => void;
   setSettings: (s: Settings) => Promise<void>;
+  /** Dismisses (or brings back) the "not marked for this game version" warning of these mods. */
+  dismissVersionWarning: (ids: string[], dismiss: boolean) => Promise<void>;
   setRules: (r: RulesInfo) => void;
   setSteamCmd: (s: SteamCmdInfo) => void;
   setProfiles: (p: ProfileSummary[]) => void;
@@ -511,6 +513,15 @@ export const useStore = create<Store>((set, get) => {
       set({ rules });
       scheduleCheck();
     },
+    dismissVersionWarning: async (ids, dismiss) => {
+      if (!ids.length) return;
+      try {
+        set({ settings: await api.dismissVersionWarning(ids, dismiss) });
+        scheduleCheck();
+      } catch (e) {
+        get().toast("error", errorText(e));
+      }
+    },
     setRules: (rules) => {
       set({ rules });
       scheduleCheck();
@@ -544,6 +555,17 @@ export const useStore = create<Store>((set, get) => {
 });
 
 export const isDirty = (s: Store) => !sameList(s.active, s.saved);
+
+/** Whether `m` isn't marked for the installed game version and the user hasn't dismissed that. */
+export function versionWarned(s: Pick<Store, "settings" | "env">, m: ModInfo): boolean {
+  if (m.supportsCurrent || m.source === "core" || m.source === "dlc") return false;
+  return !versionDismissed(s, m);
+}
+
+/** Whether the user dismissed `m`'s game version warning for the installed version. */
+export function versionDismissed(s: Pick<Store, "settings" | "env">, m: ModInfo): boolean {
+  return !m.supportsCurrent && !!s.env && s.settings?.versionWarningsDismissed?.[m.packageId.toLowerCase()] === s.env.version;
+}
 
 /** Removes Unity rich text tags (`<color=...>`, `<b>`, ...) that mod descriptions use. */
 export function plainText(s: string): string {

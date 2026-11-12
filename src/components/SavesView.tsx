@@ -3,7 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, ExternalLink, FileInput, FolderOpen, Loader2, Minus, Plus, RefreshCw, Replace, Save, Search, TriangleAlert } from "lucide-react";
 import { api, errorText, workshopUrl, type ProfileEntry, type SaveDetails, type SaveList, type SaveSummary } from "../api";
-import { formatBytes, formatDate, timeAgo, useStore } from "../store";
+import { formatBytes, formatDate, timeAgo, useStore, versionWarned } from "../store";
 import { confirmAction, Modal } from "./ui";
 import { askToLeave } from "./ProfilesView";
 
@@ -464,7 +464,6 @@ function SaveInfo(props: {
 function SaveModRow({ entry, index, name, mark }: { entry: ProfileEntry; index?: number; name: string; mark?: "added" | "removed" }) {
   const s = useStore();
   const mod = s.byId.get(entry.id);
-  const official = mod?.source === "core" || mod?.source === "dlc";
   const ws = entry.workshopId ?? mod?.workshopId;
   return (
     <div className={`save-mod${mod ? "" : " missing"}`} title={entry.id}>
@@ -475,7 +474,7 @@ function SaveModRow({ entry, index, name, mark }: { entry: ProfileEntry; index?:
       {mark === "added" && <span className="faint save-mod-note">not in the profile</span>}
       {mark === "removed" && <span className="faint save-mod-note">only in the profile</span>}
       {!mod && mark !== "removed" && <span className="sev-error save-mod-note">not installed</span>}
-      {mod && !official && !mod.supportsCurrent && (
+      {mod && versionWarned(s, mod) && (
         <span title={`Not marked for RimWorld ${s.env?.version}`}>
           <TriangleAlert size={13} className="sev-warning" />
         </span>

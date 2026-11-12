@@ -39,6 +39,7 @@ pub fn run() {
             commands::rescan,
             commands::read_game_list,
             commands::check_order,
+            commands::dismiss_version_warning,
             commands::auto_sort,
             commands::rules_info,
             commands::update_community_rules,

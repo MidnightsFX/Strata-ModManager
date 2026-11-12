@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
+  Bell,
+  BellOff,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -21,7 +23,7 @@ import {
 } from "lucide-react";
 import { api, workshopUrl, type ModInfo } from "../api";
 import type { DragState } from "../drag";
-import { isDirty, useStore, type Filter } from "../store";
+import { isDirty, useStore, versionWarned, type Filter } from "../store";
 import { fullIndex, ModList } from "./ModList";
 import { confirmUnsubscribe, IssueActions, ModDetails } from "./ModDetails";
 import { RulesDialog } from "./RulesDialog";
@@ -125,6 +127,26 @@ export function ModsView() {
         items.push({ label: "Open Workshop page", icon: <ExternalLink size={14} />, onClick: () => api.openUrl(workshopUrl(m.workshopId!)) });
       }
       items.push({ label: "Copy package id", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText(m.packageId) });
+    }
+    const notMarked = ids
+      .map((x) => st.byId.get(x))
+      .filter((x): x is ModInfo => !!x && !x.supportsCurrent && x.source !== "core" && x.source !== "dlc");
+    if (notMarked.length) {
+      const warned = notMarked.filter((x) => versionWarned(st, x));
+      items.push(
+        { separator: true },
+        warned.length
+          ? {
+              label: warned.length === 1 ? "Dismiss the version warning" : `Dismiss ${warned.length} version warnings`,
+              icon: <BellOff size={14} />,
+              onClick: () => st.dismissVersionWarning(warned.map((x) => x.id), true),
+            }
+          : {
+              label: notMarked.length === 1 ? "Warn about the game version again" : `Warn about ${notMarked.length} mods' game version again`,
+              icon: <Bell size={14} />,
+              onClick: () => st.dismissVersionWarning(notMarked.map((x) => x.id), false),
+            },
+      );
     }
     const workshop = ids.filter((x) => st.byId.get(x)?.source === "workshop");
     if (workshop.length) {

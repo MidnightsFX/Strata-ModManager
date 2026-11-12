@@ -15,7 +15,8 @@ about 500 mods in about 60 ms, and checks or sorts a 165-mod list in under a mil
 - **Problems, checked live** as you edit: missing dependencies (one click to activate them, or to
   subscribe to them), mods that are not installed (including a mod that changed its package id),
   incompatible mods, load order rule violations, mods placed above Core, and mods not marked for
-  the installed game version.
+  the installed game version. That last warning can be dismissed for a mod that works anyway; it
+  comes back when the game moves to a new version.
 - **Auto-sort** from every rule source, in two flavours:
   - *Alphabetical within the rules*, close to RimSort's result.
   - *Keep my order*: moves only the mods the rules require to move.

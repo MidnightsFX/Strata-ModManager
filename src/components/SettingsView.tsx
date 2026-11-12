@@ -28,6 +28,9 @@ export function SettingsView() {
     (k) => (draft[k] ?? "") !== (s.settings![k] ?? ""),
   );
   const changed = JSON.stringify(draft) !== JSON.stringify(s.settings);
+  const dismissed = Object.values(draft.versionWarningsDismissed ?? {});
+  const dismissedNow = dismissed.filter((v) => v === env?.version).length;
+  const dismissedAny = dismissed.length;
 
   const save = async () => {
     await s.setSettings(draft);
@@ -168,6 +171,27 @@ export function SettingsView() {
                   <div className="field-help">Added to every launch, before the profile's own options.</div>
                 </div>
               </div>
+              <div className="field">
+                <div className="field-label">Version warnings</div>
+                <div className="col" style={{ gap: 6 }}>
+                  <div className="dim">
+                    {dismissedNow === 0
+                      ? "None dismissed."
+                      : `Dismissed for ${dismissedNow} mod${dismissedNow === 1 ? "" : "s"} on RimWorld ${env?.version}.`}
+                    <div className="field-help">
+                      When a mod works although it isn't marked for your game version, dismiss its warning from the problem
+                      list or its right-click menu. Warnings come back when the game moves to a new version.
+                    </div>
+                  </div>
+                  {dismissedAny > 0 && (
+                    <div>
+                      <button className="btn small" onClick={() => setDraft({ ...draft, versionWarningsDismissed: {} })}>
+                        Warn about all of them again
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </section>
 
@@ -201,7 +225,8 @@ export function SettingsView() {
               <div className="field">
                 <div className="field-label">Your rules</div>
                 <div className="dim">
-                  {s.rules?.userCount ?? 0} mods have your own rules. Set them from a mod's details with <b>Rules</b>.
+                  {s.rules?.userCount ?? 0} {s.rules?.userCount === 1 ? "mod has" : "mods have"} your own rules. Set them from a
+                  mod's details with <b>Rules</b>.
                 </div>
               </div>
             </div>

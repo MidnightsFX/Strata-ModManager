@@ -1,6 +1,7 @@
 //! User settings, stored as JSON in the app's data folder.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,17 @@ pub struct Settings {
     pub launch_args: String,
     /// Write the profile's mod list to the game whenever it is saved, not only on launch.
     pub apply_on_save: bool,
+    /// Mods whose "not marked for this game version" warning the user dismissed: lowercase
+    /// package id → the game version (e.g. "1.7") it was dismissed for. The warning comes back
+    /// when the game moves to another version.
+    pub version_warnings_dismissed: BTreeMap<String, String>,
+}
+
+impl Settings {
+    /// Whether the version warning of the mod with `package_id` is dismissed for `game_version`.
+    pub fn version_warning_dismissed(&self, package_id: &str, game_version: &str) -> bool {
+        self.version_warnings_dismissed.get(&package_id.to_lowercase()).is_some_and(|v| v == game_version)
+    }
 }
 
 impl Default for Settings {
@@ -41,6 +53,7 @@ impl Default for Settings {
             use_community_rules: true,
             launch_args: String::new(),
             apply_on_save: true,
+            version_warnings_dismissed: BTreeMap::new(),
         }
     }
 }

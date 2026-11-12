@@ -61,7 +61,15 @@ fn likely_replacement<'a>(missing: &str, catalog: &'a Catalog, active: &Position
     found.next().is_none().then_some(first)
 }
 
-pub fn check(ids: &[String], catalog: &Catalog, rules: &Rules, game_version: &str) -> Vec<Issue> {
+/// `version_dismissed(package_id)` tells whether the user dismissed a mod's warning about not
+/// being marked for `game_version`.
+pub fn check(
+    ids: &[String],
+    catalog: &Catalog,
+    rules: &Rules,
+    game_version: &str,
+    version_dismissed: impl Fn(&str) -> bool,
+) -> Vec<Issue> {
     let mut out = Vec::new();
     let pos = Positions::new(ids);
     let name = |id: &str| catalog.find(id).map(|m| m.name.clone()).unwrap_or_else(|| id.to_string());
@@ -102,7 +110,7 @@ pub fn check(ids: &[String], catalog: &Catalog, rules: &Rules, game_version: &st
         if let Some(p) = &m.problem {
             out.push(issue(Severity::Error, IssueKind::Unusable, id, None, p.clone()));
         }
-        if !m.supports_current && !matches!(m.source, ModSource::Core | ModSource::Dlc) {
+        if !m.supports_current && !matches!(m.source, ModSource::Core | ModSource::Dlc) && !version_dismissed(&m.package_id) {
             let listed = if m.supported_versions.is_empty() {
                 "no versions".to_string()
             } else {
@@ -243,7 +251,7 @@ mod tests {
         let cat = Catalog::new(vec![a, b, c, d]);
         let rules = Rules::default();
         let ids: Vec<String> = ["a.a", "b.b", "d.d", "x.x"].iter().map(|s| s.to_string()).collect();
-        let issues = check(&ids, &cat, &rules, "1.7");
+        let issues = check(&ids, &cat, &rules, "1.7", |_| false);
         let kinds: Vec<IssueKind> = issues.iter().map(|i| i.kind).collect();
         assert!(kinds.contains(&IssueKind::NotInstalled));
         assert!(kinds.contains(&IssueKind::Incompatible));
@@ -268,8 +276,28 @@ mod tests {
         let cat = Catalog::new(vec![harmony, sorter_mod, core, stray]);
         let ids: Vec<String> =
             ["brrainz.harmony", "x.optionssort", "s.stray", "ludeon.rimworld"].iter().map(|s| s.to_string()).collect();
-        let issues = check(&ids, &cat, &Rules::default(), "1.7");
+        let issues = check(&ids, &cat, &Rules::default(), "1.7", |_| false);
         let above: Vec<&str> = issues.iter().filter(|i| i.kind == IssueKind::LoadOrder).map(|i| i.mod_id.as_str()).collect();
         assert_eq!(above, vec!["s.stray"]);
+    }
+
+    #[test]
+    fn a_dismissed_version_warning_stays_dismissed_only_for_that_game_version() {
+        let mut old = m("a.old", "Old");
+        old.package_id = "A.Old".into();
+        old.supports_current = false;
+        old.supported_versions = vec!["1.6".into()];
+        let cat = Catalog::new(vec![old]);
+        let ids = vec!["a.old".to_string()];
+        let mut settings = crate::settings::Settings::default();
+        let warned = |s: &crate::settings::Settings, version: &str| {
+            check(&ids, &cat, &Rules::default(), version, |p| s.version_warning_dismissed(p, version))
+                .iter()
+                .any(|i| i.kind == IssueKind::WrongVersion)
+        };
+        assert!(warned(&settings, "1.7"));
+        settings.version_warnings_dismissed.insert("a.old".into(), "1.7".into());
+        assert!(!warned(&settings, "1.7"));
+        assert!(warned(&settings, "1.8"), "a new game version brings the warning back");
     }
 }

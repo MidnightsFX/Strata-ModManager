@@ -4,7 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { Clock, CloudDownload, Crown, Folder, Gem, HardDriveDownload, HelpCircle } from "lucide-react";
 import type { Issue, ModInfo, ModSource } from "../api";
 import { beginDrag, registerList, ROW, useDrag, visibleOf, type DragState } from "../drag";
-import { useStore, type ListName } from "../store";
+import { useStore, versionWarned, type ListName } from "../store";
 import { SeverityIcon } from "./ui";
 
 export function SourceIcon({ source, size = 14 }: { source?: ModSource; size?: number }) {
@@ -50,6 +50,8 @@ interface RowProps {
   dragging: boolean;
   issues?: Issue[];
   list: ListName;
+  /** Not marked for the installed game version, and the warning isn't dismissed. */
+  outdated: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onClick: (e: React.MouseEvent, id: string) => void;
   onDoubleClick: (id: string) => void;
@@ -79,7 +81,7 @@ const Row = memo(function Row(p: RowProps) {
       <span className="mod-name">{m?.name ?? p.fallbackName ?? p.id}</span>
       {m && m.authors.length > 0 && <span className="mod-author">{m.authors.join(", ")}</span>}
       <span className="flags">
-        {m && !m.supportsCurrent && p.list === "inactive" && (
+        {m && p.outdated && p.list === "inactive" && (
           <span title={`Made for ${m.supportedVersions.join(", ") || "unknown versions"}`} className="faint">
             <Clock size={13} />
           </span>
@@ -109,6 +111,8 @@ export function ModList(props: {
   const byId = useStore((s) => s.byId);
   const entryInfo = useStore((s) => s.entryInfo);
   const issuesByMod = useStore((s) => s.issuesByMod);
+  const settings = useStore((s) => s.settings);
+  const env = useStore((s) => s.env);
   const selected = useStore((s) => (s.selList === name ? s.selected : null));
   const focused = useStore((s) => (s.selList === name ? s.focused : null));
   const select = useStore((s) => s.select);
@@ -225,11 +229,13 @@ export function ModList(props: {
       <div style={{ height: virt.getTotalSize(), position: "relative" }}>
         {virt.getVirtualItems().map((v) => {
           const id = ids[v.index];
+          const mod = byId.get(id);
           return (
             <Row
               key={id}
               id={id}
-              mod={byId.get(id)}
+              mod={mod}
+              outdated={!!mod && versionWarned({ settings, env }, mod)}
               fallbackName={entryInfo.get(id)?.name}
               index={props.positions?.get(id)}
               top={v.start}

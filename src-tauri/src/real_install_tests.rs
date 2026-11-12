@@ -41,7 +41,7 @@ fn real_install() {
     println!("active in game: {}", cfg.active.len());
 
     let t = Instant::now();
-    let issues_before = issues::check(&cfg.active, &catalog, &rules, &env.version);
+    let issues_before = issues::check(&cfg.active, &catalog, &rules, &env.version, |_| false);
     println!("checked in {:?}", t.elapsed());
     let count = |list: &[issues::Issue], s: Severity| list.iter().filter(|i| i.severity == s).count();
     println!(
@@ -58,7 +58,7 @@ fn real_install() {
         let t = Instant::now();
         let sorted = sorter::sort(&cfg.active, &catalog, &rules, method);
         let took = t.elapsed();
-        let after = issues::check(&sorted.order, &catalog, &rules, &env.version);
+        let after = issues::check(&sorted.order, &catalog, &rules, &env.version, |_| false);
         let order_issues = after.iter().filter(|i| i.kind == issues::IssueKind::LoadOrder).count();
         println!(
             "{method:?}: sorted in {took:?}, moved {}, ignored {} rules, load order issues after: {order_issues}",

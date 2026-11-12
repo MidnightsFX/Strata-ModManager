@@ -713,6 +713,9 @@ textarea.input {
 .preview {
   width: 100%;
   aspect-ratio: 16 / 9;
+  /* The details pane is a flex column; without this a long description squeezes the picture
+     away instead of scrolling. */
+  flex-shrink: 0;
   background: #0a0c0f;
   display: grid;
   place-items: center;
