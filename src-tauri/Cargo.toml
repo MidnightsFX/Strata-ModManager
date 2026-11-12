@@ -1,6 +1,6 @@
 [package]
 name = "steam-mod-manager"
-version = "0.1.0"
+version = "0.2.0"
 description = "A fast mod manager for Steam Workshop games, starting with RimWorld."
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
