@@ -1,12 +1,15 @@
 # Steam Mod Manager
 
-A fast mod manager for Steam Workshop games. The first game it supports is **RimWorld**.
+A fast mod manager for **RimWorld** (Steam Workshop mods, load order) and **Valheim** (BepInEx
+mods from Thunderstore, Hexium, your own mod servers, Nexus Mods and your own builds). The game
+picker at the top of the sidebar switches between them.
 
-Built with [Tauri 2](https://v2.tauri.app): the scanning, rules, sorting and Steam work run in
-Rust, and the UI is React in the system webview (WebView2 on Windows). On this machine it reads
-about 500 mods in about 60 ms, and checks or sorts a 165-mod list in under a millisecond.
+Built with [Tauri 2](https://v2.tauri.app): the scanning, rules, sorting, downloads and Steam work
+run in Rust, and the UI is React in the system webview (WebView2 on Windows). On this machine it
+reads about 500 RimWorld mods in about 60 ms, checks or sorts a 165-mod list in under a
+millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in about a second.
 
-## What it does
+## RimWorld
 
 - **Mods**: inactive and active lists side by side, with a details panel for the selected mod.
   Drag and drop between and within the lists (several at once with Ctrl/Shift), double-click to
@@ -23,7 +26,8 @@ about 500 mods in about 60 ms, and checks or sorts a 165-mod list in under a mil
 - **Profiles**, like r2modman: each profile is its own mod list. A profile either uses the game's
   own data folder (its list is written to the game's `ModsConfig.xml`), or is **isolated**, with
   its own mod settings and saves; the game is then started with `-savedatafolder` pointing at the
-  profile. Create, rename, duplicate, delete, switch, launch.
+  profile. Create, rename, duplicate, delete, switch, launch. Each profile can add its own launch
+  options to the ones in Settings (the sliders button next to *Launch*).
 - **Saves**: every save in the game's data folder and in each isolated profile, newest first, with
   the game version, scenario, storyteller, days and time played (and a screenshot if the RimSaves
   mod took one). A save's mod list shows which mods are not installed and how it differs from the
@@ -41,6 +45,61 @@ about 500 mods in about 60 ms, and checks or sorts a 165-mod list in under a mil
   once), unsubscribe, and update, through your running Steam client, with download progress.
 - **SteamCMD** downloads mods without subscribing (RimWorld allows anonymous downloads) and links
   them into the game's `Mods` folder. Settings can set up SteamCMD for you, or use an existing copy.
+
+## Valheim
+
+- **Profiles**: each profile is a folder with its own BepInEx and mods (the same layout as Gale and
+  r2modman), so profiles never mix and the game folder stays vanilla. A new profile gets the
+  latest BepInExPack from Thunderstore. Create, copy, rename, delete, switch, launch.
+- **Launching** starts the game through Steam (or directly) with BepInEx's Doorstop pointed at the
+  profile. Doorstop's loader files (`winhttp.dll` and friends) must sit in the game folder; the
+  app copies them there at launch and remembers what it copied. *Launch vanilla* starts the game
+  without mods; *Settings → Restore the vanilla game folder* removes the loader files again.
+- **Launch options** for every profile, which each profile can change field by field: through
+  Steam or directly, the in-game console, window mode, resolution, monitor, graphics API, a server
+  to join with its password, BepInEx's log window, and any other arguments. The dialog shows the
+  exact command line.
+- **Mods**: the profile's mods with on/off switches, updates (one by one or *Update all*),
+  uninstall, and a details pane with the mod's dependencies, what needs it, its README and
+  changelog. Problems are checked as you go: BepInEx missing, a dependency missing, off or too old,
+  the same mod installed twice, deprecated mods; most have a one-click fix.
+- **Browse**: search, sort and filter every source's mods in the app, with icons, downloads,
+  ratings, categories, README, changelog and every version. Installing works out the
+  dependencies and shows the list first when it brings more than the one mod. A mod that is
+  installed updates only from the source it came from.
+- **Mod sources**:
+  - **Thunderstore** and **Hexium** (hexium.gg, which uses Thunderstore's API). Their listings
+    are kept on disk, so browsing works offline and starts instantly; they are refreshed when
+    older than an hour, or on demand.
+  - **Your own servers**: any server with Thunderstore's package API (*Settings → Mod sources →
+    Add a source*). The app reads `/c/<community>/api/v1/package-listing-index/` (or
+    `/c/<community>/api/v1/package/`), the packages' `download_url` and `icon`, and
+    `/api/experimental/package/<owner>/<name>/<version>/readme/` and `/changelog/` when there.
+    Plain http is allowed only for a server on this machine.
+  - **Nexus Mods**: search and read mods without an account. Downloads need your personal API key
+    (*Settings → Nexus Mods*, kept in Windows' Credential Manager). Premium members install
+    straight from the app; others click *Mod Manager Download* on the site, which sends an nxm://
+    link to the app once *Open the site's Mod Manager Download links with this app* is on. *Nexus
+    updates* on the Mods page checks your Nexus mods for newer files.
+- **Your own mods**:
+  - Anything in the profile's `BepInEx/plugins` or `patchers` that no source installed shows as a
+    local mod you can switch off or remove; one named like a source package can be taken over so
+    it updates. This is how builds that tools such as mod-tools copy into a profile show up.
+  - *Local mod → Linked build folders*: folders searched for package folders (`manifest.json`),
+    release zips and build output. A linked mod is copied into the profile and copied again
+    whenever its files change: before every launch and when you come back to the app.
+  - *Install from an archive or a folder*, or drop zip, 7z or rar files on the window. Archives
+    that are not Thunderstore packages are placed by their folder names (`plugins`, `patchers`,
+    `config`), else into `plugins`, and the result is shown before installing.
+- **Import and export**: copy a Gale or r2modman profile (the original is untouched); import an
+  `.r2z` export or a Thunderstore profile code; export a profile as `.r2z`.
+- **Config**: every config file of the profile, BepInEx `.cfg` files as forms with each setting's
+  description, type, allowed values and default (only the changed values are written back), or as
+  text.
+- **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
+  password, public and crossplay, world preset and modifiers, save interval and backups, with the
+  live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*
+  starts the game with the same profile and joins it.
 
 ## Load order rules
 
@@ -76,7 +135,18 @@ confirms the unsubscribe.
 - The first time the app writes a `ModsConfig.xml` it did not write itself, the original is kept
   next to it as `ModsConfig.xml.smm-original`.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
-  instead of erasing it.
+  instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
+- Valheim: files are only ever copied into the game or server folder at launch, each recorded with
+  its hash in `deployed.json`. A file there that the app did not put there is replaced only after
+  asking, and kept as `.smm-backup`. Restoring the vanilla game folder removes only the app's
+  files that nobody changed since, and puts back what they replaced.
+- Mods are not changed while the game or a server is running with their profile (BepInEx holds
+  the profile's log open; the app checks for that).
+- Archives are unpacked only inside their target folder; entries that would land elsewhere stop
+  the install. Mod READMEs and Nexus descriptions are sanitized before they are shown, and their
+  links open in your browser.
+- The Nexus Mods key stays on this machine. The nxm:// link handler is only registered when you
+  turn it on, and turning it off gives the links back to whichever program had them.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 
@@ -85,11 +155,18 @@ confirms the unsubscribe.
 `%APPDATA%\dev.carls.steammodmanager\`:
 
 ```
-rimworld\settings.json           settings
-rimworld\profiles\<id>\          one folder per profile (profile.json, data\ when isolated)
-rimworld\userRules.json          your load order rules
-rimworld\communityRules.json     downloaded community rules
-steamcmd\                        SteamCMD, when set up by the app
+app.json                                the game shown, and the nxm:// link handler setting
+rimworld\settings.json                  settings
+rimworld\profiles\<id>\                 one folder per profile (profile.json, data\ when isolated)
+rimworld\userRules.json                 your load order rules
+rimworld\communityRules.json            downloaded community rules
+valheim\settings.json                   settings, sources, linked folders
+valheim\profiles\<id>\                  one BepInEx profile per folder, with profile.json
+valheim\cache\index\<source>\           the sources' package listings, as downloaded
+valheim\cache\packages\<source>\        downloaded packages (Settings → Clean the package cache)
+valheim\deployed.json                   the loader files copied into game and server folders
+valheim\server.json                     the dedicated server the app started
+steamcmd\                               SteamCMD, when set up by the app
 ```
 
 Set `SMM_DATA_DIR` to use another folder, which is handy for testing.
@@ -128,8 +205,13 @@ npm run build
 
 If PowerShell refuses to run `npm` because scripts must be signed, type `npm.cmd` instead.
 
-`cargo test --release -- --ignored --nocapture` (in `src-tauri`) also scans the RimWorld install on
-the machine and sorts its current mod list. It only reads.
+`cargo test --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
+machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
+downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a
+few mods, imports a Gale and an r2modman profile, searches Nexus Mods, and stores a test secret in
+Windows' Credential Manager. The Valheim ones write only into `SMM_TEST_DIR` (or a temp folder);
+the test profile they build carries a `valheim-autotest.txt`, so ValheimAutoTest can start the game
+or a dedicated server with it.
 
 ### Releases
 
@@ -152,12 +234,18 @@ pre-release. The Windows installer is not code-signed, so SmartScreen may warn b
 ```
 src/                     UI (React + TypeScript)
   api.ts                 typed wrappers for the Rust commands
-  store.ts               app state: working list, undo/redo, live checks
+  store.ts               the game shown, toasts; RimWorld's working list, undo/redo, live checks
   drag.ts                drag and drop for the virtualized lists
-  components/            Mods, Saves, Workshop, Profiles and Settings pages
+  components/            RimWorld's pages, the sidebar and shared dialogs
+  valheim/               Valheim's pages and their store
 src-tauri/src/
-  commands.rs            commands the UI calls
+  app.rs                 the active game, the games found, nxm:// links
+  commands.rs            RimWorld commands the UI calls
   rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch, imports
+  valheim/               profiles, install rules, scanning, launching, the loader copy, local mods,
+                         imports, config files, the dedicated server, and its commands (commands.rs)
+  sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs
+  net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs)
   sorter.rs              rule graph, tiers and sorting
   issues.rs              problem checks
@@ -173,13 +261,19 @@ scripts/release.mjs      tags a release (npm run release)
 ## Not done yet
 
 - Steam subscriptions on macOS and Linux (the helper is Windows-only for now).
-- Other games. The Steam and profile code is not tied to RimWorld; the RimWorld specifics live in
-  `src-tauri/src/rimworld`.
+- Valheim on Linux and macOS: browsing, installing and profiles work, but launching with a
+  profile, the nxm:// handler and storing the Nexus key in the system keyring are Windows-only.
+- Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
+  your personal API key. Nexus collections are not supported.
+- Uploading a profile as a Thunderstore profile code (importing codes works).
+- Other games. The Steam and profile code is not tied to one game; the game specifics live in
+  `src-tauri/src/rimworld` and `src-tauri/src/valheim`.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 
 ## Credits
 
-Ideas from [RimSort](https://github.com/RimSort/RimSort) and
-[r2modman](https://github.com/ebkr/r2modmanPlus). The community load order rules and the tier lists
+Ideas from [RimSort](https://github.com/RimSort/RimSort),
+[r2modman](https://github.com/ebkr/r2modmanPlus) and [Gale](https://github.com/Kesomannen/gale); the
+Valheim install rules follow Thunderstore's, so profiles stay interchangeable with theirs. The community load order rules and the tier lists
 come from RimSort's projects.

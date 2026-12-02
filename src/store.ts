@@ -16,9 +16,11 @@ import {
   type Settings,
   type SortMethod,
   type SteamCmdInfo,
+  type GameId,
+  type GameInfo,
 } from "./api";
 
-export type View = "mods" | "saves" | "workshop" | "profiles" | "settings";
+export type View = "mods" | "saves" | "workshop" | "browse" | "config" | "server" | "profiles" | "settings";
 export type ListName = "active" | "inactive";
 export type Filter = "all" | "workshop" | "local" | "official" | "issues" | "outdated";
 
@@ -29,6 +31,13 @@ export interface Toast {
 }
 
 interface State {
+  /** The app knows which game is active. */
+  booted: boolean;
+  bootError: string | null;
+  games: GameInfo[];
+  game: GameId;
+  appVersion: string;
+  /** RimWorld's data is loaded. */
   ready: boolean;
   loadError: string | null;
   env: GameEnv | null;
@@ -65,7 +74,12 @@ interface State {
 }
 
 interface Actions {
+  boot: () => Promise<void>;
+  switchGame: (game: GameId) => Promise<void>;
+  /** Loads RimWorld's mods and profiles. */
   init: () => Promise<void>;
+  /** Takes a profile's new launch options without touching the working list. */
+  setLaunchArgs: (id: string, args: string) => Promise<boolean>;
   setView: (v: View) => void;
   setSearch: (s: string) => void;
   setFilter: (f: Filter) => void;
@@ -117,6 +131,7 @@ export type Store = State & Actions;
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 let checkTimer: number | undefined;
+let rimInit: Promise<void> | null = null;
 let toastId = 1;
 
 export const useStore = create<Store>((set, get) => {
@@ -203,6 +218,11 @@ export const useStore = create<Store>((set, get) => {
   const setMods = (mods: ModInfo[]) => set({ mods, byId: new Map(mods.map((m) => [m.id, m])) });
 
   return {
+    booted: false,
+    bootError: null,
+    games: [],
+    game: "rimworld",
+    appVersion: "",
     ready: false,
     loadError: null,
     env: null,
@@ -233,31 +253,64 @@ export const useStore = create<Store>((set, get) => {
     toasts: [],
     busy: null,
 
-    init: async () => {
+    boot: async () => {
       try {
-        const d = await api.init();
-        setMods(d.scan.mods);
-        const ids = d.profile.mods.map((e) => e.id);
-        set({
-          ready: true,
-          loadError: null,
-          env: d.env,
-          settings: d.settings,
-          rules: d.rules,
-          steamcmd: d.steamcmd,
-          scan: { problems: d.scan.problems, millis: d.scan.millis },
-          profiles: d.profiles,
-          profile: d.profile,
-          active: ids,
-          saved: ids,
-          entryInfo: entriesFor(d.profile),
-          history: [],
-          future: [],
-          gameList: d.gameList ?? null,
-        });
-        scheduleCheck();
+        const info = await api.appInfo();
+        set({ booted: true, bootError: null, games: info.games, game: info.active, appVersion: info.version });
       } catch (e) {
-        set({ loadError: errorText(e) });
+        set({ bootError: errorText(e) });
+      }
+    },
+
+    switchGame: async (game) => {
+      if (game === get().game) return;
+      const ok = await get().run("Switching game…", () => api.setActiveGame(game));
+      if (ok === undefined) return;
+      set({ game, view: "mods", search: "", selected: new Set(), focused: null, anchor: null });
+    },
+
+    setLaunchArgs: async (id, args) => {
+      const p = await get().run("Saving launch options…", () => api.setProfileLaunchArgs(id, args));
+      if (!p) return false;
+      const cur = get().profile;
+      if (cur?.id === id) set({ profile: { ...cur, launchArgs: p.launchArgs, modified: p.modified } });
+      return true;
+    },
+
+    init: async () => {
+      // React runs mount effects twice in development; one load at a time.
+      if (rimInit) return rimInit;
+      rimInit = (async () => {
+        try {
+          const d = await api.init();
+          setMods(d.scan.mods);
+          const ids = d.profile.mods.map((e) => e.id);
+          set({
+            ready: true,
+            loadError: null,
+            env: d.env,
+            settings: d.settings,
+            rules: d.rules,
+            steamcmd: d.steamcmd,
+            scan: { problems: d.scan.problems, millis: d.scan.millis },
+            profiles: d.profiles,
+            profile: d.profile,
+            active: ids,
+            saved: ids,
+            entryInfo: entriesFor(d.profile),
+            history: [],
+            future: [],
+            gameList: d.gameList ?? null,
+          });
+          scheduleCheck();
+        } catch (e) {
+          set({ loadError: errorText(e) });
+        }
+      })();
+      try {
+        await rimInit;
+      } finally {
+        rimInit = null;
       }
     },
 

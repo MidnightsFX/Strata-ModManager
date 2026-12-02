@@ -296,7 +296,8 @@ export function Busy() {
   );
 }
 
-export function SeverityIcon({ severity, size = 14 }: { severity: "error" | "warning" | "info"; size?: number }) {
+export function SeverityIcon({ severity, size = 14 }: { severity: "error" | "warning" | "info" | "ok"; size?: number }) {
+  if (severity === "ok") return <CheckCircle2 size={size} className="sev-ok" />;
   if (severity === "error") return <XCircle size={size} className="sev-error" />;
   if (severity === "warning") return <AlertTriangle size={size} className="sev-warning" />;
   return <Info size={size} className="sev-info" />;

@@ -12,21 +12,33 @@ import { SavesView } from "./components/SavesView";
 import { SettingsView } from "./components/SettingsView";
 import { DragGhost } from "./components/ModList";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "./components/ui";
+import { ValheimMain, valheimKeys, valheimCloseWarning } from "./valheim/ValheimApp";
 
 export default function App() {
-  const ready = useStore((s) => s.ready);
-  const loadError = useStore((s) => s.loadError);
-  const view = useStore((s) => s.view);
-  const init = useStore((s) => s.init);
+  const booted = useStore((s) => s.booted);
+  const bootError = useStore((s) => s.bootError);
+  const game = useStore((s) => s.game);
+  const boot = useStore((s) => s.boot);
 
   useEffect(() => {
-    init();
-  }, [init]);
+    boot();
+  }, [boot]);
+
+  useEffect(() => {
+    if (!booted || game !== "rimworld") return;
+    const s = useStore.getState();
+    if (!s.ready && !s.loadError) s.init();
+  }, [booted, game]);
 
   // Global shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
+      if (s.game === "valheim") {
+        valheimKeys(e);
+        return;
+      }
+      if (!s.ready) return;
       const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "s") {
@@ -52,17 +64,21 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Ask before closing with unsaved changes.
+  // Ask before closing with unsaved changes or a server still running.
   useEffect(() => {
     const win = getCurrentWindow();
     const un = win.onCloseRequested(async (e) => {
       const s = useStore.getState();
-      if (!isDirty(s)) return;
-      const leave = await ask(`${s.profile?.name ?? "This profile"} has unsaved changes. Close anyway?`, {
-        title: "Unsaved changes",
+      const warnings: string[] = [];
+      if (s.ready && isDirty(s)) warnings.push(`${s.profile?.name ?? "This RimWorld profile"} has unsaved changes.`);
+      const server = await valheimCloseWarning();
+      if (server) warnings.push(server);
+      if (!warnings.length) return;
+      const leave = await ask(`${warnings.join("\n")}\nClose anyway?`, {
+        title: "Close Mod Manager?",
         kind: "warning",
-        okLabel: "Close without saving",
-        cancelLabel: "Keep editing",
+        okLabel: "Close",
+        cancelLabel: "Keep open",
       });
       if (!leave) e.preventDefault();
     });
@@ -71,11 +87,43 @@ export default function App() {
     };
   }, []);
 
-  if (loadError) {
+  if (bootError) {
     return (
       <div className="splash">
         <div>
           <img src={logo} alt="" />
+          <div style={{ color: "var(--error)", maxWidth: 520 }}>{bootError}</div>
+          <button className="btn" style={{ marginTop: 14 }} onClick={boot}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!booted) return <Loading text="Starting…" />;
+
+  return (
+    <div className="app">
+      <Sidebar />
+      <main className="main">{game === "rimworld" ? <RimWorldMain /> : <ValheimMain />}</main>
+      <DragGhost />
+      <ContextMenuHost />
+      <DialogHost />
+      <Toasts />
+      <Busy />
+    </div>
+  );
+}
+
+function RimWorldMain() {
+  const ready = useStore((s) => s.ready);
+  const loadError = useStore((s) => s.loadError);
+  const view = useStore((s) => s.view);
+  const init = useStore((s) => s.init);
+  if (loadError) {
+    return (
+      <div className="splash inline">
+        <div>
           <div style={{ color: "var(--error)", maxWidth: 520 }}>{loadError}</div>
           <button className="btn" style={{ marginTop: 14 }} onClick={init}>
             Try again
@@ -84,34 +132,27 @@ export default function App() {
       </div>
     );
   }
-  if (!ready) {
-    return (
-      <div className="splash">
-        <div>
-          <img src={logo} alt="" />
-          <div className="row" style={{ justifyContent: "center" }}>
-            <Loader2 size={16} className="spin" /> Reading your mods…
-          </div>
+  if (!ready) return <Loading text="Reading your mods…" inline />;
+  return (
+    <>
+      {view === "mods" && <ModsView />}
+      {view === "saves" && <SavesView />}
+      {view === "workshop" && <WorkshopView />}
+      {view === "profiles" && <ProfilesView />}
+      {view === "settings" && <SettingsView />}
+    </>
+  );
+}
+
+export function Loading({ text, inline }: { text: string; inline?: boolean }) {
+  return (
+    <div className={`splash${inline ? " inline" : ""}`}>
+      <div>
+        {!inline && <img src={logo} alt="" />}
+        <div className="row" style={{ justifyContent: "center" }}>
+          <Loader2 size={16} className="spin" /> {text}
         </div>
       </div>
-    );
-  }
-
-  return (
-    <div className="app">
-      <Sidebar />
-      <main className="main">
-        {view === "mods" && <ModsView />}
-        {view === "saves" && <SavesView />}
-        {view === "workshop" && <WorkshopView />}
-        {view === "profiles" && <ProfilesView />}
-        {view === "settings" && <SettingsView />}
-      </main>
-      <DragGhost />
-      <ContextMenuHost />
-      <DialogHost />
-      <Toasts />
-      <Busy />
     </div>
   );
 }

@@ -1,8 +1,11 @@
-﻿//! Steam Mod Manager: a mod manager for Steam Workshop games, starting with RimWorld.
+//! Steam Mod Manager: a mod manager for RimWorld (Steam Workshop) and Valheim (BepInEx).
 
+mod app;
+mod archive;
 mod commands;
 mod issues;
 mod model;
+mod net;
 mod profiles;
 #[cfg(test)]
 mod real_install_tests;
@@ -10,8 +13,10 @@ mod rimworld;
 mod rules;
 mod settings;
 mod sorter;
+mod sources;
 mod steam;
 mod util;
+mod valheim;
 mod workshop_view;
 
 use tauri::Manager;
@@ -21,20 +26,45 @@ pub fn steam_worker(args: &[String]) -> i32 {
     steam::client::worker_main(args)
 }
 
+/// Entry point of the `--send-ctrl-c <pid>` process, which stops a dedicated server cleanly.
+pub fn send_ctrl_c(pid: u32) -> i32 {
+    valheim::process::send_ctrl_c(pid)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let data_override = std::env::var_os("SMM_DATA_DIR").map(std::path::PathBuf::from);
+    let mut builder = tauri::Builder::default();
+    // A second start hands its nxm:// link to the running app. Dev builds and test data folders
+    // run on their own, so `npm run dev` never hands off to the installed app.
+    if !cfg!(debug_assertions) && data_override.is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            app::take_links_from_args(app, &argv);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let root = std::env::var_os("SMM_DATA_DIR")
-                .map(std::path::PathBuf::from)
-                .map(Ok)
-                .unwrap_or_else(|| app.path().app_data_dir())?;
+        .setup(move |app| {
+            let root = match data_override {
+                Some(dir) => dir,
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(valheim::ValheimState::new(&root));
+            app.manage(app::Shared::new(root.clone()));
             app.manage(commands::AppState::new(root));
+            let args: Vec<String> = std::env::args().collect();
+            app::take_links_from_args(app.handle(), &args);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app::app_info,
+            app::set_active_game,
+            app::take_pending_links,
             commands::init,
             commands::rescan,
             commands::read_game_list,
@@ -57,6 +87,7 @@ pub fn run() {
             commands::export_profile_file,
             commands::import_profile,
             commands::open_profile_folder,
+            commands::set_profile_launch_args,
             commands::list_saves,
             commands::read_save,
             commands::save_settings,
@@ -76,6 +107,62 @@ pub fn run() {
             commands::steam_subscribe,
             commands::steam_unsubscribe,
             commands::steam_update,
+            valheim::commands::vh_init,
+            valheim::commands::vh_refresh_sources,
+            valheim::commands::vh_save_settings,
+            valheim::commands::vh_create_profile,
+            valheim::commands::vh_rename_profile,
+            valheim::commands::vh_delete_profile,
+            valheim::commands::vh_switch_profile,
+            valheim::commands::vh_update_profile,
+            valheim::commands::vh_open_profile_folder,
+            valheim::commands::vh_scan,
+            valheim::commands::vh_set_enabled,
+            valheim::commands::vh_remove,
+            valheim::commands::vh_plan,
+            valheim::commands::vh_plan_updates,
+            valheim::commands::vh_install,
+            valheim::commands::vh_install_loader,
+            valheim::commands::vh_search,
+            valheim::commands::vh_package,
+            valheim::commands::vh_readme,
+            valheim::commands::vh_local_readme,
+            valheim::commands::vh_clean_cache,
+            valheim::commands::vh_launch_command,
+            valheim::commands::vh_get_profile,
+            valheim::commands::vh_launch,
+            valheim::commands::vh_restore_vanilla,
+            valheim::commands::vh_bepinex_console,
+            valheim::commands::vh_set_bepinex_console,
+            valheim::commands::vh_local_packages,
+            valheim::commands::vh_link_local,
+            valheim::commands::vh_sync_linked,
+            valheim::commands::vh_inspect_file,
+            valheim::commands::vh_install_file,
+            valheim::commands::vh_adopt,
+            valheim::commands::vh_test_source,
+            valheim::commands::vh_other_profiles,
+            valheim::commands::vh_import_folder,
+            valheim::commands::vh_import_r2z,
+            valheim::commands::vh_import_code,
+            valheim::commands::vh_export_r2z,
+            valheim::commands::vh_config_files,
+            valheim::commands::vh_config_read,
+            valheim::commands::vh_config_write,
+            valheim::commands::vh_server_status,
+            valheim::commands::vh_server_command,
+            valheim::commands::vh_server_start,
+            valheim::commands::vh_server_stop,
+            valheim::commands::vh_server_log,
+            valheim::commands::vh_nexus_status,
+            valheim::commands::vh_nexus_set_key,
+            valheim::commands::vh_nexus_set_links,
+            valheim::commands::vh_nexus_search,
+            valheim::commands::vh_nexus_details,
+            valheim::commands::vh_nexus_open_download,
+            valheim::commands::vh_nexus_link_info,
+            valheim::commands::vh_nexus_install,
+            valheim::commands::vh_nexus_updates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

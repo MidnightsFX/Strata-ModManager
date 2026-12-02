@@ -2,7 +2,7 @@
   "name": "steam-mod-manager",
   "private": true,
   "version": "0.2.0",
-  "description": "A fast mod manager for Steam Workshop games, starting with RimWorld.",
+  "description": "A fast mod manager for RimWorld and Valheim.",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",

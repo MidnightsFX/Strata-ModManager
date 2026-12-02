@@ -2,6 +2,21 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+export type GameId = "rimworld" | "valheim";
+
+export interface GameInfo {
+  id: GameId;
+  name: string;
+  installed: boolean;
+  dir?: string | null;
+}
+
+export interface AppInfo {
+  active: GameId;
+  games: GameInfo[];
+  version: string;
+}
+
 export type ModSource = "core" | "dlc" | "local" | "workshop" | "steamCmd";
 
 export interface Dependency {
@@ -259,6 +274,9 @@ export interface CreateProfileRequest {
 }
 
 export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  setActiveGame: (game: GameId) => invoke<void>("set_active_game", { game }),
+  takePendingLinks: () => invoke<string[]>("take_pending_links"),
   init: () => invoke<InitData>("init"),
   rescan: () => invoke<ScanResult>("rescan"),
   readGameList: () => invoke<string[] | null>("read_game_list"),
@@ -282,6 +300,7 @@ export const api = {
   importProfile: (req: { kind: "code" | "file" | "collection"; value: string; name?: string; isolated: boolean }) =>
     invoke<ProfileChange>("import_profile", { req }),
   openProfileFolder: (id: string) => invoke<void>("open_profile_folder", { id }),
+  setProfileLaunchArgs: (id: string, args: string) => invoke<Profile>("set_profile_launch_args", { id, args }),
   listSaves: () => invoke<SaveList>("list_saves"),
   readSave: (path: string) => invoke<SaveDetails>("read_save", { path }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),

@@ -380,6 +380,16 @@ pub async fn launch_game(app: AppHandle, id: String) -> Res<String> {
     .await
 }
 
+/// Sets a profile's own launch options without touching its mod list.
+#[tauri::command]
+pub async fn set_profile_launch_args(state: State<'_, AppState>, id: String, args: String) -> Res<Profile> {
+    let mut p = profiles::load(&state.data_dir, &id)?;
+    p.launch_args = args.trim().to_string();
+    profiles::save(&state.data_dir, &mut p)?;
+    profiles::enrich(&mut p.mods, &state.lock().catalog);
+    Ok(p)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRequest {

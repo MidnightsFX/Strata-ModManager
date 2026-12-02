@@ -75,7 +75,7 @@ pub fn save_data_dir(data: &Path, id: &str) -> PathBuf {
     dir(data).join(id).join("data")
 }
 
-fn check_id(id: &str) -> Res<()> {
+pub(crate) fn check_id(id: &str) -> Res<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(format!("Invalid profile id {id:?}"));
     }
@@ -107,7 +107,7 @@ pub fn save(data: &Path, p: &mut Profile) -> Res<()> {
     write_json(&file(data, &p.id), p)
 }
 
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })

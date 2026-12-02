@@ -1,0 +1,147 @@
+//! Tests against the live sources and the Valheim install on this machine. They are ignored by
+//! default; `cargo test --release -- --ignored --nocapture` runs them. They write only into
+//! `SMM_TEST_DIR` (or a temp folder), never into the game or other managers' folders.
+
+use super::commands::{haves, install_into, loader_item, scan_profile};
+use super::{game, install, profile, ValheimState};
+use crate::sources::index;
+use crate::sources::resolve::{self, Request};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn test_root() -> PathBuf {
+    std::env::var_os("SMM_TEST_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("smm-valheim-live"))
+}
+
+#[test]
+#[ignore]
+fn detect_valheim() {
+    let env = game::detect(&Default::default());
+    println!("{env:#?}");
+}
+
+#[test]
+#[ignore]
+fn live_indexes_and_profile() {
+    let root = test_root();
+    let st = ValheimState::new(&root);
+    for src in st.sources() {
+        let t = Instant::now();
+        let fresh = index::refresh(&st.data_dir, &src, false).expect("refresh").expect("a listing");
+        let fetched = t.elapsed();
+        let pkgs = fresh.packages.len();
+        let versions: usize = fresh.packages.iter().map(|p| p.versions.len()).sum();
+        st.set_index(fresh);
+        let t = Instant::now();
+        let cached = index::load_cached(&st.data_dir, &src).expect("cached index");
+        println!(
+            "{}: {pkgs} packages, {versions} versions, {} categories; fetched and built in {fetched:.1?}, rebuilt from disk in {:.1?}",
+            src.id,
+            cached.categories.len(),
+            t.elapsed()
+        );
+    }
+
+    let name = std::env::var("SMM_TEST_PROFILE").unwrap_or_else(|_| "AutoTest".into());
+    let p = match profile::list(&st.data_dir).into_iter().find(|p| p.name == name) {
+        Some(p) => p,
+        None => profile::create(&st.data_dir, &name).unwrap(),
+    };
+    let dir = profile::path(&st.data_dir, &p.id).unwrap();
+    let mut items = vec![loader_item(&st).unwrap()];
+    let requests = [Request { source: "thunderstore".into(), full_name: "Vapok-AdventureBackpacks".into(), version: None }];
+    let plan = resolve::plan(&st.indexes(), &haves(&p), true, &requests);
+    assert!(plan.missing.is_empty(), "missing: {:?}", plan.missing);
+    items.extend(plan.items);
+    for it in &items {
+        println!("install {} {} from {} ({:?})", it.full_name, it.version, it.source, it.reason);
+    }
+    let t = Instant::now();
+    let errors = install_into(&st, &p.id, &items, &|_, _, _, _| {}).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    println!("installed in {:.1?}", t.elapsed());
+    assert!(install::loader_present(&dir));
+    let p = profile::load(&st.data_dir, &p.id).unwrap();
+    let scan = scan_profile(&st, &p).unwrap();
+    for m in &scan.mods {
+        println!("  {} {:?} enabled={} dlls={:?}", m.full_name, m.version, m.enabled, m.dlls);
+    }
+    for i in &scan.issues {
+        println!("  issue: {}", i.message);
+    }
+    assert!(scan.issues.iter().all(|i| !matches!(i.severity, super::scan::Severity::Error)));
+    std::fs::write(dir.join("valheim-autotest.txt"), "Test profile made by the Steam Mod Manager live test.\n").unwrap();
+    println!("profile folder: {}", dir.display());
+}
+
+/// Imports a small Gale profile and an r2modman profile with a mods.yml into the test data
+/// folder (copies; the originals are only read).
+#[test]
+#[ignore]
+fn import_other_managers() {
+    let st = ValheimState::new(&test_root());
+    for src in st.sources() {
+        match index::load_cached(&st.data_dir, &src) {
+            Some(i) => st.set_index(i),
+            None => st.set_index(index::refresh(&st.data_dir, &src, false).unwrap().unwrap()),
+        }
+    }
+    let others = super::import::other_profiles();
+    println!("{} profiles from other managers", others.len());
+    for (manager, name) in [("Gale", "MWLAuto"), ("r2modman", "Modtest")] {
+        let Some(o) = others.iter().find(|o| o.manager == manager && o.name == name) else {
+            println!("no {manager} profile {name}");
+            continue;
+        };
+        let t = Instant::now();
+        let new_name = format!("{manager} {name} {}", crate::util::now());
+        let p = super::import::import_folder(&st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
+        let scan = scan_profile(&st, &p).unwrap();
+        let managed = scan.mods.iter().filter(|m| m.managed).count();
+        println!(
+            "{manager} {name}: {} packages managed ({} rows, {} unmanaged), loader {:?} {:?}, {} issues, in {:.1?}",
+            p.mods.len(),
+            scan.mods.len(),
+            scan.mods.len() - managed,
+            scan.loader.present,
+            scan.loader.version,
+            scan.issues.len(),
+            t.elapsed()
+        );
+        for m in p.mods.iter().take(6) {
+            println!("   {} {} {} enabled={}", m.full_name, m.version, m.source, m.enabled);
+        }
+        for i in scan.issues.iter().take(5) {
+            println!("   issue: {}", i.message);
+        }
+    }
+}
+
+/// Browsing Nexus needs no key: search, a mod's description and its files.
+#[test]
+#[ignore]
+fn nexus_browse_without_key() {
+    use crate::sources::nexus;
+    let t = Instant::now();
+    let page = nexus::search(game::NEXUS_DOMAIN, "jotunn", "endorsements", 0, 5, false).unwrap();
+    println!("{} matches; first {:?} in {:.1?}", page.total, page.mods.iter().map(|m| &m.name).collect::<Vec<_>>(), t.elapsed());
+    assert!(page.total > 0);
+    let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, page.mods[0].mod_id).unwrap();
+    println!("{}: {} files, newest main {:?}; description starts {:?}", d.info.name, d.files.len(), d.files.first().map(|f| (&f.name, &f.version)), d.description.chars().take(120).collect::<String>());
+    assert!(!d.files.is_empty());
+    assert!(!d.description.contains("[b]"), "BBCode is converted");
+    assert!(!d.description.contains("Ã"), "mojibake is undone");
+}
+
+/// Windows' Credential Manager keeps a secret (on a test entry, not the app's).
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn keyring_round_trip() {
+    let e = keyring::Entry::new("SteamModManager-test", "round-trip").unwrap();
+    e.set_password("not-a-real-key").unwrap();
+    let again = keyring::Entry::new("SteamModManager-test", "round-trip").unwrap();
+    assert_eq!(again.get_password().unwrap(), "not-a-real-key");
+    again.delete_credential().unwrap();
+    assert!(matches!(again.get_password(), Err(keyring::Error::NoEntry)));
+}

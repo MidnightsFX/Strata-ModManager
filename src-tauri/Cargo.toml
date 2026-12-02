@@ -1,7 +1,7 @@
 [package]
 name = "steam-mod-manager"
 version = "0.2.0"
-description = "A fast mod manager for Steam Workshop games, starting with RimWorld."
+description = "A fast mod manager for RimWorld and Valheim."
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
 edition = "2021"
@@ -25,6 +25,13 @@ rayon = "1"
 ureq = { version = "2", features = ["json"] }
 flate2 = "1"
 base64 = "0.22"
+tauri-plugin-single-instance = "2"
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64"] }
+sha2 = "0.10"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+serde_yaml_ng = "0.10"
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
@@ -32,6 +39,17 @@ junction = "1"
 # Subscribing through the Steam client. Only the short-lived worker process loads it; see
 # build.rs for how steam_api64.dll is delay-loaded.
 steamworks = "0.13"
+# Without windows-native, keyring keeps passwords in memory only.
+keyring = { version = "3.6", features = ["windows-native"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
+# The mod index parser is unusably slow unoptimized, even in dev builds.
+[profile.dev.package.serde_json]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

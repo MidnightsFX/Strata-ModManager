@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
-import { Check, Copy, Download, FolderOpen, MoreHorizontal, Pencil, Play, Plus, Share2, Trash2, Upload, Files } from "lucide-react";
+import { Check, Copy, Download, FolderOpen, MoreHorizontal, Pencil, Play, Plus, Share2, SlidersHorizontal, Trash2, Upload, Files } from "lucide-react";
 import { api, errorText, type ProfileSummary } from "../api";
 import { isDirty, timeAgo, useStore } from "../store";
 import { choose, confirmAction, Dropdown, Modal, prompt } from "./ui";
+import { LaunchArgsDialog } from "./LaunchArgsDialog";
 
 /** Before leaving the current profile: offers to save unsaved changes. False means stay. */
 export async function askToLeave(): Promise<boolean> {
@@ -26,6 +27,7 @@ export function ProfilesView() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [code, setCode] = useState<{ name: string; code: string } | null>(null);
+  const [launchFor, setLaunchFor] = useState<string | null>(null);
 
   const use = async (p: ProfileSummary) => {
     if (await askToLeave()) await s.switchProfile(p.id);
@@ -132,6 +134,7 @@ export function ProfilesView() {
                       { label: "Duplicate…", icon: <Files size={14} />, onClick: () => duplicate(p) },
                       { label: "Copy share code", icon: <Share2 size={14} />, onClick: () => exportCode(p) },
                       { label: "Export to file…", icon: <Upload size={14} />, onClick: () => exportFile(p) },
+                      { label: "Launch options…", icon: <SlidersHorizontal size={14} />, onClick: () => setLaunchFor(p.id) },
                       { label: "Open profile folder", icon: <FolderOpen size={14} />, onClick: () => api.openProfileFolder(p.id) },
                       { separator: true },
                       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, disabled: s.profiles.length <= 1, onClick: () => remove(p) },
@@ -163,6 +166,7 @@ export function ProfilesView() {
       </div>
       {creating && <NewProfileDialog onClose={() => setCreating(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
+      {launchFor && <LaunchArgsDialog profileId={launchFor} onClose={() => setLaunchFor(null)} />}
       {code && (
         <Modal
           title={`Share code for ${code.name}`}
