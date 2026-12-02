@@ -4,11 +4,12 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
 import { api, errorText } from "../api";
 import { formatBytes, formatDate, timeAgo } from "../store";
-import { confirmAction } from "../components/ui";
+import { confirmAction, SplitPanes } from "../components/ui";
 import { useValheim } from "./store";
 import { compareVersions, formatCount, packageName, splitDependency, SOURCE_SHORT, vh, type BrowseFilter, type Details, type Hit, type Query, type Sort } from "./api";
 import { Markdown, ModIcon } from "./parts";
 import { NexusBrowse } from "./NexusBrowse";
+import { useAppearance } from "../appearance";
 
 const PAGE = 60;
 const ROW = 66;
@@ -81,6 +82,7 @@ const FILTERS: [BrowseFilter, string][] = [
 export function BrowsePage() {
   const v = useValheim();
   const b = useBrowse();
+  const scale = useAppearance((a) => a.browseScale);
   const listRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(b.query.text);
   const loadedCount = v.sources.reduce((n, s) => n + s.packages, 0);
@@ -97,7 +99,7 @@ export function BrowsePage() {
     listRef.current?.scrollTo({ top: 0 });
   }, [b.query.text, source, sort, categories, nsfw, deprecated, filter, loadedCount, v.profile?.id, v.scan, v.settings?.showNsfw, v.settings?.showDeprecated]);
 
-  const rows = useVirtualizer({ count: b.hits.length, getScrollElement: () => listRef.current, estimateSize: () => ROW, overscan: 10 });
+  const rows = useVirtualizer({ count: b.hits.length, getScrollElement: () => listRef.current, estimateSize: () => ROW * scale, overscan: 10 });
   const items = rows.getVirtualItems();
   const last = items[items.length - 1];
   useEffect(() => {
@@ -155,7 +157,16 @@ export function BrowsePage() {
         </button>
       </div>
       {tabBar}
-      <div className="vh-body browse">
+      <SplitPanes
+        id="vh-browse"
+        className="vh-body"
+        initial={480}
+        side={b.selected && (
+          <div className="pane details">
+            <PackageDetails key={`${b.selected.source}/${b.selected.fullName}`} source={b.selected.source} fullName={b.selected.fullName} />
+          </div>
+        )}
+      >
         <div className="pane">
           <div className="pane-head">
             {b.total.toLocaleString()} mods
@@ -174,8 +185,8 @@ export function BrowsePage() {
                   <div
                     key={h.fullName}
                     className={`browse-row${sel ? " selected" : ""}${h.deprecated ? " off" : ""}`}
-                    style={{ transform: `translateY(${it.start}px)`, height: ROW }}
-                    onClick={() => useBrowse.setState({ selected: { source: h.source, fullName: h.fullName } })}
+                    style={{ transform: `translateY(${it.start / scale}px)`, height: ROW, zoom: scale }}
+                    onClick={() => useBrowse.setState({ selected: sel ? null : { source: h.source, fullName: h.fullName } })}
                   >
                     <ModIcon src={h.icon} name={h.name} size={44} />
                     <div className="vh-row-text">
@@ -212,8 +223,7 @@ export function BrowsePage() {
             </div>
           </div>
         </div>
-        <div className="pane details">{b.selected ? <PackageDetails key={`${b.selected.source}/${b.selected.fullName}`} source={b.selected.source} fullName={b.selected.fullName} /> : <div className="details-empty">Select a mod to see its details.</div>}</div>
-      </div>
+      </SplitPanes>
     </>
   );
 }

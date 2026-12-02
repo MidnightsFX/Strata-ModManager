@@ -120,10 +120,7 @@ export function ValheimMain() {
   useEffect(() => {
     if (!v.ready) return;
     v.handleLinks();
-    const un = listen("nxm-link", () => {
-      if (useStore.getState().game !== "valheim") useStore.getState().switchGame("valheim");
-      useValheim.getState().handleLinks();
-    });
+    const un = listen("app-link", () => useValheim.getState().handleLinks());
     return () => {
       un.then((f) => f());
     };

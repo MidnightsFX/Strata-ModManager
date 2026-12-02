@@ -6,6 +6,7 @@ import { confirmAction } from "../components/ui";
 import {
   FOREIGN,
   packageName,
+  sourceId,
   vh,
   type InstallResult,
   type Plan,
@@ -64,7 +65,8 @@ interface VActions {
   applyResult: (r: InstallResult) => void;
   /** Installs a Nexus file; without Premium, sends the user to the file's page for an nxm:// link. */
   installNexus: (modId: number, fileId: number, link?: string) => Promise<boolean>;
-  /** nxm:// links from the site's "Mod Manager Download" button, after asking. */
+  /** Links handed to the app, after asking: nxm:// from Nexus Mods' "Mod Manager Download" button,
+   * strata:// from a mod server's "Add Mod Source to Strata" button. */
   handleLinks: () => Promise<void>;
   checkNexusUpdates: () => Promise<void>;
 }
@@ -110,6 +112,30 @@ export const useValheim = create<VStore>((set, get) => {
     const n = plan.items.length;
     shell().toast("success", n === 1 ? `Installed ${packageName(plan.items[0].fullName)} ${plan.items[0].version}.` : `Installed ${n} packages.`);
     return true;
+  };
+
+  const offerSource = async (link: string) => {
+    const info = await shell().run("Checking the mod server…", () => vh.sourceLinkInfo(link));
+    if (!info) return;
+    if (info.existing) {
+      const off = info.existing.enabled ? "" : " It is turned off: turn it on in Settings under Mod sources.";
+      shell().toast("info", `${info.existing.name} is already one of your mod sources.${off}`);
+      return;
+    }
+    const s = get().settings;
+    if (!info.found || !s) return;
+    const n = info.found.packages;
+    const count = `${n.toLocaleString()} ${info.community === "valheim" ? "Valheim " : ""}package${n === 1 ? "" : "s"}`;
+    const from = info.community === "valheim" ? info.url : `${info.url} (community ${info.community})`;
+    const ok = await confirmAction(
+      `Add ${info.name} as a mod source?`,
+      `${count} from ${from}. Its mods show up under Browse, next to Thunderstore's.`,
+      "Add source",
+    );
+    if (!ok) return;
+    const id = sourceId(info.name, [...get().sources.map((x) => x.id), ...s.sources.map((x) => x.id)]);
+    const source = { id, name: info.name, listingUrl: info.found.listingUrl, apiBase: info.found.apiBase };
+    if (await get().saveSettings({ ...s, sources: [...s.sources, source] })) shell().toast("success", `Added ${info.name} to your mod sources.`);
   };
 
   return {
@@ -224,7 +250,7 @@ export const useValheim = create<VStore>((set, get) => {
           useStore.setState({ busy: null });
           const ok = await confirmAction(
             "Replace files in the game folder?",
-            `To load this profile, the game folder needs this profile's copy of ${files.join(", ")}. The ones there now were not put there by this app (another mod manager, or a manual install). They are kept next to the new ones as .smm-backup and come back with Settings → Restore the vanilla game folder.`,
+            `To load this profile, the game folder needs this profile's copy of ${files.join(", ")}. The ones there now were not put there by this app (another mod manager, or a manual install). They are kept next to the new ones as .strata-backup and come back with Settings → Restore the vanilla game folder.`,
             "Replace",
           );
           if (!ok) return;
@@ -308,6 +334,10 @@ export const useValheim = create<VStore>((set, get) => {
     handleLinks: async () => {
       const links = await vh_takeLinks();
       for (const link of links) {
+        if (/^strata:\/\//i.test(link.trim())) {
+          await offerSource(link);
+          continue;
+        }
         const p = get().profile;
         if (!p) return;
         const info = await shell().run("Reading the Nexus link…", () => vh.nexusLinkInfo(link));

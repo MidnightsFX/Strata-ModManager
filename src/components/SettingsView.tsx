@@ -4,6 +4,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Download, FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { api, errorText, type Settings } from "../api";
 import { formatDate, useStore } from "../store";
+import { AppearanceSettings } from "./AppearanceSettings";
 
 type PathKey = "gameDir" | "workshopDir" | "configDir" | "steamcmdPath";
 
@@ -108,6 +109,8 @@ export function SettingsView() {
       </div>
       <div className="page">
         <div className="page-narrow">
+          <AppearanceSettings card />
+
           <section className="settings-section">
             <h2>RimWorld</h2>
             <div className="card" style={{ padding: "4px 16px" }}>

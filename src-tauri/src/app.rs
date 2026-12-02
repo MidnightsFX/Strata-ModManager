@@ -1,5 +1,5 @@
 //! What belongs to the app rather than to one game: which game is active, the games found on
-//! this machine, and nxm:// links handed to the app by Nexus Mods.
+//! this machine, and links handed to the app (nxm:// from Nexus Mods, strata:// from mod servers).
 
 use crate::util::{read_json, write_json, Res};
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ pub struct AppSettings {
 pub struct Shared {
     pub root_dir: PathBuf,
     app: Mutex<AppSettings>,
-    /// nxm:// links received before the UI asked for them.
+    /// Links received before the UI asked for them.
     pending_links: Mutex<Vec<String>>,
 }
 
@@ -52,15 +52,44 @@ impl Shared {
     }
 }
 
-/// Queues the nxm:// links among a command line's arguments and tells the UI.
+/// Queues the links among a command line's arguments (nxm:// from Nexus Mods, strata:// from mod
+/// servers), makes Valheim, which both are for, the active game, and tells the UI.
 pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
-    let links: Vec<String> = args.iter().filter(|a| a.to_ascii_lowercase().starts_with("nxm://")).cloned().collect();
+    let is_link = |a: &&String| a.trim().to_ascii_lowercase().starts_with("nxm://") || crate::sources::is_source_link(a);
+    let links: Vec<String> = args.iter().filter(is_link).cloned().collect();
     if links.is_empty() {
         return;
     }
     let shared = app.state::<Shared>();
     shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).extend(links);
-    let _ = app.emit("nxm-link", ());
+    let mut s = shared.settings().clone();
+    if s.active_game != Some(GameId::Valheim) {
+        s.active_game = Some(GameId::Valheim);
+        let _ = shared.save(s);
+    }
+    let _ = app.emit("app-link", ());
+}
+
+/// Makes strata:// links open this copy of the app, for this Windows user.
+pub fn register_strata_links() -> Res<()> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+        let command = format!("\"{exe}\" \"%1\"");
+        let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+        let current = hkcu.open_subkey(r"Software\Classes\strata\shell\open\command").ok().and_then(|k| k.get_value::<String, _>("").ok());
+        if current.as_deref() == Some(command.as_str()) {
+            return Ok(());
+        }
+        let reg = |e: std::io::Error| format!("Could not register strata:// links: {e}");
+        let (key, _) = hkcu.create_subkey(r"Software\Classes\strata").map_err(reg)?;
+        key.set_value("", &"URL:Strata Protocol").map_err(reg)?;
+        key.set_value("URL Protocol", &"").map_err(reg)?;
+        let (cmd, _) = hkcu.create_subkey(r"Software\Classes\strata\shell\open\command").map_err(reg)?;
+        cmd.set_value("", &command).map_err(reg)?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

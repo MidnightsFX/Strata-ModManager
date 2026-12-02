@@ -300,6 +300,15 @@ export interface SourceTest {
   packages: number;
 }
 
+/** A strata://add-source link, read and checked. */
+export interface SourceLinkInfo {
+  url: string;
+  community: string;
+  name: string;
+  existing?: { id: string; name: string; enabled: boolean } | null;
+  found?: SourceTest | null;
+}
+
 export interface OtherProfile {
   manager: string;
   name: string;
@@ -460,6 +469,7 @@ export const vh = {
   installFile: (id: string, path: string) => invoke<InstallResult>("vh_install_file", { id, path }),
   adopt: (id: string, key: string) => invoke<Scan>("vh_adopt", { id, key }),
   testSource: (base: string, community: string) => invoke<SourceTest>("vh_test_source", { base, community }),
+  sourceLinkInfo: (link: string) => invoke<SourceLinkInfo>("vh_source_link_info", { link }),
   otherProfiles: () => invoke<OtherProfile[]>("vh_other_profiles"),
   importFolder: (path: string, name: string) => invoke<ProfileView>("vh_import_folder", { path, name }),
   importR2z: (path: string, name: string) => invoke<Imported>("vh_import_r2z", { path, name }),
@@ -510,6 +520,16 @@ export function formatCount(n: number): string {
 export const SOURCE_SHORT: Record<string, string> = { thunderstore: "TS", hexium: "HX", nexus: "NX", local: "Local" };
 
 /** "Owner-Package_Name" → "Package Name". Owners may contain dashes; package names may not. */
+/** An id for a new custom source, from its name. "nexus" and "local" are taken: installed mods
+ * name them as their source. */
+export function sourceId(name: string, taken: Iterable<string>): string {
+  const used = new Set(["nexus", "local", ...taken]);
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "source";
+  let id = slug;
+  for (let n = 2; used.has(id); n++) id = `${slug}-${n}`;
+  return id;
+}
+
 export function packageName(fullName: string): string {
   const i = fullName.lastIndexOf("-");
   return (i >= 0 ? fullName.slice(i + 1) : fullName).replace(/_/g, " ");

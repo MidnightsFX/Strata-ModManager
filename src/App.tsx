@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Loader2 } from "lucide-react";
@@ -24,6 +25,14 @@ export default function App() {
   useEffect(() => {
     boot();
   }, [boot]);
+
+  // Links are for Valheim; its page takes them once it has loaded.
+  useEffect(() => {
+    const un = listen("app-link", () => useStore.getState().switchGame("valheim"));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
 
   useEffect(() => {
     if (!booted || game !== "rimworld") return;

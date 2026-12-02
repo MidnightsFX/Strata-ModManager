@@ -2,7 +2,9 @@
 
 A fast mod manager for **RimWorld** (Steam Workshop mods, load order) and **Valheim** (BepInEx
 mods from Thunderstore, Hexium, your own mod servers, Nexus Mods and your own builds). The game
-picker at the top of the sidebar switches between them.
+picker at the top of the sidebar switches between them. *Appearance*, at the top of either game's
+Settings, applies to every game: the colours (Strata, Blue or Obsidian) and how large mods are
+drawn in the browse and installed lists.
 
 Built with [Tauri 2](https://v2.tauri.app): the scanning, rules, sorting, downloads and Steam work
 run in Rust, and the UI is React in the system webview (WebView2 on Windows). On this machine it
@@ -61,12 +63,15 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
   exact command line.
 - **Mods**: the profile's mods with on/off switches, updates (one by one or *Update all*),
   uninstall, and a details pane with the mod's dependencies, what needs it, its README and
-  changelog. Problems are checked as you go: BepInEx missing, a dependency missing, off or too old,
+  changelog. Clicking a mod again closes the pane; dragging the line beside it resizes it
+  (double-click puts it back). *Change version* installs any other version its source offers (for a Nexus mod, any
+  main or older file); updates then offer the newest again. Problems are checked as you go: BepInEx missing, a dependency missing, off or too old,
   the same mod installed twice, deprecated mods; most have a one-click fix.
 - **Browse**: search, sort and filter every source's mods in the app, with icons, downloads,
   ratings, categories, README, changelog and every version. Installing works out the
   dependencies and shows the list first when it brings more than the one mod. A mod that is
-  installed updates only from the source it came from.
+  installed updates only from the source it came from. The details pane closes and resizes as on
+  the Mods page.
 - **Mod sources**:
   - **Thunderstore** and **Hexium** (hexium.gg, which uses Thunderstore's API). Their listings
     are kept on disk, so browsing works offline and starts instantly; they are refreshed when
@@ -75,7 +80,9 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
     Add a source*). The app reads `/c/<community>/api/v1/package-listing-index/` (or
     `/c/<community>/api/v1/package/`), the packages' `download_url` and `icon`, and
     `/api/experimental/package/<owner>/<name>/<version>/readme/` and `/changelog/` when there.
-    Plain http is allowed only for a server on this machine.
+    Plain http is allowed only for a server on this machine. A server's *Add Mod Source to
+    Strata* button opens a `strata://add-source?url=<server>&community=<id>&name=<name>` link:
+    the app checks the server, says how many packages it has and adds it once you agree.
   - **Nexus Mods**: search and read mods without an account. Downloads need your personal API key
     (*Settings → Nexus Mods*, kept in Windows' Credential Manager). Premium members install
     straight from the app; others click *Mod Manager Download* on the site, which sends an nxm://
@@ -152,7 +159,9 @@ confirms the unsubscribe.
   the install. Mod READMEs and Nexus descriptions are sanitized before they are shown, and their
   links open in your browser.
 - The Nexus Mods key stays on this machine. The nxm:// link handler is only registered when you
-  turn it on, and turning it off gives the links back to whichever program had them.
+  turn it on, and turning it off gives the links back to whichever program had them. The installed
+  app registers strata:// links for your Windows user when it starts; such a link only ever
+  offers to add a mod source, and nothing is added until you agree.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 
@@ -175,7 +184,10 @@ valheim\server.json                     the dedicated server the app started
 steamcmd\                               SteamCMD, when set up by the app
 ```
 
-Set `STRATA_DATA_DIR` to use another folder, which is handy for testing.
+Set `STRATA_DATA_DIR` to use another folder, which is handy for testing. The appearance settings
+and the widths of the details panes are kept by the webview instead, under
+`%LOCALAPPDATA%\strata.modmanager\EBWebView`, so the colours are known before the first screen
+is drawn.
 
 ## Development
 
@@ -245,7 +257,7 @@ src/                     UI (React + TypeScript)
   components/            RimWorld's pages, the sidebar and shared dialogs
   valheim/               Valheim's pages and their store
 src-tauri/src/
-  app.rs                 the active game, the games found, nxm:// links
+  app.rs                 the active game, the games found, nxm:// and strata:// links
   commands.rs            RimWorld commands the UI calls
   rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch, imports
   valheim/               profiles, install rules, scanning, launching, the loader copy, local mods,
@@ -268,7 +280,8 @@ scripts/release.mjs      tags a release (npm run release)
 
 - Steam subscriptions on macOS and Linux (the helper is Windows-only for now).
 - Valheim on Linux and macOS: browsing, installing and profiles work, but launching with a
-  profile, the nxm:// handler and storing the Nexus key in the system keyring are Windows-only.
+  profile, the nxm:// and strata:// link handlers and storing the Nexus key in the system keyring
+  are Windows-only.
 - Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
   your personal API key. Nexus collections are not supported.
 - Uploading a profile as a Thunderstore profile code (importing codes works).

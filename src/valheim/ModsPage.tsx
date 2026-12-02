@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FileArchive, FolderInput, FolderOpen, Globe, Link2, Plus, Power, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FileArchive, FolderInput, FolderOpen, Globe, History, Link2, Plus, Power, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { formatDate, useStore } from "../store";
-import { confirmAction, Dropdown, openContextMenu, SeverityIcon, type MenuItem } from "../components/ui";
+import { confirmAction, Dropdown, openContextMenu, SeverityIcon, SplitPanes, type MenuItem } from "../components/ui";
 import { LocalDialog } from "./LocalDialog";
+import { useVersions, VersionDialog } from "./VersionDialog";
 import { useValheim, type ModFilter } from "./store";
 import { compareVersions, packageName, splitDependency, SOURCE_SHORT, vh, type Issue, type ModRow } from "./api";
 import { Markdown, ModIcon, Switch } from "./parts";
+import { useAppearance } from "../appearance";
 
 const FILTERS: [ModFilter, string][] = [
   ["all", "All mods"],
@@ -20,6 +22,7 @@ const FILTERS: [ModFilter, string][] = [
 
 export function ModsPage() {
   const v = useValheim();
+  const scale = useAppearance((a) => a.installedScale);
   const s = useStore();
   const scan = v.scan;
   const [issuesOpen, setIssuesOpen] = useState(true);
@@ -165,7 +168,16 @@ export function ModsPage() {
           </button>
         </div>
       ))}
-      <div className="vh-body">
+      <SplitPanes
+        id="vh-mods"
+        className="vh-body"
+        initial={440}
+        side={selected && (
+          <div className="pane details">
+            <ModDetails mod={selected} issues={issuesByKey.get(selected.key) ?? []} onRemove={() => removeMods([selected])} />
+          </div>
+        )}
+      >
         <div className="pane">
           <div className="pane-head">
             Installed <span className="count">{scan.mods.length}</span>
@@ -195,7 +207,8 @@ export function ModsPage() {
                 <div
                   key={m.key}
                   className={`vh-row${m.key === v.selected ? " selected" : ""}${m.enabled ? "" : " off"}`}
-                  onClick={() => v.select(m.key)}
+                  style={{ zoom: scale }}
+                  onClick={() => v.select(m.key === v.selected ? null : m.key)}
                   onContextMenu={(e) => (v.select(m.key), openContextMenu(e, menu(m)))}
                 >
                   <ModIcon src={m.icon} name={m.name} />
@@ -240,9 +253,8 @@ export function ModsPage() {
             </div>
           )}
         </div>
-        {localOpen && <LocalDialog onClose={() => setLocalOpen(false)} />}
-        <div className="pane details">{selected ? <ModDetails mod={selected} issues={issuesByKey.get(selected.key) ?? []} onRemove={() => removeMods([selected])} /> : <div className="details-empty">Select a mod to see its details.</div>}</div>
-      </div>
+      </SplitPanes>
+      {localOpen && <LocalDialog onClose={() => setLocalOpen(false)} />}
     </>
   );
 }
@@ -294,6 +306,8 @@ function issueFix(i: Issue): { label: string; run: () => void } | null {
 function ModDetails({ mod, issues, onRemove }: { mod: ModRow; issues: Issue[]; onRemove: () => void }) {
   const v = useValheim();
   const [tab, setTab] = useState<"readme" | "changelog">("readme");
+  const versions = useVersions(mod);
+  const [picking, setPicking] = useState(false);
   const all = v.scan?.mods ?? [];
   const dependants = all.filter((m) => m.dependencies.some((d) => splitDependency(d)[0].toLowerCase() === mod.fullName.toLowerCase()));
   const find = (dep: string) => {
@@ -321,25 +335,33 @@ function ModDetails({ mod, issues, onRemove }: { mod: ModRow; issues: Issue[]; o
         <button className="btn" onClick={() => v.setEnabled([mod.key], !mod.enabled)}>
           <Power size={14} /> {mod.enabled ? "Turn off" : "Turn on"}
         </button>
+        {versions && versions.length > 1 && (
+          <button className="btn" onClick={() => setPicking(true)}>
+            <History size={14} /> Change version
+          </button>
+        )}
         {mod.latest && (
           <button className="btn primary" onClick={() => v.updateMods([mod.key])}>
             <ArrowUpCircle size={14} /> Update
           </button>
         )}
-        {mod.folders[0] && (
-          <button className="btn ghost icon" title="Open folder" onClick={() => api.openFolder(mod.folders[0])}>
-            <FolderOpen size={15} />
+        <span className="action-icons">
+          {mod.folders[0] && (
+            <button className="btn ghost icon" title="Open folder" onClick={() => api.openFolder(mod.folders[0])}>
+              <FolderOpen size={15} />
+            </button>
+          )}
+          {mod.website && (
+            <button className="btn ghost icon" title="Website" onClick={() => api.openUrl(mod.website)}>
+              <Globe size={15} />
+            </button>
+          )}
+          <button className="btn ghost icon danger" title={mod.managed ? "Uninstall" : "Remove"} onClick={onRemove}>
+            <Trash2 size={15} />
           </button>
-        )}
-        {mod.website && (
-          <button className="btn ghost icon" title="Website" onClick={() => api.openUrl(mod.website)}>
-            <Globe size={15} />
-          </button>
-        )}
-        <button className="btn ghost icon danger" title={mod.managed ? "Uninstall" : "Remove"} onClick={onRemove}>
-          <Trash2 size={15} />
-        </button>
+        </span>
       </div>
+      {picking && versions && <VersionDialog mod={mod} versions={versions} onClose={() => setPicking(false)} />}
       {issues.map((i, n) => (
         <IssueLine key={n} issue={i} />
       ))}

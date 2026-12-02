@@ -91,7 +91,7 @@ export function ServerPage() {
         if (!msg.startsWith(FOREIGN)) throw e;
         const ok = await confirmAction(
           "Replace files in the server folder?",
-          `To load this profile, the server folder needs this profile's copy of ${msg.slice(FOREIGN.length).split("\n").join(", ")}. The ones there were not put there by this app; they are kept as .smm-backup.`,
+          `To load this profile, the server folder needs this profile's copy of ${msg.slice(FOREIGN.length).split("\n").join(", ")}. The ones there were not put there by this app; they are kept as .strata-backup.`,
           "Replace",
         );
         if (!ok) return;

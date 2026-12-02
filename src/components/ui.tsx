@@ -296,6 +296,56 @@ export function Busy() {
   );
 }
 
+// ---- Split panes -------------------------------------------------------------------------------
+
+const LIST_MIN = 320;
+const SIDE_MIN = 300;
+
+/**
+ * A list with a pane on its right. Dragging the line between them sets the pane's width, which is
+ * kept between runs under `id`; double-clicking the line puts it back. Without a pane the list
+ * takes the whole width.
+ */
+export function SplitPanes({ id, className, initial, side, children }: { id: string; className: string; initial: number; side: ReactNode; children: ReactNode }) {
+  const key = `split.${id}`;
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || initial);
+
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const handle = e.currentTarget;
+    const box = handle.parentElement!.getBoundingClientRect();
+    let w = width;
+    const move = (m: PointerEvent) => {
+      w = Math.round(Math.min(Math.max(box.right - m.clientX, SIDE_MIN), box.width - LIST_MIN));
+      setWidth(w);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("resizing");
+      localStorage.setItem(key, String(w));
+    };
+    handle.setPointerCapture(e.pointerId);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+    document.body.classList.add("resizing");
+  };
+  const reset = () => {
+    setWidth(initial);
+    localStorage.removeItem(key);
+  };
+
+  return (
+    <div className={className} style={{ gridTemplateColumns: side ? `minmax(${LIST_MIN}px, 1fr) 0 min(${width}px, calc(100% - ${LIST_MIN}px))` : "1fr" }}>
+      {children}
+      {side && <div className="splitter" onPointerDown={drag} onDoubleClick={reset} />}
+      {side}
+    </div>
+  );
+}
+
 export function SeverityIcon({ severity, size = 14 }: { severity: "error" | "warning" | "info" | "ok"; size?: number }) {
   if (severity === "ok") return <CheckCircle2 size={size} className="sev-ok" />;
   if (severity === "error") return <XCircle size={size} className="sev-error" />;

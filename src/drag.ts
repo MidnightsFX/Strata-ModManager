@@ -3,8 +3,12 @@
 
 import { create } from "zustand";
 import type { ListName } from "./store";
+import { useAppearance } from "./appearance";
 
-export const ROW = 32;
+const ROW = 32;
+
+/** A row's height on screen: rows are drawn at ROW and zoomed by the installed list's scale. */
+export const rowHeight = () => ROW * useAppearance.getState().installedScale;
 
 interface ListReg {
   el: HTMLElement;
@@ -39,7 +43,7 @@ function locate(x: number, y: number): { over: ListName | null; index: number } 
     const r = reg.el.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
       const count = reg.visible().length;
-      const index = Math.max(0, Math.min(count, Math.round((y - r.top + reg.el.scrollTop) / ROW)));
+      const index = Math.max(0, Math.min(count, Math.round((y - r.top + reg.el.scrollTop) / rowHeight())));
       return { over: name, index };
     }
   }

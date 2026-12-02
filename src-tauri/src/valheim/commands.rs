@@ -9,8 +9,7 @@ use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
 use super::{cfg, deploy, packages, process, SourceStatus, ValheimState};
-use crate::sources::index;
-use crate::sources::{markdown, nexus};
+use crate::sources::{self, index, markdown, nexus, FoundListing, SourceLink};
 use crate::sources::resolve::{self, Plan, PlanItem, Reason, Request};
 use crate::sources::search::{self, Details, Have, Page, Query};
 use crate::util::{now, Ctx, Res};
@@ -987,33 +986,45 @@ pub async fn vh_adopt(app: AppHandle, id: String, key: String) -> Res<Scan> {
     .await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceTest {
-    listing_url: String,
-    api_base: String,
-    packages: usize,
+#[tauri::command]
+pub async fn vh_test_source(base: String, community: String) -> Res<FoundListing> {
+    blocking(move || sources::find_listing(&base, community.trim())).await
 }
 
-/// Finds a Thunderstore-compatible server's listing for a community and counts its packages.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExistingSource {
+    id: String,
+    name: String,
+    enabled: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceLinkInfo {
+    #[serde(flatten)]
+    link: SourceLink,
+    existing: Option<ExistingSource>,
+    /// The server's listing; only looked for when no source serves it yet.
+    found: Option<FoundListing>,
+}
+
+/// Reads a strata://add-source link and checks the server it names, unless a source already
+/// serves that listing.
 #[tauri::command]
-pub async fn vh_test_source(base: String, community: String) -> Res<SourceTest> {
+pub async fn vh_source_link_info(app: AppHandle, link: String) -> Res<SourceLinkInfo> {
     blocking(move || {
-        let base = base.trim().trim_end_matches('/').to_string();
-        crate::sources::check_url(&base)?;
-        let community = community.trim();
-        if community.is_empty() || !community.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err("The community is a name like valheim.".into());
-        }
-        let candidates = [format!("{base}/c/{community}/api/v1/package-listing-index/"), format!("{base}/c/{community}/api/v1/package/")];
-        let mut last = String::new();
-        for url in candidates {
-            match index::probe(&url) {
-                Ok(packages) => return Ok(SourceTest { listing_url: url, api_base: base, packages }),
-                Err(e) => last = e,
-            }
-        }
-        Err(format!("No Thunderstore-style package listing found there ({last})."))
+        let link = sources::parse_source_link(&link)?;
+        let existing = st(&app)
+            .all_sources()
+            .into_iter()
+            .find(|(c, _)| link.is_listing(&c.listing_url))
+            .map(|(c, enabled)| ExistingSource { id: c.id, name: c.name, enabled });
+        let found = match existing {
+            Some(_) => None,
+            None => Some(sources::find_listing(&link.url, &link.community)?),
+        };
+        Ok(SourceLinkInfo { link, existing, found })
     })
     .await
 }

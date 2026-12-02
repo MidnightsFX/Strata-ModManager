@@ -34,10 +34,12 @@ pub fn send_ctrl_c(pid: u32) -> i32 {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let data_override = std::env::var_os("STRATA_DATA_DIR").map(std::path::PathBuf::from);
+    // Dev builds and test data folders run on their own: they never hand off to the installed app
+    // or take its links over.
+    let installed = !cfg!(debug_assertions) && data_override.is_none();
     let mut builder = tauri::Builder::default();
-    // A second start hands its nxm:// link to the running app. Dev builds and test data folders
-    // run on their own, so `npm run dev` never hands off to the installed app.
-    if !cfg!(debug_assertions) && data_override.is_none() {
+    // A second start hands its link to the running app.
+    if installed {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             app::take_links_from_args(app, &argv);
             if let Some(w) = app.get_webview_window("main") {
@@ -57,6 +59,11 @@ pub fn run() {
             app.manage(valheim::ValheimState::new(&root));
             app.manage(app::Shared::new(root.clone()));
             app.manage(commands::AppState::new(root));
+            if installed {
+                if let Err(e) = app::register_strata_links() {
+                    eprintln!("{e}");
+                }
+            }
             let args: Vec<String> = std::env::args().collect();
             app::take_links_from_args(app.handle(), &args);
             Ok(())
@@ -144,6 +151,7 @@ pub fn run() {
             valheim::commands::vh_install_file,
             valheim::commands::vh_adopt,
             valheim::commands::vh_test_source,
+            valheim::commands::vh_source_link_info,
             valheim::commands::vh_other_profiles,
             valheim::commands::vh_import_folder,
             valheim::commands::vh_import_r2z,

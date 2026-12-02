@@ -3,7 +3,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Clock, CloudDownload, Crown, Folder, Gem, HardDriveDownload, HelpCircle } from "lucide-react";
 import type { Issue, ModInfo, ModSource } from "../api";
-import { beginDrag, registerList, ROW, useDrag, visibleOf, type DragState } from "../drag";
+import { beginDrag, registerList, rowHeight, useDrag, visibleOf, type DragState } from "../drag";
+import { useAppearance } from "../appearance";
 import { useStore, versionWarned, type ListName } from "../store";
 import { SeverityIcon } from "./ui";
 
@@ -45,6 +46,8 @@ interface RowProps {
   fallbackName?: string | null;
   index?: number;
   top: number;
+  /** Rows are zoomed, so `top` is divided back by the zoom to land at the virtualizer's offset. */
+  scale: number;
   selected: boolean;
   focused: boolean;
   dragging: boolean;
@@ -67,7 +70,7 @@ const Row = memo(function Row(p: RowProps) {
   return (
     <div
       className={cls}
-      style={{ top: p.top }}
+      style={{ top: p.top / p.scale, zoom: p.scale }}
       onPointerDown={(e) => p.onPointerDown(e, p.id)}
       onClick={(e) => p.onClick(e, p.id)}
       onDoubleClick={() => p.onDoubleClick(p.id)}
@@ -118,11 +121,12 @@ export function ModList(props: {
   const select = useStore((s) => s.select);
   const setSelection = useStore((s) => s.setSelection);
   const drag = useDrag((s) => s.drag);
+  const scale = useAppearance((a) => a.installedScale);
 
   const virt = useVirtualizer({
     count: ids.length,
     getScrollElement: () => ref.current,
-    estimateSize: () => ROW,
+    estimateSize: rowHeight,
     overscan: 16,
   });
 
@@ -239,6 +243,7 @@ export function ModList(props: {
               fallbackName={entryInfo.get(id)?.name}
               index={props.positions?.get(id)}
               top={v.start}
+              scale={scale}
               selected={!!selected?.has(id)}
               focused={focused === id}
               dragging={!!draggingIds?.has(id)}
@@ -251,7 +256,7 @@ export function ModList(props: {
             />
           );
         })}
-        {showLine && <div className="drop-line" style={{ top: Math.min(drag.index, ids.length) * ROW - 1 }} />}
+        {showLine && <div className="drop-line" style={{ top: Math.min(drag.index, ids.length) * rowHeight() - 1 }} />}
       </div>
     </div>
   );

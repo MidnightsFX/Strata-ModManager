@@ -5,9 +5,10 @@ import { api, errorText } from "../api";
 import { formatBytes, timeAgo, useStore } from "../store";
 import { confirmAction } from "../components/ui";
 import { useValheim } from "./store";
-import { vh, type VSettings } from "./api";
+import { sourceId, vh, type VSettings } from "./api";
 import { LaunchDialog } from "./LaunchDialog";
 import { NexusSettings } from "./NexusSettings";
+import { AppearanceSettings } from "../components/AppearanceSettings";
 
 type PathKey = "gameDir" | "serverDir";
 
@@ -60,13 +61,10 @@ export function SettingsPage() {
     setAdding({ ...adding, testing: true, result: null });
     try {
       const t = await vh.testSource(adding.base, adding.community || "valheim");
-      const taken = new Set([...v.sources.map((x) => x.id), ...draft.sources.map((x) => x.id)]);
-      const slug = adding.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "source";
-      let id = slug;
-      for (let n = 2; taken.has(id); n++) id = `${slug}-${n}`;
+      const id = sourceId(adding.name, [...v.sources.map((x) => x.id), ...draft.sources.map((x) => x.id)]);
       setDraft({ ...draft, sources: [...draft.sources, { id, name: adding.name.trim() || adding.base, listingUrl: t.listingUrl, apiBase: t.apiBase }] });
       setAdding(null);
-      shell.toast("success", `Found ${t.packages.toLocaleString()} packages. Save settings to start using it.`);
+      shell.toast("success", `Found ${t.packages.toLocaleString()} package${t.packages === 1 ? "" : "s"}. Save settings to start using it.`);
     } catch (e) {
       setAdding({ ...adding, testing: false, result: errorText(e), ok: false });
     }
@@ -107,6 +105,8 @@ export function SettingsPage() {
         </button>
       </div>
       <div className="page page-narrow">
+        <AppearanceSettings />
+
         <div className="settings-section">
           <h2>Valheim</h2>
           {pathField("gameDir", "Game folder", env?.gameDir, "Where valheim.exe is.")}

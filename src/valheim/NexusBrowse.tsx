@@ -6,6 +6,8 @@ import { formatBytes, formatDate, timeAgo, useStore } from "../store";
 import { useValheim } from "./store";
 import { formatCount, vh, type NexusDetails, type NexusMod } from "./api";
 import { ModIcon } from "./parts";
+import { SplitPanes } from "../components/ui";
+import { useAppearance } from "../appearance";
 
 const SORTS: [string, string][] = [
   ["endorsements", "Most endorsed"],
@@ -46,6 +48,7 @@ async function load(append: boolean) {
 export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
   const n = useNexus();
   const v = useValheim();
+  const scale = useAppearance((a) => a.browseScale);
   const [text, setText] = useState(n.text);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -92,7 +95,18 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
         </span>
       </div>
       {tabs}
-      <div className="vh-body browse">
+      <SplitPanes
+        id="vh-browse"
+        className="vh-body"
+        initial={480}
+        side={
+          n.selected !== null && (
+            <div className="pane details">
+              <NexusModDetails key={n.selected} modId={n.selected} />
+            </div>
+          )
+        }
+      >
         <div className="pane">
           <div className="pane-head">
             {n.total.toLocaleString()} mods
@@ -104,7 +118,7 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
             {n.mods.map((m) => {
               const have = installed(m.modId);
               return (
-                <div key={m.modId} className={`browse-row static${n.selected === m.modId ? " selected" : ""}`} onClick={() => useNexus.setState({ selected: m.modId })}>
+                <div key={m.modId} className={`browse-row static${n.selected === m.modId ? " selected" : ""}`} style={{ zoom: scale }} onClick={() => useNexus.setState({ selected: n.selected === m.modId ? null : m.modId })}>
                   <ModIcon src={m.thumbnailUrl} name={m.name} size={44} />
                   <div className="vh-row-text">
                     <div className="vh-row-title">
@@ -133,8 +147,7 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
             })}
           </div>
         </div>
-        <div className="pane details">{n.selected ? <NexusModDetails key={n.selected} modId={n.selected} /> : <div className="details-empty">Select a mod to see its details.</div>}</div>
-      </div>
+      </SplitPanes>
     </>
   );
 }
