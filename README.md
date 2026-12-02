@@ -1,4 +1,4 @@
-# Steam Mod Manager
+# Strata
 
 A fast mod manager for **RimWorld** (Steam Workshop mods, load order) and **Valheim** (BepInEx
 mods from Thunderstore, Hexium, your own mod servers, Nexus Mods and your own builds). The game
@@ -91,11 +91,17 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
   - *Install from an archive or a folder*, or drop zip, 7z or rar files on the window. Archives
     that are not Thunderstore packages are placed by their folder names (`plugins`, `patchers`,
     `config`), else into `plugins`, and the result is shown before installing.
-- **Import and export**: copy a Gale or r2modman profile (the original is untouched); import an
-  `.r2z` export or a Thunderstore profile code; export a profile as `.r2z`.
+- **Import and export**: when the app starts and finds Gale or r2modman profiles it has not
+  offered before, it asks whether to bring them over, with each profile's size; the ones made for
+  ValheimAutoTest runs start unticked. Importing copies a profile (the original is untouched),
+  leaving out BepInEx's caches, dumped assemblies and logs, and makes way for the empty Default
+  profile if that was never used. *Don't ask again* stops the question; *Profiles → Import* copies
+  a Gale or r2modman profile by hand any time, and also imports an `.r2z` export or a Thunderstore
+  profile code. A profile exports as `.r2z`.
 - **Config**: every config file of the profile, BepInEx `.cfg` files as forms with each setting's
   description, type, allowed values and default (only the changed values are written back), or as
-  text.
+  text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
+  its other files and subfolders are listed under it.
 - **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
   password, public and crossplay, world preset and modifiers, save interval and backups, with the
   live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*
@@ -133,12 +139,12 @@ confirms the unsubscribe.
 ## Safety
 
 - The first time the app writes a `ModsConfig.xml` it did not write itself, the original is kept
-  next to it as `ModsConfig.xml.smm-original`.
+  next to it as `ModsConfig.xml.strata-original`.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
   instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
 - Valheim: files are only ever copied into the game or server folder at launch, each recorded with
   its hash in `deployed.json`. A file there that the app did not put there is replaced only after
-  asking, and kept as `.smm-backup`. Restoring the vanilla game folder removes only the app's
+  asking, and kept as `.strata-backup`. Restoring the vanilla game folder removes only the app's
   files that nobody changed since, and puts back what they replaced.
 - Mods are not changed while the game or a server is running with their profile (BepInEx holds
   the profile's log open; the app checks for that).
@@ -152,10 +158,10 @@ confirms the unsubscribe.
 
 ## Where things are stored
 
-`%APPDATA%\dev.carls.steammodmanager\`:
+`%APPDATA%\strata.modmanager\`:
 
 ```
-app.json                                the game shown, and the nxm:// link handler setting
+app.json                                the game shown, the nxm:// link handler, imports already offered
 rimworld\settings.json                  settings
 rimworld\profiles\<id>\                 one folder per profile (profile.json, data\ when isolated)
 rimworld\userRules.json                 your load order rules
@@ -169,7 +175,7 @@ valheim\server.json                     the dedicated server the app started
 steamcmd\                               SteamCMD, when set up by the app
 ```
 
-Set `SMM_DATA_DIR` to use another folder, which is handy for testing.
+Set `STRATA_DATA_DIR` to use another folder, which is handy for testing.
 
 ## Development
 
@@ -209,7 +215,7 @@ If PowerShell refuses to run `npm` because scripts must be signed, type `npm.cmd
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
 downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a
 few mods, imports a Gale and an r2modman profile, searches Nexus Mods, and stores a test secret in
-Windows' Credential Manager. The Valheim ones write only into `SMM_TEST_DIR` (or a temp folder);
+Windows' Credential Manager. The Valheim ones write only into `STRATA_TEST_DIR` (or a temp folder);
 the test profile they build carries a `valheim-autotest.txt`, so ValheimAutoTest can start the game
 or a dedicated server with it.
 

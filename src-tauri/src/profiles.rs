@@ -256,7 +256,7 @@ pub struct ExportFile {
     pub mods: Vec<ProfileEntry>,
 }
 
-pub const EXPORT_FORMAT: &str = "steam-mod-manager/profile@1";
+pub const EXPORT_FORMAT: &str = "strata/profile@1";
 
 #[cfg(test)]
 mod tests {
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn create_list_rename_delete() {
-        let tmp = std::env::temp_dir().join(format!("smm-profiles-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("strata-profiles-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let p = create(&tmp, "Test", vec![], true).unwrap();
         assert!(save_data_dir(&tmp, &p.id).join("Config").exists());

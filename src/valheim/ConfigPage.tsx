@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { ChevronRight, FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { api, errorText } from "../api";
 import { timeAgo, useStore } from "../store";
 import { useValheim } from "./store";
@@ -7,6 +7,85 @@ import { vh, type CfgEntry, type ConfigContent, type ConfigFile } from "./api";
 import { Switch } from "./parts";
 
 const NUMBER = /^(S?Byte|U?Int(16|32|64)|Single|Double|Decimal)$/;
+
+interface FileNode {
+  kind: "file";
+  label: string;
+  file: ConfigFile;
+}
+interface DirNode {
+  kind: "dir";
+  key: string;
+  label: string;
+  /** The mod's BepInEx config, shown when the folder is picked. */
+  main?: ConfigFile;
+  children: TreeNode[];
+  count: number;
+  modified: number;
+}
+type TreeNode = FileNode | DirNode;
+
+const byLabel = (a: TreeNode, b: TreeNode) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+
+/** Config files grouped by the mod they belong to: one folder per mod with more than one file. */
+function configTree(files: ConfigFile[]): TreeNode[] {
+  const top: TreeNode[] = [];
+  const groups = new Map<string, { label: string; files: ConfigFile[] }>();
+  const norm = (s: string) => s.toLowerCase().replace(/[ _-]/g, "");
+  const folderOf = (f: ConfigFile) => (f.path.includes("/") ? f.path.slice(0, f.path.indexOf("/")) : null);
+  // Configs left by mods that are not installed: `Author.ModName.cfg` belongs with `ModName/`.
+  const looseFolders = new Map(files.filter((f) => !f.owner && folderOf(f)).map((f) => [norm(folderOf(f)!), folderOf(f)!]));
+  for (const f of files) {
+    const folder = folderOf(f) ?? (f.owner || !/\.cfg$/i.test(f.path) ? null : looseFolders.get(norm(f.path.replace(/\.cfg$/i, "").split(".").pop()!)) ?? null);
+    const key = f.owner ? `mod:${f.owner}` : folder ? `dir:${folder}` : null;
+    if (!key) {
+      top.push({ kind: "file", label: f.path.replace(/\.cfg$/i, ""), file: f });
+      continue;
+    }
+    const g = groups.get(key) ?? { label: f.owner ?? folder!, files: [] };
+    g.files.push(f);
+    groups.set(key, g);
+  }
+  for (const [key, g] of groups) {
+    if (g.files.length === 1 && !g.files[0].path.includes("/")) {
+      top.push({ kind: "file", label: g.label, file: g.files[0] });
+      continue;
+    }
+    const main = g.files.filter((f) => !f.path.includes("/") && /\.cfg$/i.test(f.path)).sort((a, b) => a.path.length - b.path.length)[0];
+    const rest = g.files.filter((f) => f !== main);
+    // A mod's own folder (Clans/…) is the mod's folder here, not a level below it.
+    const folders = new Set(rest.filter((f) => f.path.includes("/")).map((f) => f.path.slice(0, f.path.indexOf("/") + 1)));
+    const strip = folders.size === 1 ? [...folders][0] : "";
+    const root: DirNode = { kind: "dir", key, label: g.label, main, children: [], count: 0, modified: 0 };
+    for (const f of rest) {
+      const parts = (f.path.startsWith(strip) ? f.path.slice(strip.length) : f.path).split("/");
+      let dir = root;
+      for (const part of parts.slice(0, -1)) {
+        let next = dir.children.find((c): c is DirNode => c.kind === "dir" && c.label === part);
+        if (!next) {
+          next = { kind: "dir", key: `${dir.key}/${part}`, label: part, children: [], count: 0, modified: 0 };
+          dir.children.push(next);
+        }
+        dir = next;
+      }
+      dir.children.push({ kind: "file", label: parts[parts.length - 1], file: f });
+    }
+    tally(root);
+    top.push(root);
+  }
+  return top.sort(byLabel);
+}
+
+function tally(d: DirNode) {
+  d.count = d.main ? 1 : 0;
+  d.modified = d.main?.modified ?? 0;
+  for (const c of d.children) {
+    if (c.kind === "dir") tally(c);
+    d.count += c.kind === "dir" ? c.count : 1;
+    d.modified = Math.max(d.modified, c.kind === "dir" ? c.modified : c.file.modified);
+  }
+  d.children.sort((a, b) => (a.kind === b.kind ? byLabel(a, b) : a.kind === "dir" ? -1 : 1));
+}
 
 /** BepInEx config files of the active profile, as forms (or plain text). */
 export function ConfigPage() {
@@ -39,8 +118,87 @@ export function ConfigPage() {
   }, [id, path]);
 
   const q = filter.trim().toLowerCase();
-  const shownFiles = useMemo(() => (files ?? []).filter((f) => !q || `${f.path} ${f.owner ?? ""}`.toLowerCase().includes(q)), [files, q]);
+  const tree = useMemo(() => configTree((files ?? []).filter((f) => !q || `${f.path} ${f.owner ?? ""}`.toLowerCase().includes(q))), [files, q]);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const dirty = Object.keys(edits).length > 0 || (raw !== null && raw !== content?.text);
+
+  const isOpen = (d: DirNode) => !!q || open.has(d.key);
+  const toggle = (d: DirNode, to = !open.has(d.key)) => {
+    const next = new Set(open);
+    if (to) next.add(d.key);
+    else next.delete(d.key);
+    setOpen(next);
+  };
+  const pickDir = (d: DirNode) => {
+    if (d.main && d.main.path !== path && !dirty) {
+      setPath(d.main.path);
+      toggle(d, true);
+    } else toggle(d);
+  };
+
+  const rows = (nodes: TreeNode[], depth: number): React.ReactNode[] =>
+    nodes.flatMap((n) => {
+      const indent = { paddingLeft: 10 + depth * 16 };
+      if (n.kind === "file") {
+        const f = n.file;
+        const pick = () => !dirty && setPath(f.path);
+        const cls = `vh-row${depth ? " tree" : ""}${f.path === path ? " selected" : ""}`;
+        const hint = dirty ? "Save or discard first" : f.path;
+        if (depth)
+          return (
+            <div key={f.path} className={cls} style={indent} onClick={pick} title={hint}>
+              <span className="tree-twist" />
+              <span className="ellipsis grow">{n.label}</span>
+              <span className="faint">{timeAgo(f.modified)}</span>
+            </div>
+          );
+        return (
+          <div key={f.path} className={`${cls} tree-mod`} onClick={pick} title={dirty ? hint : undefined}>
+            <span className="tree-twist" />
+            <div className="vh-row-text">
+              <div className="vh-row-title">
+                <span className="ellipsis">{n.label}</span>
+              </div>
+              <div className="vh-row-sub ellipsis faint mono">
+                {f.path} · {timeAgo(f.modified)}
+              </div>
+            </div>
+          </div>
+        );
+      }
+      const expanded = isOpen(n);
+      const twist = (
+        <span
+          className={`tree-twist${expanded ? " open" : ""}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggle(n);
+          }}
+        >
+          <ChevronRight size={14} />
+        </span>
+      );
+      const cls = `vh-row${depth ? " tree" : ""}${n.main && n.main.path === path ? " selected" : ""}`;
+      const row = depth ? (
+        <div key={n.key} className={cls} style={indent} onClick={() => pickDir(n)}>
+          {twist}
+          <span className="ellipsis grow">{n.label}</span>
+          <span className="faint">{n.count}</span>
+        </div>
+      ) : (
+        <div key={n.key} className={`${cls} tree-mod`} onClick={() => pickDir(n)} title={dirty && n.main && n.main.path !== path ? "Save or discard first" : undefined}>
+          {twist}
+          <div className="vh-row-text">
+            <div className="vh-row-title">
+              <span className="ellipsis">{n.label}</span>
+              <span className="faint">{n.count === 1 ? "1 file" : `${n.count} files`}</span>
+            </div>
+            <div className="vh-row-sub ellipsis faint mono">{n.main ? `${n.main.path} · ${timeAgo(n.main.modified)}` : `Updated ${timeAgo(n.modified)}`}</div>
+          </div>
+        </div>
+      );
+      return [row, ...(expanded ? rows(n.children, depth + 1) : [])];
+    });
 
   const save = async () => {
     if (!id || !path || !content) return;
@@ -96,18 +254,7 @@ export function ConfigPage() {
           </div>
           <div className="list vh-list">
             {files?.length === 0 && <div className="list-empty">No config files yet. Mods write theirs the first time the game starts with them.</div>}
-            {shownFiles.map((f) => (
-              <div key={f.path} className={`vh-row${f.path === path ? " selected" : ""}`} onClick={() => !dirty && setPath(f.path)} title={dirty ? "Save or discard first" : undefined}>
-                <div className="vh-row-text">
-                  <div className="vh-row-title">
-                    <span className="ellipsis">{f.owner ?? f.path.replace(/\.cfg$/i, "")}</span>
-                  </div>
-                  <div className="vh-row-sub ellipsis faint mono">
-                    {f.path} · {timeAgo(f.modified)}
-                  </div>
-                </div>
-              </div>
-            ))}
+            {rows(tree, 0)}
           </div>
         </div>
         <div className="pane details cfg-editor">

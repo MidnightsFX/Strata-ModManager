@@ -1,4 +1,4 @@
-//! Steam Mod Manager: a mod manager for RimWorld (Steam Workshop) and Valheim (BepInEx).
+//! Strata: a mod manager for RimWorld (Steam Workshop) and Valheim (BepInEx).
 
 mod app;
 mod archive;
@@ -33,7 +33,7 @@ pub fn send_ctrl_c(pid: u32) -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let data_override = std::env::var_os("SMM_DATA_DIR").map(std::path::PathBuf::from);
+    let data_override = std::env::var_os("STRATA_DATA_DIR").map(std::path::PathBuf::from);
     let mut builder = tauri::Builder::default();
     // A second start hands its nxm:// link to the running app. Dev builds and test data folders
     // run on their own, so `npm run dev` never hands off to the installed app.
@@ -65,6 +65,9 @@ pub fn run() {
             app::app_info,
             app::set_active_game,
             app::take_pending_links,
+            app::app_import_candidates,
+            app::app_import_profiles,
+            app::app_import_never,
             commands::init,
             commands::rescan,
             commands::read_game_list,

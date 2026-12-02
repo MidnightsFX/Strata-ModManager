@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Steam Mod Manager",
+  "productName": "Strata",
   "version": "0.2.0",
-  "identifier": "dev.carls.steammodmanager",
+  "identifier": "strata.modmanager",
   "build": {
     "beforeDevCommand": "npm run web:dev",
     "devUrl": "http://localhost:1420",
@@ -13,13 +13,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "Steam Mod Manager",
+        "title": "Strata",
         "width": 1440,
         "height": 880,
         "minWidth": 1000,
         "minHeight": 600,
         "theme": "Dark",
-        "backgroundColor": "#101216",
+        "backgroundColor": "#0e1117",
         "dragDropEnabled": true
       }
     ],

@@ -95,7 +95,7 @@ pub fn deploy(data: &Path, profile_dir: &Path, target: &Path, replace_foreign: b
     for (src, dst, key, hash) in work {
         let mut backup = rec.files.get(&key).and_then(|e| e.backup.clone());
         if dst.exists() && !rec.files.contains_key(&key) {
-            let b = format!("{}.smm-backup", dst.display());
+            let b = format!("{}.strata-backup", dst.display());
             if !Path::new(&b).exists() {
                 fs::rename(&dst, &b).ctx(|| format!("Could not keep a copy of {}", dst.display()))?;
             }
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn deploy_and_restore() {
-        let root = std::env::temp_dir().join(format!("smm-deploy-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-deploy-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (data, prof, game) = (root.join("data"), root.join("profile"), root.join("game"));
         for (f, body) in [("winhttp.dll", "ds4"), ("doorstop_config.ini", "ini"), ("version.dll", "proxy"), ("profile.json", "{}"), ("doorstop_libs/a.so", "so")] {

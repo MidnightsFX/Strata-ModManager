@@ -12,6 +12,7 @@ import { SavesView } from "./components/SavesView";
 import { SettingsView } from "./components/SettingsView";
 import { DragGhost } from "./components/ModList";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "./components/ui";
+import { ImportWelcome } from "./components/ImportWelcome";
 import { ValheimMain, valheimKeys, valheimCloseWarning } from "./valheim/ValheimApp";
 
 export default function App() {
@@ -75,7 +76,7 @@ export default function App() {
       if (server) warnings.push(server);
       if (!warnings.length) return;
       const leave = await ask(`${warnings.join("\n")}\nClose anyway?`, {
-        title: "Close Mod Manager?",
+        title: "Close Strata?",
         kind: "warning",
         okLabel: "Close",
         cancelLabel: "Keep open",
@@ -92,6 +93,7 @@ export default function App() {
       <div className="splash">
         <div>
           <img src={logo} alt="" />
+          <div className="splash-name">Strata</div>
           <div style={{ color: "var(--error)", maxWidth: 520 }}>{bootError}</div>
           <button className="btn" style={{ marginTop: 14 }} onClick={boot}>
             Try again
@@ -109,6 +111,7 @@ export default function App() {
       <DragGhost />
       <ContextMenuHost />
       <DialogHost />
+      <ImportWelcome />
       <Toasts />
       <Busy />
     </div>
@@ -148,7 +151,12 @@ export function Loading({ text, inline }: { text: string; inline?: boolean }) {
   return (
     <div className={`splash${inline ? " inline" : ""}`}>
       <div>
-        {!inline && <img src={logo} alt="" />}
+        {!inline && (
+          <>
+            <img src={logo} alt="" />
+            <div className="splash-name">Strata</div>
+          </>
+        )}
         <div className="row" style={{ justifyContent: "center" }}>
           <Loader2 size={16} className="spin" /> {text}
         </div>

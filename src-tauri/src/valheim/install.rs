@@ -22,7 +22,7 @@ pub const SUBDIR_ROUTES: [&str; 5] = ["plugins", "patchers", "core", "monomod", 
 const PACKAGE_META: [&str; 4] = ["manifest.json", "icon.png", "readme.md", "changelog.md"];
 
 /// The cache marker written next to a package's unpacked files.
-pub const CACHE_MARK: &str = ".smm-files.json";
+pub const CACHE_MARK: &str = ".strata-files.json";
 
 pub fn is_loader(full_name: &str) -> bool {
     LOADERS.iter().any(|l| l.eq_ignore_ascii_case(full_name))
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn install_disable_uninstall_round_trip() {
-        let root = std::env::temp_dir().join(format!("smm-install-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-install-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (pkg, loader, prof) = (root.join("pkg"), root.join("loader"), root.join("profile"));
         mk(&pkg, &["manifest.json", "icon.png", "plugins/Mod.dll", "plugins/data/a.json", "config/mod.cfg", "patchers/P.dll"]);

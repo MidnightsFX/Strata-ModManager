@@ -15,7 +15,7 @@ const GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
 fn request(method: &str, url: &str, key: Option<&str>) -> ureq::Request {
     let mut r = crate::net::agent()
         .request(method, url)
-        .set("Application-Name", "SteamModManager")
+        .set("Application-Name", "Strata")
         .set("Application-Version", env!("CARGO_PKG_VERSION"))
         .set("Accept", "application/json");
     if let Some(k) = key {
@@ -83,7 +83,7 @@ fn graphql<T: for<'de> Deserialize<'de>>(query: &str, variables: serde_json::Val
 
 #[cfg(windows)]
 fn entry() -> Res<keyring::Entry> {
-    keyring::Entry::new("SteamModManager", "nexusmods-api-key").map_err(|e| e.to_string())
+    keyring::Entry::new("Strata", "nexusmods-api-key").map_err(|e| e.to_string())
 }
 
 /// The saved key: in Windows' Credential Manager, elsewhere in a file only the user can read.
@@ -147,20 +147,27 @@ pub fn validate(key: &str) -> Res<Account> {
     Ok(Account { name: v.name, premium: v.is_premium })
 }
 
+/// The GraphQL API sends `null` for empty fields (older files have no description, for
+/// example), which `#[serde(default)]` alone does not accept.
+fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NexusMod {
     pub mod_id: u64,
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub summary: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub author: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub version: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub endorsements: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub downloads: u64,
     #[serde(default)]
     pub picture_url: Option<String>,
@@ -170,7 +177,7 @@ pub struct NexusMod {
     pub updated_at: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub adult_content: bool,
     #[serde(default)]
     pub mod_category: Option<Category>,
@@ -221,19 +228,20 @@ pub fn search(game: &str, text: &str, sort: &str, offset: usize, count: usize, a
 #[serde(rename_all = "camelCase")]
 pub struct NexusFile {
     pub file_id: u64,
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub version: String,
     /// MAIN, OPTIONAL, UPDATE, MISCELLANEOUS, OLD_VERSION, ARCHIVED, REMOVED.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub category: String,
     #[serde(default)]
     pub size_in_bytes: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub date: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub uri: String,
 }
 
@@ -254,7 +262,7 @@ pub fn details(game: &str, game_id: u64, mod_id: u64) -> Res<NexusDetails> {
     struct Full {
         #[serde(flatten)]
         info: NexusMod,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "or_default")]
         description: String,
     }
     #[derive(Deserialize)]
@@ -509,6 +517,14 @@ mod tests {
         assert_eq!((l.game.as_str(), l.key), ("valheim", None));
         assert!(parse_nxm("nxm://valheim/collections/x/revisions/1").is_err());
         assert!(parse_nxm("https://evil/mods/1/files/2").is_err());
+    }
+
+    #[test]
+    fn null_fields_are_empty() {
+        let f: NexusFile = serde_json::from_str(r#"{"fileId":21232,"name":"EquipmentAndQuickSlots-3.0.0.zip","version":null,"category":"OLD_VERSION","sizeInBytes":null,"date":1787770341,"description":null,"uri":"35/be"}"#).unwrap();
+        assert_eq!((f.description.as_str(), f.version.as_str(), f.size_in_bytes), ("", "", None));
+        let m: NexusMod = serde_json::from_str(r#"{"modId":92,"name":"Equipment and Quick Slots","summary":null,"author":null,"endorsements":null,"modCategory":null}"#).unwrap();
+        assert_eq!((m.summary.as_str(), m.endorsements), ("", 0));
     }
 
     #[test]

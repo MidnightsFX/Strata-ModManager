@@ -41,16 +41,16 @@ function GamePicker() {
       onClick: () => switchTo(g.id),
     })),
   ];
-  const sub = s.game === "rimworld" ? `RimWorld ${s.env?.version ?? ""}` : current?.name ?? "";
+  const version = s.game === "rimworld" && s.env?.version ? ` ${s.env.version}` : "";
   return (
     <Dropdown
       block
       button={(toggle) => (
-        <button className="brand brand-button" onClick={toggle} title="Switch game">
+        <button className="brand brand-button" onClick={toggle} title={`${current?.name ?? ""}${version}`}>
           <img src={logo} alt="" draggable={false} />
           <div className="grow">
-            <div className="brand-title">Mod Manager</div>
-            <div className="brand-sub">{sub}</div>
+            <div className="brand-title">{current?.name ?? "Pick a game"}</div>
+            <div className="brand-sub">Click to change game</div>
           </div>
           <ChevronsUpDown size={14} className="faint" />
         </button>

@@ -311,7 +311,7 @@ mod tests {
 \t\t<world>lots more</world>";
 
     fn tmp_save(name: &str, text: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("smm-saves-{}-{name}", std::process::id())).join("Saves");
+        let dir = std::env::temp_dir().join(format!("strata-saves-{}-{name}", std::process::id())).join("Saves");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("{name}.rws"));
         fs::write(&path, text).unwrap();

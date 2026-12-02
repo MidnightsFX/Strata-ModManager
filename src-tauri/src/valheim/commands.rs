@@ -1023,10 +1023,83 @@ pub async fn vh_other_profiles() -> Res<Vec<import::OtherProfile>> {
     blocking(|| Ok(import::other_profiles())).await
 }
 
+/// Loads the enabled sources' indexes that are not in memory yet (from disk, else from the
+/// network), so an import can tell source packages from local mods even when Valheim's pages
+/// were never opened.
+fn ensure_indexes(st: &ValheimState) {
+    for src in st.sources() {
+        if st.index(&src.id).is_some() {
+            continue;
+        }
+        if let Some(i) = index::load_cached(&st.data_dir, &src).or_else(|| index::refresh(&st.data_dir, &src, false).ok().flatten()) {
+            st.set_index(i);
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedProfile {
+    id: String,
+    name: String,
+    /// Mods that update from a source.
+    managed: usize,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    imported: Vec<ImportedProfile>,
+    /// (name, why)
+    failed: Vec<(String, String)>,
+    /// The app's own first profile, never used, was put away in favour of the imports.
+    replaced_starter: bool,
+}
+
+/// Gale and r2modman profiles that have not been imported yet.
+pub fn import_candidates(st: &ValheimState) -> Vec<import::OtherProfile> {
+    let done: Vec<String> = profile::list(&st.data_dir).into_iter().filter_map(|p| p.imported_from).map(|p| p.to_lowercase()).collect();
+    import::other_profiles().into_iter().filter(|o| !done.contains(&o.path.to_lowercase())).collect()
+}
+
+/// Imports other managers' profiles (path, name, manager) one after another; `progress` hears
+/// each one's position and name before it starts. When the only profile so far is the app's
+/// own first one, never used, it makes way for the imports.
+pub fn import_many(st: &ValheimState, items: &[(String, String, String)], progress: &dyn Fn(usize, &str)) -> ImportReport {
+    ensure_indexes(st);
+    let before = profile::list(&st.data_dir);
+    let mut report = ImportReport::default();
+    for (i, (path, name, manager)) in items.iter().enumerate() {
+        progress(i, name);
+        let _ops = st.lock_ops();
+        let name = import::free_name(&st.data_dir, name, manager);
+        match import::import_folder(&st.data_dir, Path::new(path), &name, &st.indexes()) {
+            Ok(p) => report.imported.push(ImportedProfile { managed: p.mods.len(), id: p.id, name: p.name }),
+            Err(e) => report.failed.push((name, e)),
+        }
+    }
+    let Some(first) = report.imported.first() else { return report };
+    let mut s = st.settings().clone();
+    if let [starter] = before.as_slice() {
+        if import::is_untouched_starter(&st.data_dir, starter) && profile::delete(&st.data_dir, &starter.id).is_ok() {
+            report.replaced_starter = true;
+            if s.active_profile.as_deref() == Some(starter.id.as_str()) {
+                s.active_profile = None;
+            }
+        }
+    }
+    if s.active_profile.is_none() {
+        s.active_profile = Some(first.id.clone());
+        let _ = st.save_settings(s);
+    }
+    report
+}
+
 #[tauri::command]
 pub async fn vh_import_folder(app: AppHandle, path: String, name: String) -> Res<ProfileView> {
     blocking(move || {
         let st = st(&app);
+        ensure_indexes(&st);
         let p = {
             let _ops = st.lock_ops();
             import::import_folder(&st.data_dir, Path::new(&path), &name, &st.indexes())?
@@ -1555,4 +1628,36 @@ pub async fn vh_nexus_updates(app: AppHandle, id: String) -> Res<Vec<NexusUpdate
         Ok(out)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn importing_replaces_the_unused_first_profile_and_keeps_names_apart() {
+        let root = std::env::temp_dir().join(format!("strata-import-many-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let st = ValheimState::new(&root);
+        let mut s = st.settings().clone();
+        s.disabled_sources = vec!["thunderstore".into(), "hexium".into()];
+        let starter = profile::create(&st.data_dir, "Default").unwrap();
+        s.active_profile = Some(starter.id.clone());
+        st.save_settings(s).unwrap();
+        for manager in ["gale", "r2"] {
+            let dll = root.join(manager).join("Modtest").join("BepInEx").join("plugins").join("X").join("X.dll");
+            fs::create_dir_all(dll.parent().unwrap()).unwrap();
+            fs::write(dll, "x").unwrap();
+        }
+        let path = |m: &str| root.join(m).join("Modtest").display().to_string();
+        let seen = std::sync::Mutex::new(Vec::new());
+        let report = import_many(&st, &[(path("gale"), "Modtest".into(), "Gale".into()), (path("r2"), "Modtest".into(), "r2modman".into())], &|i, n| seen.lock().unwrap().push(format!("{i} {n}")));
+        assert_eq!(*seen.lock().unwrap(), ["0 Modtest", "1 Modtest"]);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert!(report.replaced_starter);
+        let names: Vec<String> = profile::list(&st.data_dir).into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Modtest", "Modtest (r2modman)"]);
+        assert_eq!(st.settings().active_profile.as_deref(), Some(report.imported[0].id.as_str()));
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

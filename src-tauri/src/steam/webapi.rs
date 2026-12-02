@@ -9,7 +9,7 @@ const COLLECTION_URL: &str = "https://api.steampowered.com/ISteamRemoteStorage/G
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(20))
-        .user_agent("SteamModManager/0.1")
+        .user_agent(concat!("Strata/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 

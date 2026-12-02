@@ -35,7 +35,7 @@ fn real_install() {
     }
 
     let catalog = Catalog::new(r.mods);
-    let tmp = std::env::temp_dir().join("smm-real-test");
+    let tmp = std::env::temp_dir().join("strata-real-test");
     let rules = rules::load(&tmp, true);
     let cfg = modsconfig::read(&modsconfig::path_in(&env.config_dir().unwrap())).unwrap();
     println!("active in game: {}", cfg.active.len());

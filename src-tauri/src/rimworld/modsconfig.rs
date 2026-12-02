@@ -68,11 +68,11 @@ pub fn render(cfg: &ModsConfig) -> String {
 }
 
 /// Writes the file. The first time this app replaces a file it did not write, the original
-/// is kept next to it as `ModsConfig.xml.smm-original`.
+/// is kept next to it as `ModsConfig.xml.strata-original`.
 pub fn write(path: &Path, cfg: &ModsConfig) -> Res<Option<PathBuf>> {
     let mut backup = None;
     if path.exists() {
-        let original = path.with_file_name("ModsConfig.xml.smm-original");
+        let original = path.with_file_name("ModsConfig.xml.strata-original");
         if !original.exists() {
             fs::copy(path, &original).ctx(|| format!("Could not back up {}", path.display()))?;
             backup = Some(original);

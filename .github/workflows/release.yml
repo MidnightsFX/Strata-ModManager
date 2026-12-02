@@ -113,10 +113,10 @@ jobs:
           bundle=src-tauri/target/release/bundle
           mkdir out
           if [ "$RUNNER_OS" = Windows ]; then
-            cp "$bundle"/nsis/*-setup.exe "out/steam-mod-manager_${VERSION}_x64-setup.exe"
+            cp "$bundle"/nsis/*-setup.exe "out/strata_${VERSION}_x64-setup.exe"
           else
-            cp "$bundle"/deb/*.deb "out/steam-mod-manager_${VERSION}_amd64.deb"
-            cp "$bundle"/appimage/*.AppImage "out/steam-mod-manager_${VERSION}_amd64.AppImage"
+            cp "$bundle"/deb/*.deb "out/strata_${VERSION}_amd64.deb"
+            cp "$bundle"/appimage/*.AppImage "out/strata_${VERSION}_amd64.AppImage"
           fi
           ls -l out
 
@@ -150,9 +150,9 @@ jobs:
           sha256sum -- * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           cat > ../notes.md <<EOF
-          **Windows:** \`steam-mod-manager_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
+          **Windows:** \`strata_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
 
-          **Linux:** \`steam-mod-manager_${VERSION}_amd64.AppImage\` runs on most distributions; \`steam-mod-manager_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. One-click Steam subscriptions are Windows-only for now.
+          **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. One-click Steam subscriptions are Windows-only for now.
 
           \`SHA256SUMS.txt\` lists the checksums of the files.
           EOF
@@ -160,7 +160,7 @@ jobs:
           case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "Steam Mod Manager $VERSION" \
+            --title "Strata $VERSION" \
             --notes-file ../notes.md \
             --generate-notes \
             "${prerelease[@]}" \

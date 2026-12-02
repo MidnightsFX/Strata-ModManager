@@ -145,7 +145,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn seven_zip_unpacks() {
-        let dir = std::env::temp_dir().join(format!("smm-7z-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-7z-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src/plugins")).unwrap();
         fs::write(dir.join("src/plugins/Mod.dll"), "dll bytes").unwrap();
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn zip_slip_is_rejected_and_good_zips_unpack() {
-        let dir = std::env::temp_dir().join(format!("smm-archive-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-archive-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let make = |name: &str, entries: &[(&str, &str)]| {

@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn managed_unmanaged_and_problems() {
-        let dir = std::env::temp_dir().join(format!("smm-scan-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-scan-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         mk(
             &dir,

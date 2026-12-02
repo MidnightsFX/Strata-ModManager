@@ -1,20 +1,20 @@
 :root {
-  --bg: #0e1014;
-  --panel: #14171c;
-  --panel-2: #191d23;
-  --panel-3: #1f242c;
-  --hover: #1d222a;
-  --selected: #23324a;
-  --selected-strong: #2b3f5e;
-  --border: #232831;
-  --border-strong: #2e3540;
-  --text: #e4e7ec;
-  --text-dim: #9aa3b0;
-  --text-faint: #687180;
-  --accent: #eba453;
-  --accent-strong: #f5b968;
-  --accent-ink: #1b1308;
-  --blue: #7cb0ff;
+  --bg: #0e1117;
+  --panel: #141922;
+  --panel-2: #192029;
+  --panel-3: #202833;
+  --hover: #1d2430;
+  --selected: #24324a;
+  --selected-strong: #2c3e5c;
+  --border: #232a35;
+  --border-strong: #2e3744;
+  --text: #e4e8ee;
+  --text-dim: #9aa4b4;
+  --text-faint: #687284;
+  --accent: #f0a04b;
+  --accent-strong: #fbbd6c;
+  --accent-ink: #1d1206;
+  --blue: #8fb1e6;
   --error: #f07272;
   --warning: #e9b949;
   --info: #7fa8d6;
@@ -158,7 +158,7 @@ a:hover {
 }
 .brand-title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
   letter-spacing: 0.1px;
 }
 .brand-sub {
@@ -1243,10 +1243,15 @@ textarea.input {
   height: auto;
 }
 .splash img {
-  width: 64px;
-  height: 64px;
-  margin-bottom: 14px;
-  opacity: 0.9;
+  width: 72px;
+  height: 72px;
+}
+.splash-name {
+  margin: 10px 0 14px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text);
 }
 
 @keyframes spin {
@@ -1653,6 +1658,38 @@ textarea.input {
 .vh-body.config {
   grid-template-columns: minmax(260px, 340px) 1fr;
 }
+.vh-row.tree-mod {
+  gap: 4px;
+  padding-left: 4px;
+}
+.vh-row.tree {
+  gap: 4px;
+  padding-block: 4px;
+  font-size: 12.5px;
+}
+.vh-row.tree .faint {
+  font-size: 11.5px;
+  flex: none;
+}
+.tree-twist {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text-faint);
+}
+.tree-twist:not(:empty):hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.tree-twist svg {
+  transition: transform 0.12s;
+}
+.tree-twist.open svg {
+  transform: rotate(90deg);
+}
 .cfg-section {
   display: flex;
   flex-direction: column;
@@ -1742,4 +1779,23 @@ textarea.input {
   gap: 10px;
   padding: 7px 0;
   border-top: 1px solid var(--border);
+}
+.progress-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.progress-bar > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.welcome-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-dim);
 }

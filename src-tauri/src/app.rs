@@ -22,6 +22,10 @@ pub struct AppSettings {
     pub nexus_links: bool,
     /// The nxm:// handler that was registered before the app took over, put back when it stops.
     pub nexus_previous_handler: Option<String>,
+    /// Other managers' profile folders the start-up import has offered (lowercase paths).
+    pub import_seen: Vec<String>,
+    /// The user asked not to be offered imports at start-up again.
+    pub import_prompt_off: bool,
 }
 
 pub struct Shared {
@@ -167,4 +171,93 @@ pub fn set_nxm_handler(app: &AppHandle, on: bool) -> Res<()> {
         }
         shared.save(s)
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCandidate {
+    game: GameId,
+    game_name: &'static str,
+    #[serde(flatten)]
+    profile: crate::valheim::import::OtherProfile,
+}
+
+/// Other mod managers' profiles that have not been imported, for every game that has any.
+/// With `new_only`, only those the start-up dialog has not offered yet, and none after the
+/// user said not to ask again.
+#[tauri::command]
+pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<ImportCandidate>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Shared>().settings().clone();
+        if new_only && s.import_prompt_off {
+            return Ok(vec![]);
+        }
+        let valheim = crate::valheim::commands::import_candidates(&app.state::<crate::valheim::ValheimState>());
+        Ok(valheim
+            .into_iter()
+            .filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()))
+            .map(|profile| ImportCandidate { game: GameId::Valheim, game_name: "Valheim", profile })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportItem {
+    game: GameId,
+    path: String,
+    name: String,
+    manager: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgress {
+    done: usize,
+    total: usize,
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameImport {
+    game: GameId,
+    #[serde(flatten)]
+    report: crate::valheim::commands::ImportReport,
+}
+
+/// Imports the chosen profiles. Every profile the dialog showed (`offered`) counts as offered,
+/// so the start-up dialog does not bring the unchosen ones up again.
+#[tauri::command]
+pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered: Vec<String>) -> Res<Vec<GameImport>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let mut s = shared.settings().clone();
+        for p in offered.iter().map(|p| p.to_lowercase()) {
+            if !s.import_seen.contains(&p) {
+                s.import_seen.push(p);
+            }
+        }
+        shared.save(s)?;
+        let total = items.len();
+        let valheim: Vec<(String, String, String)> = items.into_iter().filter(|i| i.game == GameId::Valheim).map(|i| (i.path, i.name, i.manager)).collect();
+        let progress = |done: usize, name: &str| {
+            let _ = app.emit("app-import", ImportProgress { done, total, name: name.to_string() });
+        };
+        let report = crate::valheim::commands::import_many(&app.state::<crate::valheim::ValheimState>(), &valheim, &progress);
+        let _ = app.emit("app-import", ImportProgress { done: total, total, name: String::new() });
+        Ok(vec![GameImport { game: GameId::Valheim, report }])
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Stops the start-up dialog from offering imports again (Profiles → Import still works).
+#[tauri::command]
+pub async fn app_import_never(shared: State<'_, Shared>) -> Res<()> {
+    let mut s = shared.settings().clone();
+    s.import_prompt_off = true;
+    shared.save(s)
 }

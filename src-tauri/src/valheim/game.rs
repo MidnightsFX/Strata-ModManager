@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn doorstop_version_from_files() {
-        let dir = std::env::temp_dir().join(format!("smm-doorstop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-doorstop-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("doorstop_config.ini"), "[UnityDoorstop]\nenabled=true\n").unwrap();
         assert_eq!(doorstop_major(&dir), 3);

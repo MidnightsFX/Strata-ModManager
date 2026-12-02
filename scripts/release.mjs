@@ -136,7 +136,7 @@ function release(dryRun) {
   }
 
   if (!localTag) {
-    git("tag", "-a", tag, "-m", `Steam Mod Manager ${v}`);
+    git("tag", "-a", tag, "-m", `Strata ${v}`);
     console.log(`Tagged ${short} as ${tag}.`);
   }
   try {

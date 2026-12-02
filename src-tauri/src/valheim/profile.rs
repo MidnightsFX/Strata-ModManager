@@ -63,6 +63,8 @@ pub struct VProfile {
     pub created: i64,
     pub modified: i64,
     pub last_launched: Option<i64>,
+    /// The Gale or r2modman profile folder it was copied from.
+    pub imported_from: Option<String>,
 }
 
 impl VProfile {
@@ -191,7 +193,7 @@ mod tests {
 
     #[test]
     fn create_duplicate_rename_delete() {
-        let data = std::env::temp_dir().join(format!("smm-vprofiles-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("strata-vprofiles-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let mut a = create(&data, "Main Run").unwrap();
         assert_eq!(a.id, "main-run");

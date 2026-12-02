@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2b3445"/>
-      <stop offset="1" stop-color="#151a23"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#263042"/>
+      <stop offset="1" stop-color="#121720"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f2b25c"/>
-      <stop offset="1" stop-color="#e07a3f"/>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="0" y1="272" x2="0" y2="752">
+      <stop offset="0" stop-color="#fcca7d"/>
+      <stop offset="0.3125" stop-color="#ee8f3f"/>
+      <stop offset="0.3125" stop-color="#bccbe2"/>
+      <stop offset="0.6875" stop-color="#8a9fc2"/>
+      <stop offset="0.6875" stop-color="#687c9e"/>
+      <stop offset="1" stop-color="#4d5d7a"/>
     </linearGradient>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
-  <!-- three stacked layers: a load order -->
-  <rect x="232" y="252" width="560" height="132" rx="40" fill="url(#accent)"/>
-  <rect x="232" y="446" width="560" height="132" rx="40" fill="#8fa3c4"/>
-  <rect x="232" y="640" width="560" height="132" rx="40" fill="#5d6c86"/>
-  <circle cx="312" cy="318" r="26" fill="#151a23"/>
-  <circle cx="312" cy="512" r="26" fill="#151a23"/>
-  <circle cx="312" cy="706" r="26" fill="#151a23"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <rect x="66" y="66" width="892" height="892" rx="206" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="4"/>
+  <path d="M792 332H382a90 90 0 0 0 0 180h260a90 90 0 0 1 0 180H232" fill="none" stroke="url(#band)" stroke-width="120"/>
+  <path d="M224 422h168M632 602h168" stroke="#1b212d" stroke-width="14"/>
 </svg>

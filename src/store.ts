@@ -648,6 +648,7 @@ export function timeAgo(ts?: number | null): string {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 2) return "yesterday";
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
   return formatDate(ts);
 }

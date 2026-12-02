@@ -1,6 +1,6 @@
 //! Tests against the live sources and the Valheim install on this machine. They are ignored by
 //! default; `cargo test --release -- --ignored --nocapture` runs them. They write only into
-//! `SMM_TEST_DIR` (or a temp folder), never into the game or other managers' folders.
+//! `STRATA_TEST_DIR` (or a temp folder), never into the game or other managers' folders.
 
 use super::commands::{haves, install_into, loader_item, scan_profile};
 use super::{game, install, profile, ValheimState};
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 fn test_root() -> PathBuf {
-    std::env::var_os("SMM_TEST_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("smm-valheim-live"))
+    std::env::var_os("STRATA_TEST_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("strata-valheim-live"))
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn live_indexes_and_profile() {
         );
     }
 
-    let name = std::env::var("SMM_TEST_PROFILE").unwrap_or_else(|_| "AutoTest".into());
+    let name = std::env::var("STRATA_TEST_PROFILE").unwrap_or_else(|_| "AutoTest".into());
     let p = match profile::list(&st.data_dir).into_iter().find(|p| p.name == name) {
         Some(p) => p,
         None => profile::create(&st.data_dir, &name).unwrap(),
@@ -70,7 +70,7 @@ fn live_indexes_and_profile() {
         println!("  issue: {}", i.message);
     }
     assert!(scan.issues.iter().all(|i| !matches!(i.severity, super::scan::Severity::Error)));
-    std::fs::write(dir.join("valheim-autotest.txt"), "Test profile made by the Steam Mod Manager live test.\n").unwrap();
+    std::fs::write(dir.join("valheim-autotest.txt"), "Test profile made by the Strata live test.\n").unwrap();
     println!("profile folder: {}", dir.display());
 }
 
@@ -131,6 +131,11 @@ fn nexus_browse_without_key() {
     assert!(!d.files.is_empty());
     assert!(!d.description.contains("[b]"), "BBCode is converted");
     assert!(!d.description.contains("Ã"), "mojibake is undone");
+    // Equipment and Quick Slots, Epic Loot: old files without a description.
+    for id in [92, 387] {
+        let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, id).unwrap();
+        println!("{}: {} files", d.info.name, d.files.len());
+    }
 }
 
 /// Windows' Credential Manager keeps a secret (on a test entry, not the app's).
@@ -138,9 +143,9 @@ fn nexus_browse_without_key() {
 #[ignore]
 #[cfg(windows)]
 fn keyring_round_trip() {
-    let e = keyring::Entry::new("SteamModManager-test", "round-trip").unwrap();
+    let e = keyring::Entry::new("Strata-test", "round-trip").unwrap();
     e.set_password("not-a-real-key").unwrap();
-    let again = keyring::Entry::new("SteamModManager-test", "round-trip").unwrap();
+    let again = keyring::Entry::new("Strata-test", "round-trip").unwrap();
     assert_eq!(again.get_password().unwrap(), "not-a-real-key");
     again.delete_credential().unwrap();
     assert!(matches!(again.get_password(), Err(keyring::Error::NoEntry)));

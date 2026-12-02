@@ -17,6 +17,27 @@ export interface AppInfo {
   version: string;
 }
 
+/** A Gale or r2modman profile that can be imported. */
+export interface ImportCandidate {
+  game: GameId;
+  gameName: string;
+  manager: string;
+  name: string;
+  path: string;
+  plugins: number;
+  size: number;
+  /** Made by ValheimAutoTest for test runs. */
+  test: boolean;
+}
+
+export interface GameImport {
+  game: GameId;
+  imported: { id: string; name: string; managed: number }[];
+  /** [name, why] */
+  failed: [string, string][];
+  replacedStarter: boolean;
+}
+
 export type ModSource = "core" | "dlc" | "local" | "workshop" | "steamCmd";
 
 export interface Dependency {
@@ -277,6 +298,10 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   setActiveGame: (game: GameId) => invoke<void>("set_active_game", { game }),
   takePendingLinks: () => invoke<string[]>("take_pending_links"),
+  importCandidates: (newOnly: boolean) => invoke<ImportCandidate[]>("app_import_candidates", { newOnly }),
+  importProfiles: (items: { game: GameId; path: string; name: string; manager: string }[], offered: string[]) =>
+    invoke<GameImport[]>("app_import_profiles", { items, offered }),
+  importNever: () => invoke<void>("app_import_never"),
   init: () => invoke<InitData>("init"),
   rescan: () => invoke<ScanResult>("rescan"),
   readGameList: () => invoke<string[] | null>("read_game_list"),

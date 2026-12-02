@@ -1,5 +1,5 @@
 [package]
-name = "steam-mod-manager"
+name = "strata"
 version = "0.2.0"
 description = "A fast mod manager for RimWorld and Valheim."
 authors = ["Carl Creeden-Stutz"]
@@ -8,7 +8,7 @@ edition = "2021"
 rust-version = "1.85"
 
 [lib]
-name = "smm_lib"
+name = "strata_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -1,7 +1,7 @@
 //! Profiles from other mod managers: Gale and r2modman profile folders, r2modman's `.r2z`
 //! exports, and Thunderstore profile codes (an `.r2z` stored on Thunderstore or Hexium).
 
-use super::files::{copy_tree, is_disabled_name, walk};
+use super::files::{is_disabled_name, rel, walk};
 use super::install::{is_loader, SUBDIR_ROUTES};
 use super::profile::{self, InstalledMod, VProfile};
 use super::scan::read_manifest;
@@ -22,11 +22,15 @@ pub struct OtherProfile {
     pub name: String,
     pub path: String,
     pub plugins: usize,
+    /// Bytes an import copies.
+    pub size: u64,
+    /// Made by ValheimAutoTest for test runs (it leaves `valheim-autotest.txt` in the folder).
+    pub test: bool,
 }
 
-/// The Valheim profile folders of Gale and r2modman on this machine.
-pub fn other_profiles() -> Vec<OtherProfile> {
-    let mut roots: Vec<(&str, PathBuf)> = Vec::new();
+/// Where Gale and r2modman keep their Valheim profiles on this machine.
+pub fn manager_roots() -> Vec<(&'static str, PathBuf)> {
+    let mut roots = Vec::new();
     #[cfg(windows)]
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
         roots.push(("Gale", appdata.join("com.kesomannen.gale").join("valheim").join("profiles")));
@@ -37,17 +41,83 @@ pub fn other_profiles() -> Vec<OtherProfile> {
         roots.push(("Gale", home.join(".local/share/com.kesomannen.gale/valheim/profiles")));
         roots.push(("r2modman", home.join(".config/r2modmanPlus-local/Valheim/profiles")));
     }
+    roots
+}
+
+pub fn other_profiles() -> Vec<OtherProfile> {
+    other_profiles_in(&manager_roots())
+}
+
+/// The profile folders (those with a `BepInEx` folder) under each manager's root.
+pub fn other_profiles_in(roots: &[(&str, PathBuf)]) -> Vec<OtherProfile> {
     let mut out = Vec::new();
     for (manager, root) in roots {
-        let Ok(rd) = fs::read_dir(&root) else { continue };
+        let Ok(rd) = fs::read_dir(root) else { continue };
         for e in rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
             let path = e.path();
+            if !path.join("BepInEx").is_dir() {
+                continue;
+            }
             let plugins = fs::read_dir(path.join("BepInEx").join("plugins")).map(|r| r.count()).unwrap_or(0);
-            out.push(OtherProfile { manager: manager.into(), name: e.file_name().to_string_lossy().into_owned(), path: path.display().to_string(), plugins });
+            let size = walk(&path).iter().filter(|f| !left_behind(&rel(&path, f))).filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum();
+            out.push(OtherProfile {
+                manager: manager.to_string(),
+                name: e.file_name().to_string_lossy().into_owned(),
+                test: path.join("valheim-autotest.txt").is_file(),
+                path: path.display().to_string(),
+                plugins,
+                size,
+            });
         }
     }
     out.sort_by(|a, b| a.manager.cmp(&b.manager).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out
+}
+
+/// What an import does not copy: BepInEx's caches and dumped game assemblies (rebuilt on the
+/// next start, often hundreds of MB), old logs, and another manager's own bookkeeping.
+fn left_behind(rel_path: &str) -> bool {
+    let p = rel_path.to_ascii_lowercase();
+    ["bepinex/cache/", "bepinex/dumpedassemblies/", "bepinex/logoutput", "bepinex/errorlog", ".trash/"].iter().any(|x| p.starts_with(x)) || p == "profile.json"
+}
+
+/// Copies a profile folder. Every file is copied, not linked: tools such as mod-tools write
+/// new builds into the original profile in place, which must not reach the copy.
+fn copy_profile(src: &Path, dst: &Path) -> Res<()> {
+    for f in walk(src) {
+        let r = rel(src, &f);
+        if left_behind(&r) {
+            continue;
+        }
+        let to = dst.join(&r);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).ctx(|| format!("Could not create {}", parent.display()))?;
+        }
+        fs::copy(&f, &to).ctx(|| format!("Could not copy {}", f.display()))?;
+    }
+    Ok(())
+}
+
+/// A name for an imported profile that no profile has yet: its own, else with the manager's
+/// name added, else numbered.
+pub fn free_name(data: &Path, name: &str, manager: &str) -> String {
+    let taken: Vec<String> = profile::list(data).into_iter().map(|p| p.name.to_lowercase()).collect();
+    let mut candidate = name.trim().to_string();
+    if taken.contains(&candidate.to_lowercase()) {
+        candidate = format!("{} ({manager})", name.trim());
+    }
+    let base = candidate.clone();
+    let mut n = 2;
+    while taken.contains(&candidate.to_lowercase()) {
+        candidate = format!("{base} {n}");
+        n += 1;
+    }
+    candidate
+}
+
+/// The profile the app makes on its first start, still unused: worth replacing by imports.
+pub fn is_untouched_starter(data: &Path, p: &VProfile) -> bool {
+    p.mods.is_empty() && p.last_launched.is_none() && p.imported_from.is_none() && profile::path(data, &p.id).is_ok_and(|d| walk(&d).len() <= 1)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -112,10 +182,11 @@ pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]
     }
     let mut p = profile::create(data, name)?;
     let dir = profile::path(data, &p.id)?;
-    copy_tree(src, &dir).map_err(|e| {
+    copy_profile(src, &dir).map_err(|e| {
         let _ = profile::delete(data, &p.id);
         e
     })?;
+    p.imported_from = Some(src.display().to_string());
     let r2: BTreeMap<String, R2Mod> = fs::read_to_string(src.join("mods.yml"))
         .ok()
         .and_then(|t| serde_yaml_ng::from_str::<Vec<R2Mod>>(&t).ok())
@@ -262,7 +333,7 @@ mod tests {
 
     #[test]
     fn imports_an_r2modman_folder() {
-        let root = std::env::temp_dir().join(format!("smm-import-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-import-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let src = root.join("r2").join("Modtest");
         for (f, b) in [
@@ -271,6 +342,8 @@ mod tests {
             ("BepInEx/plugins/RandyKnapp-EpicLoot/manifest.json", "{\"name\":\"EpicLoot\",\"version_number\":\"0.10.1\"}"),
             ("BepInEx/plugins/MyBuild/MyBuild.dll", "m"),
             ("BepInEx/config/x.cfg", "[A]\nB = 1\n"),
+            ("BepInEx/cache/chainloader.dat", "data"),
+            ("BepInEx/LogOutput.log", "log"),
             ("mods.yml", MODS_YML),
         ] {
             let p = src.join(f);
@@ -295,7 +368,18 @@ mod tests {
         );
         let dir = profile::path(&data, &p.id).unwrap();
         assert!(dir.join("BepInEx/plugins/MyBuild/MyBuild.dll").is_file(), "unmanaged mods come along");
+        assert!(!dir.join("BepInEx/cache").exists() && !dir.join("BepInEx/LogOutput.log").exists(), "caches and logs stay behind");
         assert!(src.join("mods.yml").is_file(), "the original is untouched");
+        assert_eq!(p.imported_from.as_deref(), Some(src.display().to_string().as_str()));
+        assert_eq!(free_name(&data, "From r2", "r2modman"), "From r2 (r2modman)");
+        assert_eq!(free_name(&data, "Other", "Gale"), "Other");
+
+        let found = other_profiles_in(&[("r2modman", root.join("r2"))]);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].name.as_str(), found[0].plugins, found[0].test), ("Modtest", 3, false));
+        let cache_size = 4;
+        let all: u64 = walk(&src).iter().map(|f| fs::metadata(f).unwrap().len()).sum();
+        assert_eq!(found[0].size, all - cache_size - "log".len() as u64, "the size counts what is copied");
 
         let r2z = root.join("out.r2z");
         assert_eq!(write_r2z(&p, &dir, &r2z).unwrap(), 3);

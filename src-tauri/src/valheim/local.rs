@@ -213,7 +213,7 @@ pub fn install_package(staged: &Path, profile_dir: &Path, name: &str) -> Res<Vec
     let files = install::install(staged, profile_dir, name)?;
     for d in install::owned_dirs(profile_dir, name) {
         for f in walk(&d) {
-            let tmp = f.with_extension("smm-copy");
+            let tmp = f.with_extension("strata-copy");
             if fs::copy(&f, &tmp).is_ok() {
                 let _ = fs::rename(&tmp, &f);
             }
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn finds_package_folders_zips_and_dlls() {
-        let root = std::env::temp_dir().join(format!("smm-local-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-local-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let pkg = root.join("MyMod").join("Package");
         fs::create_dir_all(pkg.join("plugins")).unwrap();
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn names_from_manifest_or_file() {
-        let root = std::env::temp_dir().join(format!("smm-inspect-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-inspect-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("a")).unwrap();
         fs::write(root.join("a").join("manifest.json"), "{\"name\":\"Mod\",\"version_number\":\"2.0.0\"}").unwrap();
