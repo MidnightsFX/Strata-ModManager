@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { Boxes, Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { timeAgo, useStore } from "../store";
 import { confirmAction, Dropdown, Modal, prompt } from "../components/ui";
 import { useValheim } from "./store";
 import { vh, type VProfileSummary } from "./api";
 import { LaunchDialog } from "./LaunchDialog";
 import { ImportDialog } from "./ImportDialog";
+import { useAuthor } from "./publish";
 
 export function ProfilesPage() {
   const v = useValheim();
@@ -91,6 +92,7 @@ export function ProfilesPage() {
                       { label: "Duplicate…", icon: <Files size={14} />, onClick: () => duplicate(p) },
                       { label: "Launch options…", icon: <SlidersHorizontal size={14} />, onClick: () => setLaunchFor(p.id) },
                       { label: "Export as .r2z…", icon: <Upload size={14} />, onClick: () => exportR2z(p) },
+                      { label: "Publish as a modpack…", icon: <Boxes size={14} />, disabled: !!p.modpack, onClick: () => useAuthor.getState().setPublishing(p.id) },
                       { label: "Open profile folder", icon: <FolderOpen size={14} />, onClick: () => vh.openProfileFolder(p.id) },
                       { separator: true },
                       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, disabled: v.profiles.length <= 1, onClick: () => remove(p) },

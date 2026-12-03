@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
-import { Check, ChevronsUpDown, Compass, FileCog, Layers, MoreHorizontal, Play, Server, Settings2, Users } from "lucide-react";
+import { Boxes, Check, ChevronsUpDown, Compass, FileCog, Layers, MoreHorizontal, Play, Server, Settings2, Users } from "lucide-react";
 import { useStore } from "../store";
 import { Dropdown, Modal, type MenuItem } from "../components/ui";
 import { NavList, type NavItem } from "../components/Sidebar";
@@ -15,6 +15,10 @@ import { SettingsPage } from "./SettingsPage";
 import { LaunchDialog } from "./LaunchDialog";
 import { ConfigPage } from "./ConfigPage";
 import { ServerPage } from "./ServerPage";
+import { ModpacksPage } from "./ModpacksPage";
+import { PackReviewHost, usePackWatch } from "./PackUpdate";
+import { AuthorHost } from "./PublishDialogs";
+import { watchAuthor } from "./publish";
 import { packageName, packageOwner, SOURCE_SHORT, vh, type Plan } from "./api";
 import { formatBytes } from "../store";
 
@@ -34,6 +38,7 @@ export function ValheimSidebar() {
       badge: errors ? <span className="nav-badge">{errors}</span> : updates ? <span className="nav-badge info">{updates}</span> : null,
     },
     { view: "browse", label: "Browse", icon: <Compass size={16} /> },
+    { view: "modpacks", label: "Modpacks", icon: <Boxes size={16} /> },
     { view: "config", label: "Config", icon: <FileCog size={16} /> },
     { view: "server", label: "Server", icon: <Server size={16} /> },
     { view: "profiles", label: "Profiles", icon: <Users size={16} /> },
@@ -106,6 +111,8 @@ export function ValheimMain() {
     if (!v.ready && !v.loadError) v.init();
     // Only on first show.
   }, []);
+  usePackWatch();
+  useEffect(() => watchAuthor(), []);
 
   // A build or another tool may have changed the profile while the app was in the background.
   useEffect(() => {
@@ -157,12 +164,15 @@ export function ValheimMain() {
     <>
       {view === "mods" && <ModsPage />}
       {view === "browse" && <BrowsePage />}
+      {view === "modpacks" && <ModpacksPage />}
       {view === "config" && <ConfigPage />}
       {view === "server" && <ServerPage />}
       {view === "profiles" && <ProfilesPage />}
       {view === "settings" && <SettingsPage />}
-      {!["mods", "browse", "config", "server", "profiles", "settings"].includes(view) && <ModsPage />}
+      {!["mods", "browse", "modpacks", "config", "server", "profiles", "settings"].includes(view) && <ModsPage />}
       <PlanDialogHost />
+      <PackReviewHost />
+      <AuthorHost />
       {dragging && <div className="drop-overlay">Drop mod archives or folders to install them into {v.profile?.name}</div>}
     </>
   );

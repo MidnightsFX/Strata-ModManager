@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowUpCircle, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
 import { api, errorText } from "../api";
 import { formatBytes, formatDate, timeAgo } from "../store";
-import { confirmAction, SplitPanes } from "../components/ui";
+import { confirmAction, prompt, SplitPanes } from "../components/ui";
 import { useValheim } from "./store";
+import { usePacks } from "./packs";
 import { compareVersions, formatCount, packageName, splitDependency, SOURCE_SHORT, vh, type BrowseFilter, type Details, type Hit, type Query, type Sort } from "./api";
 import { Markdown, ModIcon } from "./parts";
 import { NexusBrowse } from "./NexusBrowse";
@@ -287,6 +288,11 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
   };
   const cmp = installed ? compareVersions(ver.version, installed.version) : 0;
   const fromOther = installed && installed.source !== source;
+  const modpack = d.categories.some((c) => c.toLowerCase() === "modpacks");
+  const subscribe = async () => {
+    const profileName = await prompt(`Follow ${name}`, "A new profile gets the modpack's mods and settings, and its updates as they come out. Name it:", name);
+    if (profileName?.trim()) await usePacks.getState().subscribe({ kind: "package", source, fullName: d.fullName }, profileName.trim());
+  };
 
   return (
     <div className="details-body">
@@ -307,8 +313,13 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
         </div>
       </div>
       <div className="actions">
+        {modpack && (
+          <button className="btn primary" onClick={subscribe} title="Creates a profile that follows this modpack: its mods at the versions it names, its settings, and its updates">
+            <Boxes size={14} /> Follow as a modpack
+          </button>
+        )}
         {!installed && (
-          <button className="btn primary" onClick={install}>
+          <button className={`btn${modpack ? "" : " primary"}`} onClick={install} title={modpack ? "Installs the modpack's mods into this profile once, without following its updates" : undefined}>
             <Download size={14} /> Install {ver.version}
           </button>
         )}

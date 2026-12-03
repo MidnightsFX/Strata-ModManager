@@ -110,6 +110,94 @@ pub fn set(text: &str, changes: &[(String, String, String)]) -> String {
     out
 }
 
+/// Every setting by (section, key).
+pub fn entries(text: &str) -> std::collections::HashMap<(String, String), Entry> {
+    parse(text).into_iter().flat_map(|s| s.entries.into_iter().map(move |e| ((s.name.clone(), e.key.clone()), e))).collect()
+}
+
+/// Like `set`, but a setting missing from the file is added after the last setting of its
+/// section, and a missing section at the end of the file.
+pub fn upsert(text: &str, changes: &[(String, String, String)]) -> String {
+    let have = entries(text);
+    let missing: Vec<&(String, String, String)> = changes.iter().filter(|(s, k, _)| !s.is_empty() && !have.contains_key(&(s.clone(), k.clone()))).collect();
+    let updated = set(text, changes);
+    if missing.is_empty() {
+        return updated;
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = |k: &str, v: &str| format!("{k} = {}{nl}", v.replace(['\r', '\n'], " "));
+    let mut lines: Vec<String> = updated.split_inclusive('\n').map(str::to_string).collect();
+    if let Some(last) = lines.last_mut().filter(|l| !l.ends_with('\n')) {
+        last.push_str(nl);
+    }
+    let mut ends: Vec<(String, usize)> = Vec::new();
+    for (i, raw) in lines.iter().enumerate() {
+        let clean = raw.trim_end_matches(['\n', '\r']).trim_start_matches('\u{feff}');
+        if let Some(name) = section_name(clean) {
+            ends.push((name.to_string(), i + 1));
+        } else if let (Some(_), Some(end)) = (key_value(clean), ends.last_mut()) {
+            end.1 = i + 1;
+        }
+    }
+    let mut inserts: Vec<(usize, String)> = Vec::new();
+    let mut appended: Vec<(String, String)> = Vec::new();
+    for (s, k, v) in missing {
+        match ends.iter().find(|(name, _)| name == s) {
+            Some((_, at)) => inserts.push((*at, line(k, v))),
+            None => match appended.iter_mut().find(|(name, _)| name == s) {
+                Some((_, body)) => body.push_str(&line(k, v)),
+                None => appended.push((s.clone(), line(k, v))),
+            },
+        }
+    }
+    inserts.sort_by_key(|(at, _)| *at);
+    for (at, text) in inserts.into_iter().rev() {
+        lines.insert(at, text);
+    }
+    let mut out = lines.concat();
+    for (name, body) in appended {
+        if !out.is_empty() {
+            out.push_str(nl);
+        }
+        out.push_str(&format!("[{name}]{nl}{body}"));
+    }
+    out
+}
+
+/// The text without the given (section, key) settings: each one's line goes with the comment
+/// lines right above it (its description, type and default) and the blank line after it.
+pub fn remove(text: &str, keys: &[(String, String)]) -> String {
+    let mut section = String::new();
+    let mut out = String::with_capacity(text.len());
+    let mut held = String::new();
+    let mut dropped = false;
+    for (i, raw) in text.split_inclusive('\n').enumerate() {
+        let body = raw.trim_end_matches(['\n', '\r']);
+        let clean = if i == 0 { body.trim_start_matches('\u{feff}') } else { body };
+        if clean.trim().starts_with('#') {
+            held.push_str(raw);
+            continue;
+        }
+        if let Some((k, _)) = key_value(clean) {
+            if keys.iter().any(|(s, key)| *s == section && key == k) {
+                held.clear();
+                dropped = true;
+                continue;
+            }
+        } else if let Some(name) = section_name(clean) {
+            section = name.to_string();
+        } else if dropped && held.is_empty() && clean.trim().is_empty() {
+            dropped = false;
+            continue;
+        }
+        dropped = false;
+        out.push_str(&held);
+        held.clear();
+        out.push_str(raw);
+    }
+    out + &held
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +230,35 @@ mod tests {
         assert_eq!(changed.len(), SAMPLE.len() - 3);
         assert!(changed.contains("Range = 20\r\n"));
         assert_eq!(set(SAMPLE, &[]), SAMPLE);
+    }
+
+    #[test]
+    fn upsert_adds_missing_settings_and_sections() {
+        let c = |s: &str, k: &str, v: &str| (s.to_string(), k.to_string(), v.to_string());
+        let out = upsert(SAMPLE, &[c("General", "Range", "30"), c("General", "Speed", "2"), c("General", "Size", "3"), c("New", "On", "true"), c("Logging.Console", "Extra", "x")]);
+        assert_eq!(get(&out, "General", "Range").as_deref(), Some("30"));
+        assert_eq!(get(&out, "General", "Speed").as_deref(), Some("2"));
+        assert_eq!(get(&out, "New", "On").as_deref(), Some("true"));
+        assert_eq!(get(&out, "Logging.Console", "Extra").as_deref(), Some("x"));
+        assert_eq!(get(&out, "Logging.Console", "LogLevels").as_deref(), Some("Fatal, Error"));
+        assert!(out.contains("Range = 30\r\nSpeed = 2\r\nSize = 3\r\n\r\n[Logging.Console]"), "{out}");
+        assert!(out.ends_with("Empty = \r\nExtra = x\r\n\r\n[New]\r\nOn = true\r\n"), "{out}");
+        assert_eq!(upsert(SAMPLE, &[c("General", "Range", "12.5")]), SAMPLE);
+        assert_eq!(upsert("[A]\nb = 1", &[c("A", "c", "2")]), "[A]\nb = 1\nc = 2\n");
+        assert_eq!(get(&upsert("", &[c("A", "b", "1")]), "A", "b").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn remove_drops_a_setting_with_its_comments() {
+        let k = |s: &str, k: &str| (s.to_string(), k.to_string());
+        let out = remove(SAMPLE, &[k("General", "Range"), k("Logging.Console", "Enabled"), k("General", "Missing")]);
+        assert!(out.contains("Enabled = true\r\n\r\n[Logging.Console]"), "{out}");
+        assert!(!out.contains("How far") && !out.contains("Range"), "{out}");
+        assert!(out.ends_with("LogLevels = Fatal, Error\r\n\r\nEmpty = \r\n"), "{out}");
+        assert_eq!(get(&out, "General", "Enabled").as_deref(), Some("true"));
+        assert_eq!(get(&out, "Logging.Console", "Enabled"), None);
+        assert!(out.starts_with("## Settings file was created by plugin X v1.0\r\n## Plugin GUID: x\r\n\r\n[General]"), "{out}");
+        assert_eq!(remove(SAMPLE, &[]), SAMPLE);
+        assert_eq!(remove("[A]\nb = 1\n# Default value: 2\nc = 3", &[k("A", "c")]), "[A]\nb = 1\n");
     }
 }

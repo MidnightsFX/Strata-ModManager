@@ -19,6 +19,8 @@ import {
   type VProfileSummary,
   type VSettings,
 } from "./api";
+import { usePacks } from "./packs";
+import { useAuthor } from "./publish";
 
 export type ModFilter = "all" | "enabled" | "disabled" | "updates" | "problems" | "local";
 
@@ -66,7 +68,7 @@ interface VActions {
   /** Installs a Nexus file; without Premium, sends the user to the file's page for an nxm:// link. */
   installNexus: (modId: number, fileId: number, link?: string) => Promise<boolean>;
   /** Links handed to the app, after asking: nxm:// from Nexus Mods' "Mod Manager Download" button,
-   * strata:// from a mod server's "Add Mod Source to Strata" button. */
+   * strata:// from a mod server's "Add to Strata" and modpack "Subscribe in Strata" buttons. */
   handleLinks: () => Promise<void>;
   checkNexusUpdates: () => Promise<void>;
 }
@@ -237,6 +239,7 @@ export const useValheim = create<VStore>((set, get) => {
     launch: async (vanilla = false, join = false) => {
       const p = get().profile;
       if (!p) return;
+      if (!vanilla && !(await usePacks.getState().beforeLaunch())) return;
       const label = vanilla ? "Starting Valheim without mods…" : "Starting Valheim…";
       useStore.setState({ busy: label });
       try {
@@ -334,6 +337,14 @@ export const useValheim = create<VStore>((set, get) => {
     handleLinks: async () => {
       const links = await vh_takeLinks();
       for (const link of links) {
+        if (/^strata:\/\/auth\b/i.test(link.trim())) {
+          await useAuthor.getState().finishSignIn(link);
+          continue;
+        }
+        if (/^strata:\/\/modpack\b/i.test(link.trim())) {
+          await usePacks.getState().offerModpack(link);
+          continue;
+        }
         if (/^strata:\/\//i.test(link.trim())) {
           await offerSource(link);
           continue;

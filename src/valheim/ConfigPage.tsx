@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { api, errorText } from "../api";
 import { timeAgo, useStore } from "../store";
 import { useValheim } from "./store";
-import { vh, type CfgEntry, type ConfigContent, type ConfigFile } from "./api";
+import { packTitle, vh, type CfgEntry, type ConfigContent, type ConfigFile, type SettingRef } from "./api";
 import { Switch } from "./parts";
+import { sameSetting, useAuthor } from "./publish";
 
 const NUMBER = /^(S?Byte|U?Int(16|32|64)|Single|Double|Decimal)$/;
 
@@ -98,6 +99,9 @@ export function ConfigPage() {
   const [raw, setRaw] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const id = v.profile?.id;
+  const author = useAuthor((s) => (s.profileId === id ? s.status : null));
+  const packPath = path ? `BepInEx/config/${path}` : "";
+  const fileShared = !!author && path?.toLowerCase().endsWith(".cfg") && !author.excludeFiles.includes(packPath);
 
   const loadFiles = () => {
     if (!id) return;
@@ -208,10 +212,22 @@ export function ConfigPage() {
     });
     const r = await shell.run("Saving…", () => vh.configWrite(id, path, changes, raw));
     if (!r) return;
+    useAuthor.getState().schedule();
     setContent(r);
     setEdits({});
     setRaw(null);
     shell.toast("success", `Saved ${path}. The game reads it the next time it starts.`);
+  };
+
+  const keepOut = async (x: SettingRef) => {
+    const s = useAuthor.getState().status;
+    if (!id || !s) return;
+    const out = s.excludeSettings.some((y) => sameSetting(x, y));
+    const next = out ? s.excludeSettings.filter((y) => !sameSetting(x, y)) : [...s.excludeSettings, x];
+    const ok = await shell.run("Saving…", () => vh.packSetExclusions(id, s.excludeMods, s.excludeFiles, next).then(() => true));
+    if (!ok) return;
+    useAuthor.getState().schedule();
+    await useAuthor.getState().check();
   };
 
   const keyOf = (section: string, key: string) => JSON.stringify([section, key]);
@@ -277,9 +293,11 @@ export function ConfigPage() {
                   return (
                     <div key={s.name} className="cfg-section">
                       <div className="section-title">{s.name || "Settings"}</div>
-                      {entries.map((e) => (
-                        <CfgField key={e.key} entry={e} value={value(s.name, e)} changed={keyOf(s.name, e.key) in edits} onChange={(val) => set(s.name, e, val)} />
-                      ))}
+                      {entries.map((e) => {
+                        const ref = { path: packPath, section: s.name, key: e.key };
+                        const share = fileShared && author ? { out: author.excludeSettings.some((y) => sameSetting(ref, y)), pack: packTitle(author.origin), toggle: () => keepOut(ref) } : undefined;
+                        return <CfgField key={e.key} entry={e} value={value(s.name, e)} changed={keyOf(s.name, e.key) in edits} onChange={(val) => set(s.name, e, val)} share={share} />;
+                      })}
                     </div>
                   );
                 })
@@ -292,7 +310,14 @@ export function ConfigPage() {
   );
 }
 
-function CfgField({ entry: e, value, changed, onChange }: { entry: CfgEntry; value: string; changed: boolean; onChange: (v: string) => void }) {
+/** On the profile a modpack is published from: whether the setting is kept out of it. */
+interface ShareSetting {
+  out: boolean;
+  pack: string;
+  toggle: () => void;
+}
+
+function CfgField({ entry: e, value, changed, onChange, share }: { entry: CfgEntry; value: string; changed: boolean; onChange: (v: string) => void; share?: ShareSetting }) {
   const isBool = e.kind === "Boolean" || (["true", "false"].includes(e.value.toLowerCase()) && !e.kind);
   const isNum = NUMBER.test(e.kind);
   const flags = e.flags && e.options.length > 0;
@@ -339,12 +364,18 @@ function CfgField({ entry: e, value, changed, onChange }: { entry: CfgEntry; val
       <div className="cfg-key">
         <span>{e.key}</span>
         {e.kind && <span className="faint">{e.kind}</span>}
+        {share?.out && <span className="chip tiny">Not in {share.pack}</span>}
       </div>
       <div className="cfg-control">
         {control}
         {!isDefault && (
           <button className="btn ghost icon small" title={`Back to the default (${e.default || "empty"})`} onClick={() => onChange(e.default ?? "")}>
             <RotateCcw size={12} />
+          </button>
+        )}
+        {share && (
+          <button className="btn ghost icon small" title={share.out ? `Share this setting in ${share.pack} again` : `Keep this setting out of ${share.pack}`} onClick={share.toggle}>
+            {share.out ? <Eye size={12} /> : <EyeOff size={12} />}
           </button>
         )}
       </div>

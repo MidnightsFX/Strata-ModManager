@@ -603,6 +603,12 @@ textarea.input {
   border-bottom-color: rgba(240, 114, 114, 0.25);
   color: #f6a3a3;
 }
+.banner.pack {
+  background: var(--panel-2);
+  border-bottom-color: var(--border);
+  color: var(--text);
+  min-width: 0;
+}
 
 /* ---- Mods page ---------------------------------------------------------------------------- */
 
@@ -1045,6 +1051,7 @@ body.resizing {
 .btn.icon.small {
   width: 24px;
   height: 24px;
+  padding: 0;
 }
 
 /* ---- Cards (profiles, settings) ----------------------------------------------------------- */
@@ -1698,6 +1705,20 @@ input[type="range"] {
   padding: 5px 10px;
   font-size: 12.5px;
 }
+.plan-item.conflict {
+  background: rgba(var(--accent-rgb), 0.07);
+}
+.plan-group {
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--text-faint);
+}
+.dialog-body > .plan-list + .plan-list {
+  margin-top: 10px;
+}
 
 .form-grid {
   display: grid;
@@ -1872,6 +1893,10 @@ input[type="range"] {
 }
 .cfg-key .faint {
   font-size: 11px;
+}
+.cfg-key .chip {
+  align-self: flex-start;
+  margin-top: 3px;
 }
 .cfg-control {
   display: flex;

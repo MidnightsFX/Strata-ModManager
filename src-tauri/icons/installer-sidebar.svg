@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <!-- Source of installer-sidebar.bmp, the installer's welcome and finish page image: NSIS only
+       takes a BMP, so render this at 164x314 with greyscale text smoothing and save it as 24-bit. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#263042"/>
+      <stop offset="1" stop-color="#0e1117"/>
+    </linearGradient>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="0" y1="272" x2="0" y2="752">
+      <stop offset="0" stop-color="#fcca7d"/>
+      <stop offset="0.3125" stop-color="#ee8f3f"/>
+      <stop offset="0.3125" stop-color="#bccbe2"/>
+      <stop offset="0.6875" stop-color="#8a9fc2"/>
+      <stop offset="0.6875" stop-color="#687c9e"/>
+      <stop offset="1" stop-color="#4d5d7a"/>
+    </linearGradient>
+    <mask id="cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M224 422h168M632 602h168" stroke="#000" stroke-width="14"/>
+    </mask>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fcca7d"/>
+      <stop offset="1" stop-color="#ee8f3f"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bccbe2"/>
+      <stop offset="1" stop-color="#8a9fc2"/>
+    </linearGradient>
+    <linearGradient id="slate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#687c9e"/>
+      <stop offset="1" stop-color="#3a4760"/>
+    </linearGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#bg)"/>
+  <g transform="translate(5.2 23.2) scale(0.15)" mask="url(#cuts)">
+    <path d="M792 332H382a90 90 0 0 0 0 180h260a90 90 0 0 1 0 180H232" fill="none" stroke="url(#band)" stroke-width="120"/>
+  </g>
+  <text x="82" y="168" text-anchor="middle" font-family="Segoe UI Variable Display, Segoe UI, sans-serif" font-size="25" font-weight="600" fill="#e4e8ee">Strata</text>
+  <text x="82" y="186" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.6" fill="#9aa4b4">MOD MANAGER</text>
+  <path d="M0 256C60 246 104 268 164 252V258C104 274 60 252 0 262Z" fill="url(#orange)" opacity="0.85"/>
+  <path d="M0 265C60 255 104 277 164 261V275C104 291 60 269 0 279Z" fill="url(#blue)" opacity="0.5"/>
+  <path d="M0 282C60 272 104 294 164 278V314H0Z" fill="url(#slate)" opacity="0.45"/>
+</svg>

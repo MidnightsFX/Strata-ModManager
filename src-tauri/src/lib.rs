@@ -11,6 +11,7 @@ mod profiles;
 mod real_install_tests;
 mod rimworld;
 mod rules;
+mod secrets;
 mod settings;
 mod sorter;
 mod sources;
@@ -174,6 +175,25 @@ pub fn run() {
             valheim::commands::vh_nexus_link_info,
             valheim::commands::vh_nexus_install,
             valheim::commands::vh_nexus_updates,
+            valheim::pack_commands::vh_pack_check,
+            valheim::pack_commands::vh_pack_apply,
+            valheim::pack_commands::vh_pack_subscribe,
+            valheim::pack_commands::vh_pack_link_info,
+            valheim::pack_commands::vh_pack_servers,
+            valheim::pack_commands::vh_pack_browse,
+            valheim::pack_commands::vh_pack_set_options,
+            valheim::pack_commands::vh_pack_unlink,
+            valheim::pack_publish::vh_modhost_accounts,
+            valheim::pack_publish::vh_modhost_sign_in,
+            valheim::pack_publish::vh_modhost_finish_sign_in,
+            valheim::pack_publish::vh_modhost_set_token,
+            valheim::pack_publish::vh_modhost_sign_out,
+            valheim::pack_publish::vh_pack_contents,
+            valheim::pack_publish::vh_pack_author_status,
+            valheim::pack_publish::vh_pack_publish,
+            valheim::pack_publish::vh_pack_push,
+            valheim::pack_publish::vh_pack_set_exclusions,
+            valheim::pack_publish::vh_pack_follow_instead,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

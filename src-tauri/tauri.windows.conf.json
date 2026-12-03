@@ -4,6 +4,13 @@
     "targets": ["nsis"],
     "resources": {
       "redist/steam_api64.dll": "steam_api64.dll"
+    },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/installer-sidebar.bmp"
+      }
     }
   }
 }

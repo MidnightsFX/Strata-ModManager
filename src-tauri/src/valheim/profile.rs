@@ -65,6 +65,8 @@ pub struct VProfile {
     pub last_launched: Option<i64>,
     /// The Gale or r2modman profile folder it was copied from.
     pub imported_from: Option<String>,
+    /// The modpack the profile follows or publishes. A copy of the profile is not linked.
+    pub modpack: Option<super::modpack::PackLink>,
 }
 
 impl VProfile {
@@ -79,6 +81,8 @@ impl VProfile {
             mod_count: self.mods.len(),
             modified: self.modified,
             last_launched: self.last_launched,
+            modpack: self.modpack.as_ref().map(|l| l.origin.clone()),
+            publishes: self.modpack.as_ref().is_some_and(|l| l.author),
         }
     }
 }
@@ -91,6 +95,9 @@ pub struct VProfileSummary {
     pub mod_count: usize,
     pub modified: i64,
     pub last_launched: Option<i64>,
+    pub modpack: Option<super::modpack::Origin>,
+    /// The profile is the one its modpack is published from.
+    pub publishes: bool,
 }
 
 pub fn dir(data: &Path) -> PathBuf {

@@ -53,12 +53,14 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
 - **Profiles**: each profile is a folder with its own BepInEx and mods (the same layout as Gale and
   r2modman), so profiles never mix and the game folder stays vanilla. A new profile gets the
   latest BepInExPack from Thunderstore. Create, copy, rename, delete, switch, launch.
-- **Launching** starts the game through Steam (or directly) with BepInEx's Doorstop pointed at the
-  profile. Doorstop's loader files (`winhttp.dll` and friends) must sit in the game folder; the
-  app copies them there at launch and remembers what it copied. *Launch vanilla* starts the game
+- **Launching** starts the game directly (or through Steam) with BepInEx's Doorstop pointed at the
+  profile. Directly is the default: a game Steam starts cannot see the profile when the app itself
+  runs inside an app package (for example started from Claude's desktop app), and starts vanilla.
+  Doorstop's loader files (`winhttp.dll` and friends) must sit in the game folder; the app copies
+  them there at launch and remembers what it copied. *Launch vanilla* starts the game
   without mods; *Settings → Restore the vanilla game folder* removes the loader files again.
-- **Launch options** for every profile, which each profile can change field by field: through
-  Steam or directly, the in-game console, window mode, resolution, monitor, graphics API, a server
+- **Launch options** for every profile, which each profile can change field by field: directly or
+  through Steam, the in-game console, window mode, resolution, monitor, graphics API, a server
   to join with its password, BepInEx's log window, and any other arguments. The dialog shows the
   exact command line.
 - **Mods**: the profile's mods with on/off switches, updates (one by one or *Update all*),
@@ -80,8 +82,8 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
     Add a source*). The app reads `/c/<community>/api/v1/package-listing-index/` (or
     `/c/<community>/api/v1/package/`), the packages' `download_url` and `icon`, and
     `/api/experimental/package/<owner>/<name>/<version>/readme/` and `/changelog/` when there.
-    Plain http is allowed only for a server on this machine. A server's *Add Mod Source to
-    Strata* button opens a `strata://add-source?url=<server>&community=<id>&name=<name>` link:
+    Plain http is allowed only for a server on this machine. A server's *Add to Strata*
+    button opens a `strata://add-source?url=<server>&community=<id>&name=<name>` link:
     the app checks the server, says how many packages it has and adds it once you agree.
   - **Nexus Mods**: search and read mods without an account. Downloads need your personal API key
     (*Settings → Nexus Mods*, kept in Windows' Credential Manager). Premium members install
@@ -109,6 +111,25 @@ millisecond, and loads Thunderstore's whole Valheim listing (15,000 packages) in
   description, type, allowed values and default (only the changed values are written back), or as
   text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
   its other files and subfolders are listed under it.
+- **Modpacks**: a modpack names mods at exact versions (from Thunderstore, Hexium, Nexus Mods or
+  a Strata mod host) and carries settings files. Following one makes a new profile from it.
+  - *Following*: the *Modpacks* page finds modpacks on your Strata mod hosts and follows one by
+    its *Subscribe in Strata* link or page address, adding the mod host as a source if needed.
+    Thunderstore modpack packages are followed from *Browse*. An update applies only what the
+    modpack changed since the version the profile has: mods it added are installed, mods it
+    dropped are removed, and changes you made yourself stay. Where you and the modpack changed
+    the same mod or setting, the update asks. Updates apply by themselves unless they conflict or
+    need a new source; *Match the modpack exactly* undoes your own changes instead. Launching with
+    an update waiting asks whether to update first. A modpack never puts an older BepInExPack in
+    place than the newest: old ones stop starting the game after a game update.
+  - *Publishing* (*Profiles → Publish as a modpack*, or the *Modpacks* page) needs a sign-in to the
+    mod host, through the browser or with an API token. The profile's later changes are published
+    by themselves 10 seconds after they settle, or after *Review*; settings files shared for the
+    first time always wait for your OK, since they can hold passwords. What BepInEx rewrites on
+    every start (comments, order, new settings at their default) is not a change. *Choose what is
+    shared* keeps mods and settings files out, and the button beside a setting on the *Config*
+    page keeps that one setting out. If the modpack was published from somewhere else in the
+    meantime, you replace that version or follow it from then on.
 - **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
   password, public and crossplay, world preset and modifiers, save interval and backups, with the
   live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*
@@ -161,7 +182,8 @@ confirms the unsubscribe.
 - The Nexus Mods key stays on this machine. The nxm:// link handler is only registered when you
   turn it on, and turning it off gives the links back to whichever program had them. The installed
   app registers strata:// links for your Windows user when it starts; such a link only ever
-  offers to add a mod source, and nothing is added until you agree.
+  offers to add a mod source or follow a modpack, or finishes a mod host sign-in you started, and
+  nothing is added until you agree. Mod host sign-ins are kept in Windows' Credential Manager.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 
@@ -181,6 +203,8 @@ valheim\cache\index\<source>\           the sources' package listings, as downlo
 valheim\cache\packages\<source>\        downloaded packages (Settings → Clean the package cache)
 valheim\deployed.json                   the loader files copied into game and server folders
 valheim\server.json                     the dedicated server the app started
+valheim\modhost-accounts.json           the mod hosts you signed in to (the tokens are in Credential Manager)
+valheim\modpacks\                       modpack versions and their settings files, as downloaded or published
 steamcmd\                               SteamCMD, when set up by the app
 ```
 
@@ -223,6 +247,17 @@ npm run build
 
 If PowerShell refuses to run `npm` because scripts must be signed, type `npm.cmd` instead.
 
+On Windows, `scripts\build.ps1` runs the whole build the way the Release workflow does: it checks
+that `package.json`, `Cargo.toml` and `tauri.conf.json` agree on the version, reinstalls the npm
+packages from `package-lock.json`, type-checks and builds the UI, runs the Rust tests, then builds
+the installer. It stops at the first step that fails, and won't reinstall the npm packages while
+another build or `npm run dev` has them open. `-SkipInstall` keeps `node_modules` as it is and
+`-SkipTests` leaves the tests out.
+
+```powershell
+.\scripts\build.ps1
+```
+
 `cargo test --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
 downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a
@@ -261,8 +296,12 @@ src-tauri/src/
   commands.rs            RimWorld commands the UI calls
   rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch, imports
   valheim/               profiles, install rules, scanning, launching, the loader copy, local mods,
-                         imports, config files, the dedicated server, and its commands (commands.rs)
-  sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs
+                         imports, config files, the dedicated server, and its commands (commands.rs);
+                         modpacks: the merge (modpack.rs), following (pack_commands.rs), publishing
+                         (pack_publish.rs)
+  sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs,
+                         Strata mod host modpacks and sign-in (modhost.rs)
+  secrets.rs             API keys and tokens in the system keyring
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs)
   sorter.rs              rule graph, tiers and sorting
@@ -272,6 +311,7 @@ src-tauri/src/
   workshop_view.rs       the embedded Workshop webview
 src-tauri/data/          bundled community rules (CC0)
 src-tauri/tauri.*.json   app settings; the .windows and .linux files pick each system's bundles
+scripts/build.ps1        the full Windows build, tests included
 scripts/release.mjs      tags a release (npm run release)
 .github/workflows/       the Release workflow
 ```

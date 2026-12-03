@@ -81,52 +81,12 @@ fn graphql<T: for<'de> Deserialize<'de>>(query: &str, variables: serde_json::Val
     }
 }
 
-#[cfg(windows)]
-fn entry() -> Res<keyring::Entry> {
-    keyring::Entry::new("Strata", "nexusmods-api-key").map_err(|e| e.to_string())
-}
-
-/// The saved key: in Windows' Credential Manager, elsewhere in a file only the user can read.
 pub fn load_key(data: &Path) -> Option<String> {
-    #[cfg(windows)]
-    {
-        let _ = data;
-        entry().ok()?.get_password().ok().filter(|k| !k.is_empty())
-    }
-    #[cfg(not(windows))]
-    {
-        std::fs::read_to_string(data.join("nexus-key")).ok().map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
-    }
+    crate::secrets::load(data, "nexusmods-api-key", "nexus-key")
 }
 
 pub fn save_key(data: &Path, key: Option<&str>) -> Res<()> {
-    #[cfg(windows)]
-    {
-        let _ = data;
-        let e = entry()?;
-        match key {
-            Some(k) => e.set_password(k).map_err(|e| format!("Could not save the key: {e}")),
-            None => match e.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(err) => Err(err.to_string()),
-            },
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let path = data.join("nexus-key");
-        match key {
-            Some(k) => {
-                crate::util::write_atomic(&path, k.as_bytes())?;
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
-            }
-            None => {
-                let _ = std::fs::remove_file(path);
-                Ok(())
-            }
-        }
-    }
+    crate::secrets::save(data, "nexusmods-api-key", "nexus-key", key)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

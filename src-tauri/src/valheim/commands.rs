@@ -21,15 +21,15 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+pub(super) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-fn st(app: &AppHandle) -> State<'_, ValheimState> {
+pub(super) fn st(app: &AppHandle) -> State<'_, ValheimState> {
     app.state::<ValheimState>()
 }
 
-fn profile_dir(st: &ValheimState, id: &str) -> Res<PathBuf> {
+pub(super) fn profile_dir(st: &ValheimState, id: &str) -> Res<PathBuf> {
     profile::path(&st.data_dir, id)
 }
 
@@ -237,7 +237,7 @@ pub struct ProfileView {
     scan: Scan,
 }
 
-fn view(st: &ValheimState, p: VProfile) -> Res<ProfileView> {
+pub(super) fn view(st: &ValheimState, p: VProfile) -> Res<ProfileView> {
     Ok(ProfileView { scan: scan_profile(st, &p)?, profiles: summaries(st), profile: p })
 }
 
@@ -481,26 +481,48 @@ pub struct InstallResult {
     errors: Vec<String>,
 }
 
-/// Downloads (four at a time) and installs plan items into a profile, reporting progress as
-/// (package, stage, bytes so far, total). Returns the packages that failed, with why.
-pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: &(dyn Fn(&str, &'static str, u64, Option<u64>) + Sync)) -> Res<Vec<String>> {
-    let _ops = st.lock_ops();
-    let dir = profile_dir(st, id)?;
-    process::ensure_profile_free(&dir)?;
+/// Reports (package, stage, bytes so far, total).
+pub type ProgressFn<'a> = &'a (dyn Fn(&str, &'static str, u64, Option<u64>) + Sync);
+
+/// Sends progress to the window as `vh-progress` events.
+pub(super) fn emitter(app: &AppHandle) -> impl Fn(&str, &'static str, u64, Option<u64>) + Sync + '_ {
+    move |full_name, stage, done, total| {
+        let _ = app.emit("vh-progress", Progress { full_name: full_name.to_string(), stage, done, total });
+    }
+}
+
+/// Downloads plan items into the package cache, four at a time.
+pub(super) fn fetch_items(st: &ValheimState, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<Res<PathBuf>>> {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().map_err(|e| e.to_string())?;
-    let fetched: Vec<Res<PathBuf>> = pool.install(|| {
+    Ok(pool.install(|| {
         items
             .par_iter()
             .map(|it| packages::fetch(&st.data_dir, &it.source, &it.full_name, &it.version, &it.url, |done, total| progress(&it.full_name, "download", done, total)))
             .collect()
-    });
+    }))
+}
+
+/// Downloads and installs plan items into a profile. Returns the packages that failed, with why.
+pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<String>> {
+    let _ops = st.lock_ops();
+    let dir = profile_dir(st, id)?;
+    process::ensure_profile_free(&dir)?;
+    let fetched = fetch_items(st, items, progress)?;
     let mut p = profile::load(&st.data_dir, id)?;
+    let errors = install_fetched(st, &dir, &mut p, items, fetched, progress)?;
+    Ok(errors.into_iter().map(|(name, e)| format!("{name}: {e}")).collect())
+}
+
+/// Installs downloaded plan items, replacing other versions and keeping them on or off, and
+/// saves the profile after each. The caller holds `lock_ops`. Returns (package, why) for each
+/// that failed.
+pub(super) fn install_fetched(st: &ValheimState, dir: &Path, p: &mut VProfile, items: &[PlanItem], fetched: Vec<Res<PathBuf>>, progress: ProgressFn) -> Res<Vec<(String, String)>> {
     let mut errors = Vec::new();
     for (it, pkg) in items.iter().zip(fetched) {
         let pkg = match pkg {
             Ok(d) => d,
             Err(e) => {
-                errors.push(format!("{}: {e}", it.full_name));
+                errors.push((it.full_name.clone(), e));
                 continue;
             }
         };
@@ -508,13 +530,13 @@ pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: &
         let mut was_enabled = true;
         if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(&it.full_name)) {
             was_enabled = p.mods[i].enabled;
-            install::uninstall(&dir, &p.mods[i])?;
+            install::uninstall(dir, &p.mods[i])?;
             p.mods.remove(i);
         }
-        let files = match install::install(&pkg, &dir, &it.full_name) {
+        let files = match install::install(&pkg, dir, &it.full_name) {
             Ok(f) => f,
             Err(e) => {
-                errors.push(format!("{}: {e}", it.full_name));
+                errors.push((it.full_name.clone(), e));
                 continue;
             }
         };
@@ -528,18 +550,16 @@ pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: &
             ..Default::default()
         };
         if !was_enabled {
-            install::set_enabled(&dir, &m, false)?;
+            install::set_enabled(dir, &m, false)?;
         }
         p.mods.push(InstalledMod { enabled: was_enabled, ..m });
-        profile::save(&st.data_dir, &mut p)?;
+        profile::save(&st.data_dir, p)?;
     }
     Ok(errors)
 }
 
 fn install_items(app: &AppHandle, id: &str, items: Vec<PlanItem>) -> Res<Vec<String>> {
-    let emit = |full_name: &str, stage: &'static str, done: u64, total: Option<u64>| {
-        let _ = app.emit("vh-progress", Progress { full_name: full_name.to_string(), stage, done, total });
-    };
+    let emit = emitter(app);
     let errors = install_into(&st(app), id, &items, &emit);
     emit("", "done", 0, None);
     errors
@@ -1037,7 +1057,7 @@ pub async fn vh_other_profiles() -> Res<Vec<import::OtherProfile>> {
 /// Loads the enabled sources' indexes that are not in memory yet (from disk, else from the
 /// network), so an import can tell source packages from local mods even when Valheim's pages
 /// were never opened.
-fn ensure_indexes(st: &ValheimState) {
+pub(super) fn ensure_indexes(st: &ValheimState) {
     for src in st.sources() {
         if st.index(&src.id).is_some() {
             continue;
@@ -1153,9 +1173,7 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
     if !items.iter().any(|i| is_loader(&i.full_name)) {
         items.insert(0, loader_item(&st)?);
     }
-    let emit = |full_name: &str, stage: &'static str, done: u64, total: Option<u64>| {
-        let _ = app.emit("vh-progress", Progress { full_name: full_name.to_string(), stage, done, total });
-    };
+    let emit = emitter(app);
     problems.extend(install_into(&st, &p.id, &items, &emit)?);
     emit("", "done", 0, None);
     let mut p = profile::load(&st.data_dir, &p.id)?;
@@ -1236,7 +1254,7 @@ pub async fn vh_config_files(app: AppHandle, id: String) -> Res<Vec<ConfigFile>>
             .collect();
         let mut out: Vec<ConfigFile> = super::files::walk(&dir)
             .into_iter()
-            .filter(|f| f.extension().is_some_and(|e| ["cfg", "yml", "yaml", "json", "txt", "ini"].iter().any(|x| e.eq_ignore_ascii_case(x))))
+            .filter(|f| f.extension().is_some_and(|e| super::modpack::CONFIG_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x))))
             .map(|f| {
                 let rel = super::files::rel(&dir, &f);
                 let key = rel.to_lowercase().replace([' ', '_', '-'], "");
@@ -1470,10 +1488,6 @@ fn nexus_status(app: &AppHandle, account: Option<nexus::Account>) -> NexusStatus
     }
 }
 
-fn nexus_key(st: &ValheimState) -> Res<String> {
-    nexus::load_key(&st.data_dir).ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
-}
-
 #[tauri::command]
 pub async fn vh_nexus_status(app: AppHandle, check: bool) -> Res<NexusStatus> {
     blocking(move || {
@@ -1560,52 +1574,76 @@ pub async fn vh_nexus_link_info(link: String) -> Res<LinkInfo> {
     .await
 }
 
-/// Downloads a Nexus file (with the key and expiry of an nxm:// link, unless the account is
-/// Premium) and installs it, replacing any other file of the same mod.
+/// A Nexus file in the package cache, with what to call it in a profile.
+pub(super) struct NexusFile {
+    cached: PathBuf,
+    name: String,
+    version: String,
+    display_name: String,
+    mod_id: u64,
+    file_id: u64,
+}
+
+/// Downloads a Nexus file: with the key and expiry of an nxm:// link, unless the account is Premium.
+pub(super) fn nexus_fetch(st: &ValheimState, key: &str, mod_id: u64, file_id: u64, link: Option<&nexus::NxmLink>, progress: ProgressFn) -> Res<NexusFile> {
+    let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?;
+    let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
+    let url = nexus::download_url(key, game::NEXUS_DOMAIN, mod_id, file_id, link)?;
+    let label = format!("Nexus-{}", d.info.name);
+    let cached = packages::fetch(&st.data_dir, "nexus", &mod_id.to_string(), &file_id.to_string(), &url, |done, total| progress(&label, "download", done, total))?;
+    let original = file.as_ref().map(|f| PathBuf::from(&f.uri)).unwrap_or_default();
+    let info = local::inspect(&cached, &original);
+    let name = if info.thunderstore { info.name } else { local::folder_name(&d.info.name) };
+    let version = file.as_ref().map(|f| f.version.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| d.info.version.clone());
+    Ok(NexusFile { cached, name, version, display_name: d.info.name, mod_id, file_id })
+}
+
+/// Installs a downloaded Nexus file, replacing any other file of the same mod and keeping it
+/// on or off. The caller holds `lock_ops` and saves the profile.
+pub(super) fn nexus_install_into(dir: &Path, p: &mut VProfile, f: NexusFile) -> Res<()> {
+    let mut enabled = true;
+    if let Some(i) = p.mods.iter().position(|m| m.nexus.as_ref().is_some_and(|n| n.mod_id == f.mod_id) || m.full_name.eq_ignore_ascii_case(&f.name)) {
+        enabled = p.mods[i].enabled;
+        install::uninstall(dir, &p.mods[i])?;
+        p.mods.remove(i);
+    }
+    let files = local::install_package(&f.cached, dir, &f.name)?;
+    let m = InstalledMod {
+        full_name: f.name,
+        version: f.version,
+        source: "nexus".into(),
+        enabled: true,
+        installed_at: now(),
+        display_name: Some(f.display_name),
+        nexus: Some(super::profile::NexusRef { mod_id: f.mod_id, file_id: f.file_id }),
+        files,
+        ..Default::default()
+    };
+    if !enabled {
+        install::set_enabled(dir, &m, false)?;
+    }
+    p.mods.push(InstalledMod { enabled, ..m });
+    Ok(())
+}
+
+pub(super) fn nexus_key(st: &ValheimState) -> Res<String> {
+    nexus::load_key(&st.data_dir).ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
+}
+
 #[tauri::command]
 pub async fn vh_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
     blocking(move || {
         let st = st(&app);
         let key = nexus_key(&st)?;
         let nxm = link.as_deref().map(nexus::parse_nxm).transpose()?;
-        let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?;
-        let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
-        let url = nexus::download_url(&key, game::NEXUS_DOMAIN, mod_id, file_id, nxm.as_ref())?;
-        let emit = |done: u64, total: Option<u64>| {
-            let _ = app.emit("vh-progress", Progress { full_name: format!("Nexus-{}", d.info.name), stage: "download", done, total });
-        };
-        let cached = packages::fetch(&st.data_dir, "nexus", &mod_id.to_string(), &file_id.to_string(), &url, emit)?;
-        let _ = app.emit("vh-progress", Progress { full_name: String::new(), stage: "done", done: 0, total: None });
-
+        let emit = emitter(&app);
+        let fetched = nexus_fetch(&st, &key, mod_id, file_id, nxm.as_ref(), &emit)?;
+        emit("", "done", 0, None);
         let _ops = st.lock_ops();
         let dir = profile_dir(&st, &id)?;
         process::ensure_profile_free(&dir)?;
-        let original = file.as_ref().map(|f| PathBuf::from(&f.uri)).unwrap_or_default();
-        let info = local::inspect(&cached, &original);
-        let name = if info.thunderstore { info.name } else { local::folder_name(&d.info.name) };
         let mut p = profile::load(&st.data_dir, &id)?;
-        let mut enabled = true;
-        if let Some(i) = p.mods.iter().position(|m| m.nexus.as_ref().is_some_and(|n| n.mod_id == mod_id) || m.full_name.eq_ignore_ascii_case(&name)) {
-            enabled = p.mods[i].enabled;
-            install::uninstall(&dir, &p.mods[i])?;
-            p.mods.remove(i);
-        }
-        let files = local::install_package(&cached, &dir, &name)?;
-        let m = InstalledMod {
-            full_name: name,
-            version: file.as_ref().map(|f| f.version.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| d.info.version.clone()),
-            source: "nexus".into(),
-            enabled: true,
-            installed_at: now(),
-            display_name: Some(d.info.name.clone()),
-            nexus: Some(super::profile::NexusRef { mod_id, file_id }),
-            files,
-            ..Default::default()
-        };
-        if !enabled {
-            install::set_enabled(&dir, &m, false)?;
-        }
-        p.mods.push(InstalledMod { enabled, ..m });
+        nexus_install_into(&dir, &mut p, fetched)?;
         profile::save(&st.data_dir, &mut p)?;
         Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors: vec![] })
     })

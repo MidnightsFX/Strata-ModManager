@@ -20,7 +20,7 @@ import {
   type GameInfo,
 } from "./api";
 
-export type View = "mods" | "saves" | "workshop" | "browse" | "config" | "server" | "profiles" | "settings";
+export type View = "mods" | "saves" | "workshop" | "browse" | "modpacks" | "config" | "server" | "profiles" | "settings";
 export type ListName = "active" | "inactive";
 export type Filter = "all" | "workshop" | "local" | "official" | "issues" | "outdated";
 

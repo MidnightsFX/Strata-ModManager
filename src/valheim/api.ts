@@ -85,6 +85,20 @@ export interface VProfile {
   created: number;
   modified: number;
   lastLaunched?: number | null;
+  modpack?: PackLink | null;
+}
+
+export type PackOrigin =
+  | { kind: "modhost"; server: string; community: string; owner: string; name: string }
+  | { kind: "package"; source: string; fullName: string };
+
+/** A profile's tie to a modpack (without the merge base the backend keeps). */
+export interface PackLink {
+  origin: PackOrigin;
+  author: boolean;
+  applied: string;
+  auto: boolean;
+  mirror: boolean;
 }
 
 export interface VProfileSummary {
@@ -93,6 +107,9 @@ export interface VProfileSummary {
   modCount: number;
   modified: number;
   lastLaunched?: number | null;
+  modpack?: PackOrigin | null;
+  /** The profile is the one its modpack is published from. */
+  publishes: boolean;
 }
 
 export interface ModRow {
@@ -420,6 +437,189 @@ export interface Launched {
   warnings: string[];
 }
 
+export type ModAction = "install" | "adopt" | "update" | "reinstall" | "remove" | "toggle";
+
+export interface ModChange {
+  id: string;
+  key: string;
+  name: string;
+  action: ModAction;
+  local?: string | null;
+  version?: string | null;
+  enabled?: boolean | null;
+  conflict: boolean;
+  defaultOn: boolean;
+}
+
+export interface SettingChange {
+  id: string;
+  section: string;
+  key: string;
+  local?: string | null;
+  value: string;
+  conflict: boolean;
+}
+
+export interface FileChange {
+  id: string;
+  path: string;
+  action: "create" | "settings" | "replace";
+  settings: SettingChange[];
+  conflict: boolean;
+}
+
+export interface PackPlan {
+  mods: ModChange[];
+  files: FileChange[];
+}
+
+export interface PackStatus {
+  origin: PackOrigin;
+  author: boolean;
+  applied: string;
+  auto: boolean;
+  mirror: boolean;
+  /** Keys of the mods the modpack names: lowercase full names, or nexus:<id>. */
+  members: string[];
+  latest?: string | null;
+  plan: PackPlan;
+  choices: Record<string, boolean>;
+  conflicts: boolean;
+  error?: string | null;
+  inUse: boolean;
+  /** Mod sources the newest revision uses that the app does not have. */
+  missingSources: PackSource[];
+}
+
+export interface PackSource {
+  id: string;
+  name: string;
+  listing_url: string;
+  api_base: string;
+}
+
+export interface PackSummary {
+  owner: string;
+  name: string;
+  description: string;
+  dateUpdated: string;
+  latestRevision: number;
+  pageUrl: string;
+  latest?: { revision: number; dateCreated: string; createdBy: string; changelog: string } | null;
+}
+
+export interface PackListing {
+  total: number;
+  page: number;
+  perPage: number;
+  modpacks: PackSummary[];
+}
+
+export interface PackServer {
+  server: string;
+  name: string;
+  total?: number | null;
+}
+
+export interface PackLinkInfo {
+  origin: PackOrigin;
+  summary: PackSummary;
+  missingSources: PackSource[];
+  following: string[];
+}
+
+export interface NexusPending {
+  name: string;
+  modId: number;
+  fileId: number;
+}
+
+export interface PackApplied {
+  view: ProfileView;
+  problems: string[];
+  nexus: NexusPending[];
+}
+
+export interface ModhostAccount {
+  server: string;
+  name: string;
+  /** Owners (teams) it may publish modpacks for. */
+  teams: string[];
+  anyTeam: boolean;
+}
+
+export interface ShareMod {
+  key: string;
+  name: string;
+  version: string;
+  /** Why it cannot be in a modpack. */
+  unshareable?: string | null;
+}
+
+export interface PackContents {
+  mods: ShareMod[];
+  files: { path: string; size: number }[];
+}
+
+export interface ModEdit {
+  key: string;
+  name: string;
+  from?: string | null;
+  to?: string | null;
+  enabled?: boolean | null;
+}
+
+export interface SettingEdit {
+  section: string;
+  key: string;
+  from?: string | null;
+  to?: string | null;
+}
+
+export interface FileEdit {
+  path: string;
+  action: "add" | "remove" | "change";
+  settings: SettingEdit[];
+}
+
+/** One setting of a settings file, by the file's path in the modpack. */
+export interface SettingRef {
+  path: string;
+  section: string;
+  key: string;
+}
+
+export interface AuthorStatus {
+  origin: PackOrigin;
+  applied: string;
+  auto: boolean;
+  excludeMods: string[];
+  excludeFiles: string[];
+  excludeSettings: SettingRef[];
+  edits: { mods: ModEdit[]; files: FileEdit[] };
+  /** Settings files that would be shared for the first time; never published without asking. */
+  newFiles: string[];
+  changelog: string;
+  inUse: boolean;
+  signedIn: boolean;
+  unshareable: string[];
+  tooBig: string[];
+}
+
+export type PushOutcome = { outcome: "published"; revision: number; pageUrl: string; view: ProfileView } | { outcome: "taken"; latest: number } | { outcome: "unchanged" };
+
+export interface PublishRequest {
+  id: string;
+  server: string;
+  owner: string;
+  name: string;
+  description: string;
+  auto: boolean;
+  excludeMods: string[];
+  excludeFiles: string[];
+  overwrite: boolean;
+}
+
 export interface Progress {
   fullName: string;
   stage: "download" | "install" | "done";
@@ -493,7 +693,38 @@ export const vh = {
   nexusLinkInfo: (link: string) => invoke<LinkInfo>("vh_nexus_link_info", { link }),
   nexusInstall: (id: string, modId: number, fileId: number, link?: string | null) => invoke<InstallResult>("vh_nexus_install", { id, modId, fileId, link }),
   nexusUpdates: (id: string) => invoke<NexusUpdate[]>("vh_nexus_updates", { id }),
+  packCheck: (id: string) => invoke<PackStatus | null>("vh_pack_check", { id }),
+  packApply: (id: string, revision: string, choices: Record<string, boolean>) => invoke<PackApplied>("vh_pack_apply", { id, revision, choices }),
+  packSubscribe: (origin: PackOrigin, name: string) => invoke<PackApplied>("vh_pack_subscribe", { origin, name }),
+  packLinkInfo: (link: string) => invoke<PackLinkInfo>("vh_pack_link_info", { link }),
+  packServers: () => invoke<PackServer[]>("vh_pack_servers"),
+  packBrowse: (server: string, text: string, page: number) => invoke<PackListing>("vh_pack_browse", { query: { server, text, page } }),
+  packSetOptions: (id: string, auto: boolean, mirror: boolean) => invoke<void>("vh_pack_set_options", { id, auto, mirror }),
+  packUnlink: (id: string) => invoke<VProfile>("vh_pack_unlink", { id }),
+  modhostAccounts: () => invoke<ModhostAccount[]>("vh_modhost_accounts"),
+  /** Opens the server's approval page; returns the sign-in's state. */
+  modhostSignIn: (server: string) => invoke<string>("vh_modhost_sign_in", { server }),
+  /** `code` is the code the page showed, or its strata://auth link. */
+  modhostFinishSignIn: (state: string | null, code: string) => invoke<ModhostAccount>("vh_modhost_finish_sign_in", { state, code }),
+  modhostSetToken: (server: string, token: string) => invoke<ModhostAccount>("vh_modhost_set_token", { server, token }),
+  modhostSignOut: (server: string) => invoke<void>("vh_modhost_sign_out", { server }),
+  packContents: (id: string) => invoke<PackContents>("vh_pack_contents", { id }),
+  packAuthorStatus: (id: string) => invoke<AuthorStatus | null>("vh_pack_author_status", { id }),
+  packPublish: (request: PublishRequest) => invoke<PushOutcome>("vh_pack_publish", { request }),
+  packPush: (id: string, changelog: string, overwrite: boolean) => invoke<PushOutcome>("vh_pack_push", { id, changelog, overwrite }),
+  packSetExclusions: (id: string, excludeMods: string[], excludeFiles: string[], excludeSettings: SettingRef[]) =>
+    invoke<void>("vh_pack_set_exclusions", { id, excludeMods, excludeFiles, excludeSettings }),
+  packFollowInstead: (id: string) => invoke<VProfile>("vh_pack_follow_instead", { id }),
 };
+
+export function packTitle(o: PackOrigin): string {
+  return (o.kind === "package" ? packageName(o.fullName) : o.name).replace(/_/g, " ");
+}
+
+/** The key a modpack knows an installed mod by. */
+export function packKey(m: { fullName: string; nexus?: { modId: number } | null }): string {
+  return m.nexus ? `nexus:${m.nexus.modId}` : m.fullName.toLowerCase();
+}
 
 /** "Owner-Name-1.2.3" → ["Owner-Name", "1.2.3"]. */
 export function splitDependency(dep: string): [string, string] {

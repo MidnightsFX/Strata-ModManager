@@ -6,8 +6,8 @@ import { useValheim } from "./store";
 import { vh, type Graphics, type LaunchMode, type LaunchOptions, type VProfile, type WindowMode } from "./api";
 
 const MODES: [LaunchMode, string][] = [
-  ["steam", "Through Steam"],
   ["direct", "Directly (needs Steam running)"],
+  ["steam", "Through Steam"],
 ];
 const WINDOWS: [WindowMode, string][] = [
   ["default", "As the game last ran"],
@@ -107,7 +107,7 @@ export function LaunchDialog({ profileId, defaults, onClose }: { profileId: stri
       <div className="form-grid">
         <label>Start</label>
         <select className="select" value={draft.mode ?? ""} onChange={(e) => set({ mode: (e.target.value || null) as LaunchMode | null })}>
-          {inherit(labelOf(MODES, base.mode ?? "steam"))}
+          {inherit(labelOf(MODES, base.mode ?? "direct"))}
           {MODES.map(([k, l]) => (
             <option key={k} value={k}>
               {l}

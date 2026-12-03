@@ -129,8 +129,12 @@ impl LaunchOptions {
         }
     }
 
+    /// Direct unless chosen otherwise. A game Steam starts runs in Steam's view of the disk, not
+    /// the app's: when the app runs inside an app package (started from an MSIX app such as
+    /// Claude's desktop app), its AppData is virtualized, so Steam passes the Doorstop arguments
+    /// but the game cannot see the profile they point at and starts without mods.
     pub fn mode(&self) -> LaunchMode {
-        self.mode.unwrap_or(LaunchMode::Steam)
+        self.mode.unwrap_or(LaunchMode::Direct)
     }
 
     /// The game's own arguments (Valheim's and Unity's).
@@ -286,6 +290,7 @@ mod tests {
         let d = LaunchOptions { console: Some(true), width: Some(1920), extra_args: Some("-a".into()), ..Default::default() };
         let p = LaunchOptions { console: Some(false), window_mode: Some(WindowMode::Windowed), extra_args: Some("-b \"x y\"".into()), ..Default::default() };
         let o = p.over(&d);
+        assert_eq!(o.mode(), LaunchMode::Direct);
         assert_eq!(o.console, Some(false));
         assert_eq!(o.width, Some(1920));
         assert_eq!(o.args(), ["-screen-fullscreen", "0", "-screen-width", "1920", "-a", "-b", "x y"]);

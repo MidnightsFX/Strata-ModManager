@@ -41,6 +41,21 @@ fn read_all(resp: ureq::Response) -> Res<Vec<u8>> {
     Ok(out)
 }
 
+/// A request whose answer is returned whatever its status, for APIs that explain refusals in the
+/// body. An empty GET body sends no body.
+pub fn send(method: &str, url: &str, bearer: Option<&str>, content_type: &str, body: &[u8]) -> Res<(u16, Vec<u8>)> {
+    let mut req = agent().request(method, url);
+    if let Some(token) = bearer {
+        req = req.set("Authorization", &format!("Bearer {token}"));
+    }
+    let sent = if body.is_empty() && method == "GET" { req.call() } else { req.set("Content-Type", content_type).send_bytes(body) };
+    match sent {
+        Ok(resp) => Ok((resp.status(), read_all(resp)?)),
+        Err(ureq::Error::Status(code, resp)) => Ok((code, read_all(resp)?)),
+        Err(e) => Err(describe(url, e)),
+    }
+}
+
 pub fn get_json<T: DeserializeOwned>(url: &str) -> Res<T> {
     let bytes = get_bytes(url)?;
     serde_json::from_slice(&gunzip_if_needed(bytes)?).ctx(|| format!("Unexpected answer from {url}"))

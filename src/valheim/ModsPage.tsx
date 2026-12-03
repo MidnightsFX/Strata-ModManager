@@ -7,8 +7,11 @@ import { confirmAction, Dropdown, openContextMenu, SeverityIcon, SplitPanes, typ
 import { LocalDialog } from "./LocalDialog";
 import { useVersions, VersionDialog } from "./VersionDialog";
 import { useValheim, type ModFilter } from "./store";
-import { compareVersions, packageName, splitDependency, SOURCE_SHORT, vh, type Issue, type ModRow } from "./api";
+import { compareVersions, packageName, packKey, splitDependency, SOURCE_SHORT, vh, type Issue, type ModRow } from "./api";
 import { Markdown, ModIcon, Switch } from "./parts";
+import { PackBar } from "./PackUpdate";
+import { AuthorBar } from "./PublishDialogs";
+import { usePacks } from "./packs";
 import { useAppearance } from "../appearance";
 
 const FILTERS: [ModFilter, string][] = [
@@ -27,6 +30,8 @@ export function ModsPage() {
   const scan = v.scan;
   const [issuesOpen, setIssuesOpen] = useState(true);
   const [localOpen, setLocalOpen] = useState(false);
+  const members = usePacks((p) => p.status?.members);
+  const inPack = useMemo(() => new Set(members ?? []), [members]);
 
   const issuesByKey = useMemo(() => {
     const m = new Map<string, Issue[]>();
@@ -151,6 +156,8 @@ export function ModsPage() {
           <ArrowUpCircle size={14} /> {updates ? `Update all (${updates})` : "Up to date"}
         </button>
       </div>
+      <PackBar />
+      <AuthorBar />
       {!scan.loader.present && (
         <div className="banner error">
           <SeverityIcon severity="error" />
@@ -221,6 +228,7 @@ export function ModsPage() {
                     <div className="vh-row-sub ellipsis">
                       {m.owner && <span>{m.owner}</span>}
                       <span className="chip tiny">{m.managed ? SOURCE_SHORT[m.source] ?? m.source : "Local"}</span>
+                      {m.managed && inPack.has(packKey(m)) && <span className="chip tiny accent" title="Part of the modpack this profile follows">Pack</span>}
                       {m.linkedPath && (
                         <span className="chip tiny">
                           <Link2 size={10} /> Linked
