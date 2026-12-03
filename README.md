@@ -9,7 +9,7 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Safety and 
 
 ## Install and get started
 
-1. Download from the [latest release](https://github.com/MidnightsFX/Steam_ModManager/releases/latest):
+1. Download from the [latest release](https://github.com/MidnightsFX/Strata-ModManager/releases/latest):
    - **Windows:** run `strata_<version>_x64-setup.exe`. It isn't code-signed yet, so SmartScreen may ask you to
      confirm (**More info → Run anyway**).
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
