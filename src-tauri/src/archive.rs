@@ -117,7 +117,7 @@ fn extract_with_tar(archive: &Path, dest: &Path) -> Res<()> {
         return Err(format!("Could not unpack {}: {}", archive.display(), String::from_utf8_lossy(&out.stderr).trim()));
     }
     // tar has its own checks, but make sure nothing escaped through a link.
-    for f in crate::valheim::files::walk(dest) {
+    for f in crate::files::walk(dest) {
         if fs::symlink_metadata(&f).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
             let _ = fs::remove_file(&f);
         }

@@ -1,5 +1,6 @@
 //! Downloads Workshop items with SteamCMD, without a subscription, then links them into the
-//! game's `Mods` folder so the game sees them. RimWorld allows anonymous Workshop downloads.
+//! game's mod folder so the game sees them. Only games that allow anonymous Workshop downloads
+//! (RimWorld does) can use it.
 
 use crate::util::{Ctx, Res};
 use serde::Serialize;
@@ -103,8 +104,9 @@ pub struct DownloadOutcome {
     pub message: String,
 }
 
-/// Downloads items and reports each one's result from SteamCMD's output.
-pub fn download(exe: &Path, app_id: u32, ids: &[String], mut on_line: impl FnMut(&str)) -> Res<Vec<DownloadOutcome>> {
+/// Downloads items and reports each one's result from SteamCMD's output. When SteamCMD reports
+/// nothing for an item, `complete` says whether its folder holds a whole mod for the game.
+pub fn download(exe: &Path, app_id: u32, ids: &[String], complete: impl Fn(&Path) -> bool, mut on_line: impl FnMut(&str)) -> Res<Vec<DownloadOutcome>> {
     if !exe.is_file() {
         return Err("SteamCMD is not installed. Set it up in Settings.".into());
     }
@@ -121,7 +123,7 @@ pub fn download(exe: &Path, app_id: u32, ids: &[String], mut on_line: impl FnMut
         .map(|id| {
             let ok_line = lines.iter().find(|l| l.contains("Success. Downloaded item") && l.contains(id.as_str()));
             let err_line = lines.iter().find(|l| l.contains("ERROR!") && l.contains(id.as_str()));
-            let ok = ok_line.is_some() || (err_line.is_none() && content.join(id).join("About").exists());
+            let ok = ok_line.is_some() || (err_line.is_none() && complete(&content.join(id)));
             DownloadOutcome {
                 id: id.clone(),
                 ok,
@@ -137,7 +139,7 @@ pub fn download(exe: &Path, app_id: u32, ids: &[String], mut on_line: impl FnMut
         .collect())
 }
 
-/// Makes a downloaded item visible to the game as `Mods/<id>`.
+/// Makes a downloaded item visible to the game as `<mods_dir>/<id>`.
 pub fn link_into(mods_dir: &Path, item_dir: &Path, id: &str) -> Res<()> {
     let link = mods_dir.join(id);
     if link.exists() {

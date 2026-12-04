@@ -84,23 +84,28 @@ src/                     UI (React + TypeScript)
   components/            RimWorld's pages, the sidebar and shared dialogs
   valheim/               Valheim's pages and their store
 src-tauri/src/
-  app.rs                 the active game, the games found, nxm:// and strata:// links
-  commands.rs            RimWorld commands the UI calls
-  rimworld/              About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch, imports
-  valheim/               profiles, install rules, scanning, launching, the loader copy, local mods,
+  app.rs                 the active game, the games found, nxm:// and strata:// links, opening web
+                         pages and folders
+  common/                what every game shares: the profile folders (profiles.rs), issue severity
+  games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
+                         imports, the rule graph and sorting (sorter.rs), community and user rules
+                         (rules.rs), problem checks (issues.rs), profiles and share codes
+                         (profiles.rs), and its commands (commands.rs)
+  games/valheim/         profiles, install rules, scanning, launching, the loader copy, local mods,
                          imports, config files, the dedicated server, and its commands (commands.rs);
-                         modpacks: the merge (modpack.rs), following (pack_commands.rs), publishing
-                         (pack_publish.rs)
+                         modpacks: Valheim's side (modpack.rs), following (pack_commands.rs),
+                         publishing (pack_publish.rs)
+  modpack/               the modpack definition, the 3-way merge (merge.rs) and what a new revision
+                         changes (publish.rs)
   sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs,
                          Strata Mod Host modpacks and sign-in (modhost.rs)
+  formats/               settings file formats (BepInEx .cfg)
+  files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
-  steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs)
-  sorter.rs              rule graph, tiers and sorting
-  issues.rs              problem checks
-  rules.rs               community and user rules
-  profiles.rs            profiles and share codes
-  workshop_view.rs       the embedded Workshop webview
+  steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs),
+                         the embedded Workshop webview, and the Steam commands every game shares
+                         (commands.rs)
 src-tauri/data/          bundled community rules (CC0)
 src-tauri/tauri.*.json   app settings; the .windows and .linux files pick each system's bundles
 scripts/build.ps1        the full Windows build, tests included
@@ -117,8 +122,8 @@ scripts/release.mjs      tags a release (npm run release)
 - Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
   your personal API key. Nexus collections are not supported.
 - Uploading a profile as a Thunderstore profile code (importing codes works).
-- Other games. The Steam and profile code is not tied to one game; the game specifics live in
-  `src-tauri/src/rimworld` and `src-tauri/src/valheim`.
+- Other games. The Steam, profile and modpack code is not tied to one game; the game specifics
+  live in `src-tauri/src/games/`.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

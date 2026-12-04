@@ -3,7 +3,6 @@
 
 use super::index::{version_key, Index};
 use super::search::Have;
-use crate::valheim::install::{is_loader, LOADER};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -47,8 +46,23 @@ pub struct Request {
     pub version: Option<String>,
 }
 
+/// The game's mod loader. Packages name it as a dependency, but a profile has one copy of it,
+/// installed apart from the mods.
+#[derive(Debug, Clone, Copy)]
+pub struct Loader<'a> {
+    /// The packages that are the loader; the first is the one to install.
+    pub names: &'a [&'a str],
+    pub present: bool,
+}
+
+impl Loader<'_> {
+    pub fn is(&self, full_name: &str) -> bool {
+        self.names.iter().any(|n| n.eq_ignore_ascii_case(full_name))
+    }
+}
+
 /// `indexes` in priority order; `installed` by lowercase full name.
-pub fn plan(indexes: &[Arc<Index>], installed: &HashMap<String, Have>, loader_present: bool, requests: &[Request]) -> Plan {
+pub fn plan(indexes: &[Arc<Index>], installed: &HashMap<String, Have>, loader: Loader, requests: &[Request]) -> Plan {
     let mut out = Plan::default();
     let mut queue: VecDeque<(Request, Reason)> = requests.iter().map(|r| (r.clone(), Reason::Requested)).collect();
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -94,9 +108,11 @@ pub fn plan(indexes: &[Arc<Index>], installed: &HashMap<String, Have>, loader_pr
             if seen.contains_key(&dkey) {
                 continue;
             }
-            if is_loader(dep) {
-                if !loader_present && !installed.contains_key(&dkey) {
-                    queue.push_back((pick_source(indexes, &req.source, LOADER), Reason::Dependency));
+            if loader.is(dep) {
+                if !loader.present && !installed.contains_key(&dkey) {
+                    if let Some(name) = loader.names.first() {
+                        queue.push_back((pick_source(indexes, &req.source, name), Reason::Dependency));
+                    }
                 }
                 continue;
             }
@@ -141,13 +157,17 @@ mod tests {
         vec![Arc::new(fixture(b.remove(0), LISTING)), Arc::new(fixture(hex, HEXIUM_LISTING))]
     }
 
+    fn loader(present: bool) -> Loader<'static> {
+        Loader { names: &["denikson-BepInExPack_Valheim"], present }
+    }
+
     fn req(source: &str, name: &str) -> Request {
         Request { source: source.into(), full_name: name.into(), version: None }
     }
 
     #[test]
     fn dependencies_come_along_from_the_best_source() {
-        let p = plan(&ix(), &HashMap::new(), false, &[req("hexium", "Hex-OnlyHere")]);
+        let p = plan(&ix(), &HashMap::new(), loader(false), &[req("hexium", "Hex-OnlyHere")]);
         let got: Vec<(&str, &str, Reason)> = p.items.iter().map(|i| (i.full_name.as_str(), i.source.as_str(), i.reason)).collect();
         assert_eq!(
             got,
@@ -166,17 +186,17 @@ mod tests {
     fn installed_versions_are_kept_or_updated() {
         let mut have = HashMap::new();
         have.insert("valheimmodding-jotunn".to_string(), Have { version: "2.9.0".into(), source: "thunderstore".into() });
-        let p = plan(&ix(), &have, true, &[req("thunderstore", "RandyKnapp-EpicLoot")]);
+        let p = plan(&ix(), &have, loader(true), &[req("thunderstore", "RandyKnapp-EpicLoot")]);
         assert_eq!(p.items.len(), 2);
         assert_eq!(p.items[1].full_name, "ValheimModding-Jotunn");
         assert_eq!(p.items[1].reason, Reason::Update);
         assert_eq!(p.items[1].replaces.as_deref(), Some("2.9.0"));
 
         have.insert("valheimmodding-jotunn".to_string(), Have { version: "2.20.0".into(), source: "thunderstore".into() });
-        let p = plan(&ix(), &have, true, &[req("thunderstore", "RandyKnapp-EpicLoot")]);
+        let p = plan(&ix(), &have, loader(true), &[req("thunderstore", "RandyKnapp-EpicLoot")]);
         assert_eq!(p.items.len(), 1);
 
-        let p = plan(&ix(), &HashMap::new(), true, &[req("thunderstore", "Nobody-Nothing")]);
+        let p = plan(&ix(), &HashMap::new(), loader(true), &[req("thunderstore", "Nobody-Nothing")]);
         assert_eq!(p.missing, ["Nobody-Nothing"]);
     }
 }

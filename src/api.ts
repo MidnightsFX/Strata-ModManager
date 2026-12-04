@@ -332,7 +332,7 @@ export const api = {
   detectPaths: () => invoke<GameEnv>("detect_paths"),
   workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),
   workshopShow: (x: number, y: number, width: number, height: number, url?: string) =>
-    invoke<void>("workshop_show", { x, y, width, height, url }),
+    invoke<void>("workshop_show", { game: "rimworld", x, y, width, height, url }),
   workshopHide: () => invoke<void>("workshop_hide"),
   workshopNavigate: (url: string) => invoke<void>("workshop_navigate", { url }),
   workshopHistory: (action: "back" | "forward" | "reload") => invoke<void>("workshop_history", { action }),
@@ -342,10 +342,10 @@ export const api = {
   steamcmdSetup: () => invoke<SteamCmdInfo>("steamcmd_setup"),
   steamcmdDownload: (ids: string[]) => invoke<DownloadOutcome[]>("steamcmd_download", { ids }),
   steamcmdInfo: () => invoke<SteamCmdInfo>("steamcmd_info"),
-  steamStatus: () => invoke<SubscribedItem[]>("steam_status"),
-  steamSubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_subscribe", { ids }),
-  steamUnsubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_unsubscribe", { ids }),
-  steamUpdate: (ids: string[]) => invoke<SteamOutcome[]>("steam_update", { ids }),
+  steamStatus: () => invoke<SubscribedItem[]>("steam_status", { game: "rimworld" }),
+  steamSubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_subscribe", { game: "rimworld", ids }),
+  steamUnsubscribe: (ids: string[]) => invoke<SteamOutcome[]>("steam_unsubscribe", { game: "rimworld", ids }),
+  steamUpdate: (ids: string[]) => invoke<SteamOutcome[]>("steam_update", { game: "rimworld", ids }),
 };
 
 export const workshopUrl = (id: string) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`;

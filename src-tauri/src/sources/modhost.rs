@@ -3,7 +3,7 @@
 
 use super::check_url;
 use crate::util::{Ctx, Res};
-use crate::valheim::modpack::{sha256_hex, Definition};
+use crate::modpack::{sha256_hex, Definition};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

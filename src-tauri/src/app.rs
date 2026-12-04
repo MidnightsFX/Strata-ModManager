@@ -1,11 +1,12 @@
 //! What belongs to the app rather than to one game: which game is active, the games found on
 //! this machine, and links handed to the app (nxm:// from Nexus Mods, strata:// from mod servers).
 
-use crate::util::{read_json, write_json, Res};
+use crate::util::{blocking, read_json, write_json, Res};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -111,10 +112,10 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let rim_settings = app.state::<crate::commands::AppState>().inner.lock().unwrap_or_else(|e| e.into_inner()).settings.clone();
-        let rim = crate::rimworld::game::detect(&rim_settings);
-        let vh = crate::valheim::game::detect(&app.state::<crate::valheim::ValheimState>().settings());
+    blocking(move || {
+        let rim_settings = app.state::<crate::games::rimworld::commands::AppState>().inner.lock().unwrap_or_else(|e| e.into_inner()).settings.clone();
+        let rim = crate::games::rimworld::game::detect(&rim_settings);
+        let vh = crate::games::valheim::game::detect(&app.state::<crate::games::valheim::ValheimState>().settings());
         let games = vec![
             GameInfo { id: GameId::Rimworld, name: "RimWorld", installed: rim.exe.is_some(), dir: rim.game_dir.clone() },
             GameInfo { id: GameId::Valheim, name: "Valheim", installed: vh.exe.is_some(), dir: vh.game_dir.clone() },
@@ -126,7 +127,6 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
         Ok(AppInfo { active, games, version: app.package_info().version.to_string() })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -139,6 +139,23 @@ pub async fn set_active_game(shared: State<'_, Shared>, game: GameId) -> Res<()>
 #[tauri::command]
 pub async fn take_pending_links(shared: State<'_, Shared>) -> Res<Vec<String>> {
     Ok(std::mem::take(&mut *shared.pending_links.lock().unwrap_or_else(|e| e.into_inner())))
+}
+
+#[tauri::command]
+pub async fn open_url(app: AppHandle, url: String) -> Res<()> {
+    let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("steam://");
+    if !ok {
+        return Err("Only web and Steam links can be opened.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn open_folder(app: AppHandle, path: String) -> Res<()> {
+    if !PathBuf::from(&path).is_dir() {
+        return Err(format!("{path} is not a folder"));
+    }
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
@@ -208,7 +225,7 @@ pub struct ImportCandidate {
     game: GameId,
     game_name: &'static str,
     #[serde(flatten)]
-    profile: crate::valheim::import::OtherProfile,
+    profile: crate::games::valheim::import::OtherProfile,
 }
 
 /// Other mod managers' profiles that have not been imported, for every game that has any.
@@ -216,12 +233,12 @@ pub struct ImportCandidate {
 /// user said not to ask again.
 #[tauri::command]
 pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<ImportCandidate>> {
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         let s = app.state::<Shared>().settings().clone();
         if new_only && s.import_prompt_off {
             return Ok(vec![]);
         }
-        let valheim = crate::valheim::commands::import_candidates(&app.state::<crate::valheim::ValheimState>());
+        let valheim = crate::games::valheim::commands::import_candidates(&app.state::<crate::games::valheim::ValheimState>());
         Ok(valheim
             .into_iter()
             .filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()))
@@ -229,7 +246,6 @@ pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<Im
             .collect())
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[derive(Deserialize)]
@@ -254,14 +270,14 @@ struct ImportProgress {
 pub struct GameImport {
     game: GameId,
     #[serde(flatten)]
-    report: crate::valheim::commands::ImportReport,
+    report: crate::games::valheim::commands::ImportReport,
 }
 
 /// Imports the chosen profiles. Every profile the dialog showed (`offered`) counts as offered,
 /// so the start-up dialog does not bring the unchosen ones up again.
 #[tauri::command]
 pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered: Vec<String>) -> Res<Vec<GameImport>> {
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         let shared = app.state::<Shared>();
         let mut s = shared.settings().clone();
         for p in offered.iter().map(|p| p.to_lowercase()) {
@@ -275,12 +291,11 @@ pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered
         let progress = |done: usize, name: &str| {
             let _ = app.emit("app-import", ImportProgress { done, total, name: name.to_string() });
         };
-        let report = crate::valheim::commands::import_many(&app.state::<crate::valheim::ValheimState>(), &valheim, &progress);
+        let report = crate::games::valheim::commands::import_many(&app.state::<crate::games::valheim::ValheimState>(), &valheim, &progress);
         let _ = app.emit("app-import", ImportProgress { done: total, total, name: String::new() });
         Ok(vec![GameImport { game: GameId::Valheim, report }])
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Stops the start-up dialog from offering imports again (Profiles → Import still works).
