@@ -1,3 +1,14 @@
+/** "Owner-Package_Name" → "Package Name". Owners may contain dashes; package names may not. */
+export function packageName(fullName: string): string {
+  const i = fullName.lastIndexOf("-");
+  return (i >= 0 ? fullName.slice(i + 1) : fullName).replace(/_/g, " ");
+}
+
+export function packageOwner(fullName: string): string {
+  const i = fullName.lastIndexOf("-");
+  return i >= 0 ? fullName.slice(0, i) : "";
+}
+
 export function formatBytes(n?: number | null): string {
   if (!n) return "";
   const units = ["B", "KB", "MB", "GB"];

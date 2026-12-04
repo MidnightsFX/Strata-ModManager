@@ -1,45 +1,42 @@
 // RimWorld's commands. The Steam commands every Workshop game shares are bound to RimWorld here.
 
 import { invoke } from "@tauri-apps/api/core";
-import { api, type SteamOutcome, type SubscribedItem } from "../../api";
+import { api, type ProfileSummary, type SteamCmdInfo, type SteamOutcome, type SubscribedItem } from "../../api";
+import type { Dependency } from "../../bindings/Dependency";
+import type { Issue } from "../../bindings/Issue";
+import type { IssueKind } from "../../bindings/IssueKind";
+import type { ModRef } from "../../bindings/ModRef";
+import type { ModRow } from "../../bindings/ModRow";
+import type { RuleSource } from "../../bindings/RuleSource";
+import type { Severity } from "../../bindings/Severity";
 
+export type { Dependency, Issue, IssueKind, ModRef, ModRow, RuleSource, Severity };
+
+/** Where a mod's files come from, for its icon and label. */
 export type ModSource = "core" | "dlc" | "local" | "workshop" | "steamCmd";
 
-export interface Dependency {
-  id: string;
-  name?: string | null;
-  workshopId?: string | null;
-  url?: string | null;
-  alternatives?: string[];
+export function sourceOf(m: ModRow): ModSource {
+  switch (m.installedBy) {
+    case "game":
+      return m.key === "ludeon.rimworld" ? "core" : "dlc";
+    case "steam":
+      return "workshop";
+    case "strata":
+      return "steamCmd";
+    default:
+      return "local";
+  }
 }
 
-export interface ModInfo {
-  id: string;
-  packageId: string;
-  name: string;
-  authors: string[];
-  description: string;
-  url?: string | null;
-  modVersion?: string | null;
-  supportedVersions: string[];
-  supportsCurrent: boolean;
-  source: ModSource;
-  path: string;
-  folder: string;
-  workshopId?: string | null;
-  preview?: string | null;
-  icon?: string | null;
-  dependencies: Dependency[];
-  loadAfter: string[];
-  loadBefore: string[];
-  incompatibleWith: string[];
-  timeUpdated?: number | null;
-  size?: number | null;
-  problem?: string | null;
+/** The Workshop item a mod, dependency or issue can be fetched as. */
+export function workshopId(x: { fetch: ModRef | null }): string | null {
+  return x.fetch?.source === "workshop" ? x.fetch.id : null;
 }
+
+export const isOfficial = (m: ModRow) => m.installedBy === "game";
 
 export interface ScanResult {
-  mods: ModInfo[];
+  mods: ModRow[];
   problems: { path: string; message: string }[];
   millis: number;
 }
@@ -62,15 +59,6 @@ export interface Profile {
   lastLaunched?: number | null;
 }
 
-export interface ProfileSummary {
-  id: string;
-  name: string;
-  modCount: number;
-  isolated: boolean;
-  modified: number;
-  lastLaunched?: number | null;
-}
-
 export interface GameEnv {
   steamRoot?: string | null;
   gameDir?: string | null;
@@ -88,7 +76,6 @@ export interface Settings {
   gameDir?: string | null;
   workshopDir?: string | null;
   configDir?: string | null;
-  steamcmdPath?: string | null;
   activeProfile?: string | null;
   sortMethod: SortMethod;
   useCommunityRules: boolean;
@@ -114,28 +101,6 @@ export interface Rule {
   loadBottom: boolean;
 }
 
-export type Severity = "info" | "warning" | "error";
-export type IssueKind =
-  | "notInstalled"
-  | "missingDependency"
-  | "incompatible"
-  | "loadOrder"
-  | "wrongVersion"
-  | "duplicate"
-  | "unusable";
-export type RuleSource = "community" | "dependency" | "about" | "user" | "builtin";
-
-export interface Issue {
-  severity: Severity;
-  kind: IssueKind;
-  modId: string;
-  otherId?: string | null;
-  installed: boolean;
-  workshopId?: string | null;
-  source?: RuleSource | null;
-  message: string;
-}
-
 export interface IgnoredRule {
   before: string;
   after: string;
@@ -147,11 +112,6 @@ export interface SortResult {
   order: string[];
   moved: number;
   ignored: IgnoredRule[];
-}
-
-export interface SteamCmdInfo {
-  path: string;
-  installed: boolean;
 }
 
 export interface DownloadOutcome {
@@ -208,18 +168,6 @@ export interface SaveDetails {
   mods: ProfileEntry[];
 }
 
-export interface CreateProfileRequest {
-  name: string;
-  /** "base", "game" or a profile id to copy. Ignored when `save` is set. */
-  from: string;
-  isolated: boolean;
-  copySettings: boolean;
-  /** A save whose mod list the profile starts with. */
-  save?: string;
-  /** Copy that save into the new isolated profile. */
-  copySave?: boolean;
-}
-
 export const rw = {
   init: () => invoke<InitData>("rimworld_init"),
   rescan: () => invoke<ScanResult>("rimworld_rescan"),
@@ -234,24 +182,16 @@ export const rw = {
   getProfile: (id: string) => invoke<Profile>("rimworld_get_profile", { id }),
   saveProfile: (profile: Profile) => invoke<ProfileChange>("rimworld_save_profile", { profile }),
   applyProfile: (id: string) => invoke<string>("rimworld_apply_profile", { id }),
-  launchGame: (id: string) => invoke<string>("rimworld_launch_game", { id }),
-  createProfile: (req: CreateProfileRequest) => invoke<ProfileChange>("rimworld_create_profile", { req }),
-  renameProfile: (id: string, name: string) => invoke<ProfileChange>("rimworld_rename_profile", { id, name }),
-  deleteProfile: (id: string) => invoke<ProfileSummary[]>("rimworld_delete_profile", { id }),
-  setActiveProfile: (id: string) => invoke<ProfileChange>("rimworld_set_active_profile", { id }),
   exportProfileCode: (id: string) => invoke<string>("rimworld_export_profile_code", { id }),
   exportProfileFile: (id: string, path: string) => invoke<void>("rimworld_export_profile_file", { id, path }),
   importProfile: (req: { kind: "code" | "file" | "collection"; value: string; name?: string; isolated: boolean }) =>
     invoke<ProfileChange>("rimworld_import_profile", { req }),
-  openProfileFolder: (id: string) => invoke<void>("rimworld_open_profile_folder", { id }),
   setProfileLaunchArgs: (id: string, args: string) => invoke<Profile>("rimworld_set_profile_launch_args", { id, args }),
   listSaves: () => invoke<SaveList>("rimworld_list_saves"),
   readSave: (path: string) => invoke<SaveDetails>("rimworld_read_save", { path }),
   saveSettings: (settings: Settings) => invoke<void>("rimworld_save_settings", { settings }),
   detectPaths: () => invoke<GameEnv>("rimworld_detect_paths"),
-  steamcmdSetup: () => invoke<SteamCmdInfo>("rimworld_steamcmd_setup"),
   steamcmdDownload: (ids: string[]) => invoke<DownloadOutcome[]>("rimworld_steamcmd_download", { ids }),
-  steamcmdInfo: () => invoke<SteamCmdInfo>("rimworld_steamcmd_info"),
   workshopShow: (x: number, y: number, width: number, height: number, url?: string) => api.workshopShow("rimworld", x, y, width, height, url),
   steamStatus: (): Promise<SubscribedItem[]> => api.steamStatus("rimworld"),
   steamSubscribe: (ids: string[]): Promise<SteamOutcome[]> => api.steamSubscribe("rimworld", ids),

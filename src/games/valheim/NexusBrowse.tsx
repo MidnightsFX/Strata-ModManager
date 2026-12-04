@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { Check, Download, ExternalLink, Heart, Loader2, Search } from "lucide-react";
-import { api, errorText } from "../../api";
+import { api, errorText, type SourceMod } from "../../api";
 import { formatBytes, formatDate, timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
-import { useValheim } from "./store";
-import { formatCount, vh, type NexusDetails, type NexusMod } from "./api";
-import { ModIcon } from "./parts";
+import { installedNexus, useValheim, useValheimMods } from "./store";
+import { formatCount, vh, type NexusMod } from "./api";
+import { ModIcon } from "../../components/parts";
 import { SplitPanes } from "../../components/ui";
 import { useAppearance } from "../../appearance";
 
@@ -48,7 +48,7 @@ async function load(append: boolean) {
 /** The Nexus Mods tab of the Browse page. Searching needs no API key; downloading does. */
 export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
   const n = useNexus();
-  const v = useValheim();
+  const scan = useValheimMods((s) => s.scan);
   const scale = useAppearance((a) => a.browseScale);
   const [text, setText] = useState(n.text);
   const listRef = useRef<HTMLDivElement>(null);
@@ -63,7 +63,7 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
     return () => window.clearTimeout(t);
   }, [text]);
 
-  const installed = (modId: number) => v.profile?.mods.find((m) => m.nexus?.modId === modId);
+  const installed = (modId: number) => installedNexus(scan, modId);
   const onScroll = () => {
     const el = listRef.current;
     if (el && !n.loading && n.mods.length < n.total && el.scrollTop + el.clientHeight > el.scrollHeight - 300) load(true);
@@ -74,7 +74,7 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
       <div className="toolbar">
         <div className="search">
           <Search size={14} />
-          <input id="vh-search" className="input" placeholder="Search Nexus Mods…" value={text} onChange={(e) => setText(e.target.value)} />
+          <input id="page-search" className="input" placeholder="Search Nexus Mods…" value={text} onChange={(e) => setText(e.target.value)} />
         </div>
         <select
           className="select"
@@ -97,8 +97,8 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
       </div>
       {tabs}
       <SplitPanes
-        id="vh-browse"
-        className="vh-body"
+        id="browse-list"
+        className="split-body"
         initial={480}
         side={
           n.selected !== null && (
@@ -121,8 +121,8 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
               return (
                 <div key={m.modId} className={`browse-row static${n.selected === m.modId ? " selected" : ""}`} style={{ zoom: scale }} onClick={() => useNexus.setState({ selected: n.selected === m.modId ? null : m.modId })}>
                   <ModIcon src={m.thumbnailUrl} name={m.name} size={44} />
-                  <div className="vh-row-text">
-                    <div className="vh-row-title">
+                  <div className="entry-text">
+                    <div className="entry-title">
                       <span className="ellipsis">{m.name}</span>
                       <span className="faint">by {m.author}</span>
                       {have && (
@@ -131,8 +131,8 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
                         </span>
                       )}
                     </div>
-                    <div className="vh-row-sub ellipsis faint">{m.summary}</div>
-                    <div className="vh-row-meta">
+                    <div className="entry-sub ellipsis faint">{m.summary}</div>
+                    <div className="entry-meta">
                       <span title="Endorsements">
                         <Heart size={11} /> {formatCount(m.endorsements)}
                       </span>
@@ -155,22 +155,24 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
 
 function NexusModDetails({ modId }: { modId: number }) {
   const v = useValheim();
+  const scan = useValheimMods((s) => s.scan);
   const shell = useShell();
-  const [d, setD] = useState<NexusDetails | null>(null);
+  const [d, setD] = useState<SourceMod | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   useEffect(() => {
-    vh.nexusDetails(modId)
-      .then(setD)
+    api
+      .sourceDetails("valheim", { source: "nexus", id: String(modId) })
+      .then((x) => (x ? setD(x) : setError("Nexus Mods has no such mod.")))
       .catch((e) => setError(errorText(e)));
-    vh.nexusStatus(false)
+    api.nexusStatus(false)
       .then((s) => setHasKey(s.hasKey))
       .catch(() => setHasKey(false));
   }, [modId]);
 
   if (error) return <div className="details-empty sev-warning">{error}</div>;
   if (!d) return <div className="details-empty">Loading…</div>;
-  const have = v.profile?.mods.find((m) => m.nexus?.modId === modId);
+  const have = installedNexus(scan, modId);
 
   const install = (fileId: number) => {
     if (!hasKey) {
@@ -183,38 +185,42 @@ function NexusModDetails({ modId }: { modId: number }) {
 
   return (
     <div className="details-body">
-      {d.pictureUrl && <img className="nexus-picture" src={d.pictureUrl} alt="" />}
+      {d.icon && <img className="nexus-picture" src={d.icon} alt="" />}
       <div>
         <h2>{d.name}</h2>
-        <div className="dim">by {d.author}</div>
+        <div className="dim">by {d.authors.join(", ")}</div>
         <div className="chips" style={{ marginTop: 6 }}>
-          {d.modCategory && <span className="chip">{d.modCategory.name}</span>}
-          <span className="chip">{d.version}</span>
+          {d.categories.map((c) => (
+            <span key={c} className="chip">
+              {c}
+            </span>
+          ))}
+          {d.version && <span className="chip">{d.version}</span>}
           {have && <span className="chip good">Installed {have.version}</span>}
         </div>
       </div>
       <div className="actions">
-        <button className="btn ghost" onClick={() => api.openUrl(d.page)}>
+        <button className="btn ghost" onClick={() => api.openUrl(d.page!)}>
           <ExternalLink size={14} /> Open on Nexus Mods
         </button>
       </div>
       <div className="description">{d.summary}</div>
       <div>
         <div className="section-title">Files</div>
-        {d.files.length === 0 && <div className="faint">No files.</div>}
-        {d.files.slice(0, 12).map((f) => (
-          <div key={f.fileId} className="nexus-file">
+        {d.versions.length === 0 && <div className="faint">No files.</div>}
+        {d.versions.slice(0, 12).map((f) => (
+          <div key={f.id} className="nexus-file">
             <div className="grow" style={{ minWidth: 0 }}>
               <div className="row" style={{ gap: 6 }}>
                 <b className="ellipsis">{f.name}</b>
                 <span className="faint mono">{f.version}</span>
-                <span className="chip tiny">{f.category.replace(/_/g, " ").toLowerCase()}</span>
+                {f.kind && <span className="chip tiny">{f.kind.replace(/_/g, " ").toLowerCase()}</span>}
               </div>
               <div className="faint" style={{ fontSize: 11.5 }}>
-                {[formatDate(f.date), formatBytes(Number(f.sizeInBytes ?? 0)), have?.nexus?.fileId === f.fileId ? "installed" : ""].filter(Boolean).join(" · ")}
+                {[formatDate(f.date), formatBytes(f.size ?? 0), have?.fetch?.version === f.id ? "installed" : ""].filter(Boolean).join(" · ")}
               </div>
             </div>
-            <button className="btn small" onClick={() => install(f.fileId)} title="Premium members download directly; others are sent to the site's Mod Manager Download button">
+            <button className="btn small" onClick={() => install(Number(f.id))} title="Premium members download directly; others are sent to the site's Mod Manager Download button">
               <Download size={13} /> Install
             </button>
           </div>
@@ -231,7 +237,7 @@ function NexusModDetails({ modId }: { modId: number }) {
             const href = a.getAttribute("href");
             if (href && /^https?:/.test(href)) api.openUrl(href);
           }}
-          dangerouslySetInnerHTML={{ __html: d.description }}
+          dangerouslySetInnerHTML={{ __html: d.description ?? "" }}
         />
       </div>
     </div>

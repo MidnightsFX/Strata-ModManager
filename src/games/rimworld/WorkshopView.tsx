@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, errorText, workshopUrl, type WorkshopItem } from "../../api";
-import { rw } from "./api";
+import { rw, workshopId } from "./api";
 import { formatBytes, formatDate } from "../../format";
 import { useRimWorld } from "./store";
 import { confirmUnsubscribe } from "./ModDetails";
@@ -164,9 +164,9 @@ function ItemBar({ id }: { id: string }) {
     api.workshopDetails([id]).then((r) => setItem(r[0] ?? null), () => setItem(null));
   }, [id]);
 
-  const installed = s.mods.find((m) => m.workshopId === id && !m.problem);
+  const installed = s.mods.find((m) => workshopId(m) === id && !m.problem);
   const placeholder = `steam:${id}`;
-  const active = installed ? s.active.includes(installed.id) : s.active.includes(placeholder);
+  const active = installed ? s.active.includes(installed.key) : s.active.includes(placeholder);
   const names = item?.title ? { [id]: item.title } : undefined;
 
   const download = async () => {
@@ -188,7 +188,7 @@ function ItemBar({ id }: { id: string }) {
 
   const addToProfile = () => {
     if (!installed) return;
-    s.activate([installed.id]);
+    s.activate([installed.key]);
     shell().toast("success", `${installed.name} is now active. Auto-sort puts it in place.`);
   };
 
@@ -202,7 +202,7 @@ function ItemBar({ id }: { id: string }) {
         <div className="faint" style={{ fontSize: 12 }}>
           {installed ? (
             <span style={{ color: "var(--success)" }}>
-              Installed{installed.source === "steamCmd" ? " with SteamCMD" : ""} · {active ? "active in this profile" : "not active"}
+              Installed{installed.installedBy === "strata" ? " with SteamCMD" : ""} · {active ? "active in this profile" : "not active"}
             </span>
           ) : (
             "Not installed"
@@ -239,8 +239,8 @@ function ItemBar({ id }: { id: string }) {
           </button>
         </>
       )}
-      {installed?.source === "workshop" && (
-        <button className="btn ghost danger" disabled={!!busy} onClick={() => confirmUnsubscribe([installed.id])}>
+      {installed?.installedBy === "steam" && (
+        <button className="btn ghost danger" disabled={!!busy} onClick={() => confirmUnsubscribe([installed.key])}>
           <Trash2 size={14} /> Unsubscribe
         </button>
       )}
@@ -263,12 +263,12 @@ function Downloaded() {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "name", desc: false });
   const [q, setQ] = useState("");
   const activeSet = useMemo(() => new Set(s.active), [s.active]);
-  const mods = useMemo(() => s.mods.filter((m) => m.workshopId && (m.source === "workshop" || m.source === "steamCmd")), [s.mods]);
+  const mods = useMemo(() => s.mods.filter((m) => workshopId(m) && (m.installedBy === "steam" || m.installedBy === "strata")), [s.mods]);
 
   const check = async (refresh: boolean) => {
     setChecking(true);
     try {
-      const items = await api.workshopDetails(mods.map((m) => m.workshopId!), refresh);
+      const items = await api.workshopDetails(mods.map((m) => workshopId(m)!), refresh);
       setDetails(new Map(items.map((i) => [i.id, i])));
     } catch (e) {
       shell().toast("error", errorText(e));
@@ -291,17 +291,17 @@ function Downloaded() {
 
   const rows = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    const list = mods.filter((m) => !ql || `${m.name} ${m.authors.join(" ")} ${m.workshopId}`.toLowerCase().includes(ql));
+    const list = mods.filter((m) => !ql || `${m.name} ${m.authors.join(" ")} ${workshopId(m)}`.toLowerCase().includes(ql));
     const val = (m: (typeof list)[number]): string | number => {
       switch (sort.key) {
         case "author":
           return m.authors.join(", ").toLowerCase();
         case "updated":
-          return m.timeUpdated ?? 0;
+          return m.updated ?? 0;
         case "size":
           return m.size ?? 0;
         case "status":
-          return status(m.workshopId!, m.timeUpdated).rank;
+          return status(workshopId(m)!, m.updated).rank;
         default:
           return m.name.toLowerCase();
       }
@@ -316,10 +316,10 @@ function Downloaded() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mods, q, sort, details]);
 
-  const outdated = mods.filter((m) => status(m.workshopId!, m.timeUpdated).rank === 2);
+  const outdated = mods.filter((m) => status(workshopId(m)!, m.updated).rank === 2);
   const updates = outdated.length;
   // Only subscriptions can be updated through Steam; SteamCMD downloads are refreshed with SteamCMD.
-  const updatable = outdated.filter((m) => m.source === "workshop").map((m) => m.workshopId!);
+  const updatable = outdated.filter((m) => m.installedBy === "steam").map((m) => workshopId(m)!);
   const th = (key: SortKey, label: string) => (
     <th onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key === "updated" || key === "size" })}>
       {label} {sort.key === key ? (sort.desc ? "↓" : "↑") : ""}
@@ -360,31 +360,31 @@ function Downloaded() {
         </thead>
         <tbody>
           {rows.map((m) => {
-            const st = status(m.workshopId!, m.timeUpdated);
+            const st = status(workshopId(m)!, m.updated);
             return (
-              <tr key={m.id}>
+              <tr key={m.key}>
                 <td className="name-cell" title={m.name}>
-                  <a onClick={() => useShell.getState().setView("mods")} onMouseDown={() => s.setSelection(activeSet.has(m.id) ? "active" : "inactive", [m.id])}>
+                  <a onClick={() => useShell.getState().setView("mods")} onMouseDown={() => s.setSelection(activeSet.has(m.key) ? "active" : "inactive", [m.key])}>
                     {m.name}
                   </a>
                 </td>
                 <td className="dim">{m.authors.join(", ")}</td>
-                <td className="dim">{formatDate(m.timeUpdated)}</td>
+                <td className="dim">{formatDate(m.updated)}</td>
                 <td className="dim">{formatBytes(m.size)}</td>
                 <td style={{ color: st.rank === 2 ? "var(--warning)" : st.rank === 3 ? "var(--error)" : "var(--text-faint)" }}>{st.text}</td>
-                <td>{activeSet.has(m.id) ? <span className="chip accent">Active</span> : <span className="faint">—</span>}</td>
+                <td>{activeSet.has(m.key) ? <span className="chip accent">Active</span> : <span className="faint">—</span>}</td>
                 <td>
                   <span className="row" style={{ gap: 2 }}>
-                    {st.rank === 2 && m.source === "workshop" && (
-                      <button className="btn small" disabled={!!busy} onClick={() => s.updateItems([m.workshopId!])}>
+                    {st.rank === 2 && m.installedBy === "steam" && (
+                      <button className="btn small" disabled={!!busy} onClick={() => s.updateItems([workshopId(m)!])}>
                         Update
                       </button>
                     )}
-                    <button className="btn ghost small" onClick={() => api.openUrl(workshopUrl(m.workshopId!))} title="Workshop page">
+                    <button className="btn ghost small" onClick={() => api.openUrl(workshopUrl(workshopId(m)!))} title="Workshop page">
                       <ExternalLink size={13} />
                     </button>
-                    {m.source === "workshop" && (
-                      <button className="btn ghost small" disabled={!!busy} onClick={() => confirmUnsubscribe([m.id])} title="Unsubscribe">
+                    {m.installedBy === "steam" && (
+                      <button className="btn ghost small" disabled={!!busy} onClick={() => confirmUnsubscribe([m.key])} title="Unsubscribe">
                         <Trash2 size={13} />
                       </button>
                     )}

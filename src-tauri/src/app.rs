@@ -23,6 +23,8 @@ pub struct AppSettings {
     pub import_seen: Vec<String>,
     /// The user asked not to be offered imports at start-up again.
     pub import_prompt_off: bool,
+    /// A SteamCMD program the user chose; otherwise the copy the app sets up is used.
+    pub steamcmd_path: Option<String>,
 }
 
 pub struct Shared {
@@ -47,6 +49,20 @@ impl Shared {
         *self.settings() = s;
         Ok(())
     }
+
+    /// Where the app sets up its own copy of SteamCMD.
+    pub fn steamcmd_dir(&self) -> PathBuf {
+        self.root_dir.join("steamcmd")
+    }
+
+    pub fn steamcmd_exe(&self) -> PathBuf {
+        self.settings()
+            .steamcmd_path
+            .clone()
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.steamcmd_dir().join(crate::steam::steamcmd::exe_name()))
+    }
 }
 
 fn is_nxm(link: &str) -> bool {
@@ -60,7 +76,7 @@ fn is_nxm(link: &str) -> bool {
 fn game_for_link(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Option<GameId> {
     let named = if is_nxm(link) {
         let domain = crate::sources::nexus::parse_nxm(link).ok().map(|l| l.game);
-        games.iter().find(|g| domain.is_some() && g.nexus_domain == domain.as_deref())
+        games.iter().find(|g| domain.is_some() && g.nexus.map(|n| n.domain) == domain.as_deref())
     } else {
         let community = tauri::Url::parse(link.trim()).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "community").map(|(_, v)| v.into_owned()));
         games.iter().find(|g| community.is_some() && g.community == community.as_deref())

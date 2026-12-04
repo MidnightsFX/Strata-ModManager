@@ -2,18 +2,23 @@
 
 use super::game::{self, doorstop_args, doorstop_major, preloader, LaunchMode, LaunchOptions, LaunchPlan, VEnv};
 use super::install::{self, is_loader, loader_present, LOADER};
-use super::profile::{self, InstalledMod, VProfile, VProfileSummary};
+use super::profile::{self, InstalledMod, VProfile};
 use super::scan::{self, Issue, IssueKind, Scan, Severity};
+use crate::common::game::{LaunchRequest, Launched};
+use crate::common::server::ServerStatus;
 use super::server::ServerOptions;
 use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
-use super::{deploy, packages, process, SourceStatus, ValheimState};
+use super::{deploy, process, SourceStatus, ValheimState};
 use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
+use crate::common::profiles::{NewProfile, ProfileSummary};
 use crate::formats::cfg;
-use crate::sources::{self, index, markdown, nexus, FoundListing, SourceLink};
+use crate::common::mods::{emitter, InstallResult, InstalledBy, ModRef, ProgressFn, NEXUS};
+use crate::sources::nexus::NexusSource;
+use crate::sources::{self, index, markdown, nexus, packages, Acquire, FoundListing, ModSource, SourceLink};
 use crate::sources::resolve::{self, Plan, PlanItem, Reason, Request};
-use crate::sources::search::{self, Details, Have, Page, Query};
+use crate::sources::search::{self, Have, Page, Query};
 use crate::util::{blocking, now, Ctx, Res};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -36,46 +41,35 @@ pub fn haves(p: &VProfile) -> HashMap<String, Have> {
     p.mods.iter().map(|m| (m.full_name.to_ascii_lowercase(), Have { version: m.version.clone(), source: m.source.clone() })).collect()
 }
 
-fn summaries(st: &ValheimState) -> Vec<VProfileSummary> {
-    profile::list(&st.data_dir).iter().map(VProfile::summary).collect()
+fn summaries(st: &ValheimState) -> Vec<ProfileSummary> {
+    crate::common::profiles::summaries(&st.data_dir, &[])
 }
 
 /// The scan plus what the indexes know: newer versions and deprecated packages.
 pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
-    let dir = profile_dir(st, &p.id)?;
+    let dir = profile_dir(st, &p.header.id)?;
     let mut s = scan::scan(&dir, p);
     let indexes = st.indexes();
-    for m in s.mods.iter_mut().filter(|m| m.managed) {
-        let Some(pkg) = indexes.iter().find(|i| i.source.id == m.source).and_then(|i| i.get(&m.full_name)) else { continue };
+    for m in s.mods.iter_mut().filter(|m| m.installed_by == InstalledBy::Strata) {
+        let Some(f) = &m.fetch else { continue };
+        let Some(pkg) = indexes.iter().find(|i| i.source.id == f.source).and_then(|i| i.get(&f.id)) else { continue };
         m.deprecated = pkg.deprecated;
         let latest = &pkg.versions[0];
         if m.version.as_deref().is_some_and(|v| latest.key > index::version_key(v)) {
             m.latest = Some(latest.number.to_string());
-            s.issues.push(Issue {
-                severity: Severity::Info,
-                key: Some(m.key.clone()),
-                message: format!("{} {} is out.", m.name, latest.number),
-                kind: IssueKind::UpdateAvailable { latest: latest.number.to_string() },
-            });
+            s.issues.push(Issue { version: m.latest.clone(), ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(&m.key), format!("{} {} is out.", m.name, latest.number)) });
         }
         if pkg.deprecated {
-            s.issues.push(Issue {
-                severity: Severity::Warning,
-                key: Some(m.key.clone()),
-                message: format!("{} is marked deprecated by its author.", m.name),
-                kind: IssueKind::Deprecated,
-            });
+            s.issues.push(Issue::new(Severity::Warning, IssueKind::Deprecated, Some(&m.key), format!("{} is marked deprecated by its author.", m.name)));
         }
     }
-    if s.loader.managed {
+    if s.loader.as_ref().is_some_and(|l| l.managed) {
         if let Some(v) = p.get(LOADER).map(|m| m.version.clone()) {
             let newer = indexes.iter().find_map(|i| i.get(LOADER)).map(|pkg| &pkg.versions[0]).filter(|l| l.key > index::version_key(&v));
             if let Some(l) = newer {
                 s.issues.push(Issue {
-                    severity: Severity::Info,
-                    key: Some(LOADER.into()),
-                    message: format!("BepInEx {} is out.", l.number),
-                    kind: IssueKind::UpdateAvailable { latest: l.number.to_string() },
+                    version: Some(l.number.to_string()),
+                    ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(LOADER), format!("BepInEx {} is out.", l.number))
                 });
             }
         }
@@ -88,7 +82,7 @@ pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
 pub struct VInit {
     env: VEnv,
     settings: VSettings,
-    profiles: Vec<VProfileSummary>,
+    profiles: Vec<ProfileSummary>,
     profile: VProfile,
     scan: Scan,
     sources: Vec<SourceStatus>,
@@ -119,7 +113,7 @@ pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
             all
         };
         let mut s = st.settings().clone();
-        let active = s.active_profile.clone().filter(|id| all.iter().any(|p| &p.id == id)).unwrap_or_else(|| all[0].id.clone());
+        let active = s.active_profile.clone().filter(|id| all.iter().any(|p| &p.header.id == id)).unwrap_or_else(|| all[0].header.id.clone());
         if s.active_profile.as_deref() != Some(&active) {
             s.active_profile = Some(active.clone());
             st.save_settings(s.clone())?;
@@ -129,7 +123,7 @@ pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
         Ok(VInit {
             env,
             settings: s,
-            profiles: all.iter().map(VProfile::summary).collect(),
+            profiles: summaries(&st),
             profile,
             scan,
             sources: st.statuses(),
@@ -232,12 +226,11 @@ pub async fn valheim_save_settings(app: AppHandle, settings: VSettings) -> Res<V
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     profile: VProfile,
-    profiles: Vec<VProfileSummary>,
-    scan: Scan,
+    profiles: Vec<ProfileSummary>,
 }
 
 pub(super) fn view(st: &ValheimState, p: VProfile) -> Res<ProfileView> {
-    Ok(ProfileView { scan: scan_profile(st, &p)?, profiles: summaries(st), profile: p })
+    Ok(ProfileView { profiles: summaries(st), profile: p })
 }
 
 /// The newest BepInExPack: from a loaded index, or else asked of Thunderstore directly so a
@@ -278,60 +271,23 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
     })
 }
 
-#[tauri::command]
-pub async fn valheim_create_profile(app: AppHandle, name: String, from: Option<String>) -> Res<ProfileView> {
-    blocking(move || {
-        let st = st(&app);
-        let p = match from {
-            Some(f) => profile::duplicate(&st.data_dir, &f, &name)?,
-            None => {
-                let p = profile::create(&st.data_dir, &name)?;
-                let item = loader_item(&st)?;
-                install_items(&app, &p.id, vec![item])?;
-                profile::load(&st.data_dir, &p.id)?
-            }
-        };
-        view(&st, p)
-    })
-    .await
+/// A copy of `copy_of`, or else a new profile with BepInEx installed. A failed install shows
+/// on the new profile as a missing loader.
+pub fn create_profile(app: &AppHandle, req: &NewProfile) -> Res<String> {
+    let st = st(app);
+    if let Some(from) = &req.copy_of {
+        return Ok(profile::duplicate(&st.data_dir, from, &req.name)?.header.id);
+    }
+    let id = profile::create(&st.data_dir, &req.name)?.header.id;
+    install_items(app, &id, &[loader_item(&st)?])?;
+    Ok(id)
 }
 
-#[tauri::command]
-pub async fn valheim_rename_profile(app: AppHandle, id: String, name: String) -> Res<ProfileView> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::rename(&st.data_dir, &id, &name)?;
-        view(&st, p)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_delete_profile(app: AppHandle, id: String) -> Res<Vec<VProfileSummary>> {
-    blocking(move || {
-        let st = st(&app);
-        if profile::list(&st.data_dir).len() <= 1 {
-            return Err("The last profile cannot be deleted.".into());
-        }
-        let _ops = st.lock_ops();
-        process::ensure_profile_free(&profile_dir(&st, &id)?)?;
-        profile::delete(&st.data_dir, &id)?;
-        Ok(summaries(&st))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_switch_profile(app: AppHandle, id: String) -> Res<ProfileView> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        let mut s = st.settings().clone();
-        s.active_profile = Some(id);
-        st.save_settings(s)?;
-        view(&st, p)
-    })
-    .await
+pub fn switch_profile(st: &ValheimState, id: &str) -> Res<()> {
+    profile::load(&st.data_dir, id)?;
+    let mut s = st.settings().clone();
+    s.active_profile = Some(id.to_string());
+    st.save_settings(s)
 }
 
 #[tauri::command]
@@ -341,27 +297,15 @@ pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOp
         let mut p = profile::load(&st.data_dir, &id)?;
         p.launch = launch;
         p.server = server;
-        p.notes = notes;
+        p.header.notes = notes;
         profile::save(&st.data_dir, &mut p)?;
         Ok(p)
     })
     .await
 }
 
-#[tauri::command]
-pub async fn valheim_open_profile_folder(app: AppHandle, id: String) -> Res<()> {
-    let dir = profile_dir(&st(&app), &id)?;
-    app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn valheim_scan(app: AppHandle, id: String) -> Res<Scan> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        scan_profile(&st, &p)
-    })
-    .await
+pub(super) fn mods_scan(st: &ValheimState, id: &str) -> Res<Scan> {
+    scan_profile(st, &profile::load(&st.data_dir, id)?)
 }
 
 /// The files of an unmanaged entry (`local:<route>/<entry>`).
@@ -376,118 +320,69 @@ fn local_files(dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
     Ok((path, files))
 }
 
-#[tauri::command]
-pub async fn valheim_set_enabled(app: AppHandle, id: String, keys: Vec<String>, enabled: bool) -> Res<Scan> {
-    blocking(move || {
-        let st = st(&app);
-        let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
-        process::ensure_profile_free(&dir)?;
-        let mut p = profile::load(&st.data_dir, &id)?;
-        for key in &keys {
-            if key.starts_with("local:") {
-                let (_, files) = local_files(&dir, key)?;
-                install::set_files_enabled(&files, enabled)?;
-            } else if let Some(m) = p.mods.iter_mut().find(|m| m.full_name.eq_ignore_ascii_case(key)) {
-                install::set_enabled(&dir, m, enabled)?;
-                m.enabled = enabled;
-            }
+pub(super) fn mods_set_enabled(st: &ValheimState, id: &str, keys: &[String], enabled: bool) -> Res<Scan> {
+    let _ops = st.lock_ops();
+    let dir = profile_dir(st, id)?;
+    process::ensure_profile_free(&dir)?;
+    let mut p = profile::load(&st.data_dir, id)?;
+    for key in keys {
+        if key.starts_with("local:") {
+            let (_, files) = local_files(&dir, key)?;
+            install::set_files_enabled(&files, enabled)?;
+        } else if let Some(m) = p.mods.iter_mut().find(|m| m.full_name.eq_ignore_ascii_case(key)) {
+            install::set_enabled(&dir, m, enabled)?;
+            m.enabled = enabled;
         }
-        profile::save(&st.data_dir, &mut p)?;
-        scan_profile(&st, &p)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_remove(app: AppHandle, id: String, keys: Vec<String>) -> Res<Scan> {
-    blocking(move || {
-        let st = st(&app);
-        let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
-        process::ensure_profile_free(&dir)?;
-        let mut p = profile::load(&st.data_dir, &id)?;
-        for key in &keys {
-            if key.starts_with("local:") {
-                let (path, _) = local_files(&dir, key)?;
-                crate::files::move_to_trash(&path, &dir.join(".trash"))?;
-            } else if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(key)) {
-                if is_loader(&p.mods[i].full_name) {
-                    return Err("BepInEx cannot be removed from a profile; use Launch vanilla to play without mods.".into());
-                }
-                install::uninstall(&dir, &p.mods[i])?;
-                p.mods.remove(i);
-            }
-        }
-        profile::save(&st.data_dir, &mut p)?;
-        scan_profile(&st, &p)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_plan(app: AppHandle, id: String, requests: Vec<Request>) -> Res<Plan> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        let dir = profile_dir(&st, &id)?;
-        Ok(resolve::plan(&st.indexes(), &haves(&p), install::loader(loader_present(&dir)), &requests))
-    })
-    .await
-}
-
-/// Updates for the given mods (all managed ones when `keys` is None), with what they need.
-#[tauri::command]
-pub async fn valheim_plan_updates(app: AppHandle, id: String, keys: Option<Vec<String>>) -> Res<Plan> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        let dir = profile_dir(&st, &id)?;
-        let indexes = st.indexes();
-        let have = haves(&p);
-        let requests: Vec<Request> = p
-            .mods
-            .iter()
-            .filter(|m| keys.as_ref().is_none_or(|k| k.iter().any(|k| k.eq_ignore_ascii_case(&m.full_name))))
-            .filter(|m| m.linked_path.is_none())
-            .filter(|m| search::update_for(&indexes, &m.full_name, &have[&m.full_name.to_ascii_lowercase()]).is_some())
-            .map(|m| Request { source: m.source.clone(), full_name: m.full_name.clone(), version: None })
-            .collect();
-        let mut plan = resolve::plan(&indexes, &have, install::loader(loader_present(&dir)), &requests);
-        for it in plan.items.iter_mut().filter(|i| i.reason == Reason::Requested) {
-            it.reason = Reason::Update;
-        }
-        Ok(plan)
-    })
-    .await
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Progress {
-    full_name: String,
-    stage: &'static str,
-    done: u64,
-    total: Option<u64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstallResult {
-    scan: Scan,
-    profile: VProfile,
-    /// Packages that failed, with why.
-    errors: Vec<String>,
-}
-
-/// Reports (package, stage, bytes so far, total).
-pub type ProgressFn<'a> = &'a (dyn Fn(&str, &'static str, u64, Option<u64>) + Sync);
-
-/// Sends progress to the window as `vh-progress` events.
-pub(super) fn emitter(app: &AppHandle) -> impl Fn(&str, &'static str, u64, Option<u64>) + Sync + '_ {
-    move |full_name, stage, done, total| {
-        let _ = app.emit("vh-progress", Progress { full_name: full_name.to_string(), stage, done, total });
     }
+    profile::save(&st.data_dir, &mut p)?;
+    scan_profile(st, &p)
+}
+
+pub(super) fn mods_remove(st: &ValheimState, id: &str, keys: &[String]) -> Res<Scan> {
+    let _ops = st.lock_ops();
+    let dir = profile_dir(st, id)?;
+    process::ensure_profile_free(&dir)?;
+    let mut p = profile::load(&st.data_dir, id)?;
+    for key in keys {
+        if key.starts_with("local:") {
+            let (path, _) = local_files(&dir, key)?;
+            crate::files::move_to_trash(&path, &dir.join(".trash"))?;
+        } else if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(key)) {
+            if is_loader(&p.mods[i].full_name) {
+                return Err("BepInEx cannot be removed from a profile; use Launch vanilla to play without mods.".into());
+            }
+            install::uninstall(&dir, &p.mods[i])?;
+            p.mods.remove(i);
+        }
+    }
+    profile::save(&st.data_dir, &mut p)?;
+    scan_profile(st, &p)
+}
+
+pub(super) fn mods_plan(st: &ValheimState, id: &str, requests: &[Request]) -> Res<Plan> {
+    let p = profile::load(&st.data_dir, id)?;
+    let dir = profile_dir(st, id)?;
+    Ok(resolve::plan(&st.indexes(), &haves(&p), install::loader(loader_present(&dir)), requests))
+}
+
+pub(super) fn mods_plan_updates(st: &ValheimState, id: &str, keys: Option<&[String]>) -> Res<Plan> {
+    let p = profile::load(&st.data_dir, id)?;
+    let dir = profile_dir(st, id)?;
+    let indexes = st.indexes();
+    let have = haves(&p);
+    let requests: Vec<Request> = p
+        .mods
+        .iter()
+        .filter(|m| keys.is_none_or(|k| k.iter().any(|k| k.eq_ignore_ascii_case(&m.full_name))))
+        .filter(|m| m.linked_path.is_none())
+        .filter(|m| search::update_for(&indexes, &m.full_name, &have[&m.full_name.to_ascii_lowercase()]).is_some())
+        .map(|m| Request { source: m.source.clone(), full_name: m.full_name.clone(), version: None })
+        .collect();
+    let mut plan = resolve::plan(&indexes, &have, install::loader(loader_present(&dir)), &requests);
+    for it in plan.items.iter_mut().filter(|i| i.reason == Reason::Requested) {
+        it.reason = Reason::Update;
+    }
+    Ok(plan)
 }
 
 /// Downloads plan items into the package cache, four at a time.
@@ -557,32 +452,23 @@ pub(super) fn install_fetched(st: &ValheimState, dir: &Path, p: &mut VProfile, i
     Ok(errors)
 }
 
-fn install_items(app: &AppHandle, id: &str, items: Vec<PlanItem>) -> Res<Vec<String>> {
+fn install_items(app: &AppHandle, id: &str, items: &[PlanItem]) -> Res<Vec<String>> {
     let emit = emitter(app);
-    let errors = install_into(&st(app), id, &items, &emit);
+    let errors = install_into(&st(app), id, items, &emit);
     emit("", "done", 0, None);
     errors
 }
 
-#[tauri::command]
-pub async fn valheim_install(app: AppHandle, id: String, items: Vec<PlanItem>) -> Res<InstallResult> {
-    blocking(move || {
-        let errors = install_items(&app, &id, items)?;
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors })
-    })
-    .await
+pub(super) fn mods_install(app: &AppHandle, id: &str, items: &[PlanItem]) -> Res<InstallResult> {
+    let errors = install_items(app, id, items)?;
+    Ok(InstallResult { scan: mods_scan(&st(app), id)?, errors })
 }
 
 #[tauri::command]
 pub async fn valheim_install_loader(app: AppHandle, id: String) -> Res<InstallResult> {
     blocking(move || {
         let item = loader_item(&st(&app))?;
-        let errors = install_items(&app, &id, vec![item])?;
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors })
+        mods_install(&app, &id, &[item])
     })
     .await
 }
@@ -593,38 +479,6 @@ pub async fn valheim_search(app: AppHandle, id: String, query: Query) -> Res<Pag
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
         Ok(search::search(&st.indexes(), &haves(&p), &query))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_package(app: AppHandle, source: String, full_name: String) -> Res<Option<Details>> {
-    Ok(search::details(&st(&app).indexes(), &source, &full_name))
-}
-
-/// A package version's README or changelog as safe HTML; None when it has none.
-#[tauri::command]
-pub async fn valheim_readme(app: AppHandle, source: String, full_name: String, version: String, kind: String) -> Res<Option<String>> {
-    blocking(move || {
-        let st = st(&app);
-        let file = if kind == "changelog" { "CHANGELOG.md" } else { "README.md" };
-        let cached = packages::dir(&st.data_dir, &source, &full_name, &version).join(file);
-        if let Ok(text) = fs::read_to_string(&cached) {
-            return Ok(Some(markdown::to_html(&text)));
-        }
-        let idx = st.index(&source).ok_or("That source is not loaded.")?;
-        let (owner, name) = full_name.rsplit_once('-').ok_or("Bad package name")?;
-        #[derive(Deserialize)]
-        struct Md {
-            markdown: Option<String>,
-        }
-        let kind = if kind == "changelog" { "changelog" } else { "readme" };
-        let url = format!("{}/api/experimental/package/{owner}/{name}/{version}/{kind}/", idx.source.api_base.trim_end_matches('/'));
-        match crate::net::get_json::<Md>(&url) {
-            Ok(md) => Ok(md.markdown.filter(|m| !m.trim().is_empty()).map(|m| markdown::to_html(&m))),
-            Err(e) if e.contains("answered 404") => Ok(None),
-            Err(e) => Err(e),
-        }
     })
     .await
 }
@@ -705,45 +559,34 @@ pub async fn valheim_get_profile(app: AppHandle, id: String) -> Res<VProfile> {
     profile::load(&st(&app).data_dir, &id)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Launched {
-    command_line: String,
-    warnings: Vec<String>,
-}
-
-#[tauri::command]
-pub async fn valheim_launch(app: AppHandle, id: String, vanilla: bool, replace_foreign: bool, join: Option<bool>) -> Res<Launched> {
-    blocking(move || {
-        let st = st(&app);
-        let (plan, dir, game_dir, mode) = launch_plan(&st, &id, vanilla, None, None, join.unwrap_or(false))?;
-        // Started directly, another copy of the game elsewhere (a test run) is no obstacle.
-        if mode == LaunchMode::Steam && process::game_running() {
-            return Err("Valheim is already running. Close it first: Steam would only bring it to the front.".into());
+pub(super) fn launch(st: &ValheimState, id: &str, req: &LaunchRequest) -> Res<Launched> {
+    let vanilla = req.vanilla;
+    let (plan, dir, game_dir, mode) = launch_plan(st, id, vanilla, None, None, req.join)?;
+    // Started directly, another copy of the game elsewhere (a test run) is no obstacle.
+    if mode == LaunchMode::Steam && process::game_running() {
+        return Err("Valheim is already running. Close it first: Steam would only bring it to the front.".into());
+    }
+    let steam_up = !process::running(&[if cfg!(windows) { "steam.exe" } else { "steam" }]).is_empty();
+    if mode == LaunchMode::Direct && !steam_up {
+        return Err("Start Steam first: started directly, Valheim needs a running Steam.".into());
+    }
+    let mut warnings = Vec::new();
+    if !vanilla {
+        let synced = sync_linked(st, id)?;
+        if !synced.is_empty() {
+            warnings.push(format!("Copied in the latest build of {}.", synced.join(", ")));
         }
-        let steam_up = !process::running(&[if cfg!(windows) { "steam.exe" } else { "steam" }]).is_empty();
-        if mode == LaunchMode::Direct && !steam_up {
-            return Err("Start Steam first: started directly, Valheim needs a running Steam.".into());
+        let _ops = st.lock_ops();
+        deploy::deploy(&st.data_dir, &dir, &game_dir, req.replace_foreign)?;
+        if deploy::game_has_own_bepinex(&game_dir) {
+            warnings.push("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting Valheim from Steam loads it.".into());
         }
-        let mut warnings = Vec::new();
-        if !vanilla {
-            let synced = sync_linked(&st, &id)?;
-            if !synced.is_empty() {
-                warnings.push(format!("Copied in the latest build of {}.", synced.join(", ")));
-            }
-            let _ops = st.lock_ops();
-            deploy::deploy(&st.data_dir, &dir, &game_dir, replace_foreign)?;
-            if deploy::game_has_own_bepinex(&game_dir) {
-                warnings.push("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting Valheim from Steam loads it.".into());
-            }
-        }
-        plan.command().spawn().map_err(|e| format!("Could not start {}: {e}", plan.program.display()))?;
-        let mut p = profile::load(&st.data_dir, &id)?;
-        p.last_launched = Some(now());
-        profile::save(&st.data_dir, &mut p)?;
-        Ok(Launched { command_line: plan.command_line(), warnings })
-    })
-    .await
+    }
+    plan.command().spawn().map_err(|e| format!("Could not start {}: {e}", plan.program.display()))?;
+    let mut p = profile::load(&st.data_dir, id)?;
+    p.header.last_launched = Some(now());
+    profile::save(&st.data_dir, &mut p)?;
+    Ok(Launched { warnings })
 }
 
 #[tauri::command]
@@ -865,7 +708,7 @@ pub async fn valheim_link_local(app: AppHandle, id: String, req: LocalRequest) -
         let mut p = profile::load(&st.data_dir, &id)?;
         install_linked(&st, &dir, &mut p, &req, true)?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors: vec![] })
+        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
     })
     .await
 }
@@ -968,7 +811,7 @@ pub async fn valheim_install_file(app: AppHandle, id: String, path: String) -> R
         }
         result?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors: vec![] })
+        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
     })
     .await
 }
@@ -1069,7 +912,7 @@ pub(super) fn ensure_indexes(st: &ValheimState) {
 
 /// Gale and r2modman profiles that have not been imported yet.
 pub fn import_candidates(st: &ValheimState) -> Vec<OtherProfile> {
-    let done: Vec<String> = profile::list(&st.data_dir).into_iter().filter_map(|p| p.imported_from).map(|p| p.to_lowercase()).collect();
+    let done: Vec<String> = profile::list(&st.data_dir).into_iter().filter_map(|p| p.header.imported_from).map(|p| p.to_lowercase()).collect();
     import::other_profiles().into_iter().filter(|o| !done.contains(&o.path.to_lowercase())).collect()
 }
 
@@ -1084,16 +927,16 @@ pub fn import_many(st: &ValheimState, items: &[ImportItem], progress: &dyn Fn(us
         let _ops = st.lock_ops();
         let name = import::free_name(&st.data_dir, &item.name, &item.manager);
         match import::import_folder(&st.data_dir, Path::new(&item.path), &name, &st.indexes()) {
-            Ok(p) => report.imported.push(ImportedProfile { managed: p.mods.len(), id: p.id, name: p.name }),
+            Ok(p) => report.imported.push(ImportedProfile { managed: p.mods.len(), id: p.header.id, name: p.header.name }),
             Err(e) => report.failed.push((name, e)),
         }
     }
     let Some(first) = report.imported.first() else { return report };
     let mut s = st.settings().clone();
     if let [starter] = before.as_slice() {
-        if import::is_untouched_starter(&st.data_dir, starter) && profile::delete(&st.data_dir, &starter.id).is_ok() {
+        if import::is_untouched_starter(&st.data_dir, starter) && profile::delete(&st.data_dir, &starter.header.id).is_ok() {
             report.replaced_starter = true;
-            if s.active_profile.as_deref() == Some(starter.id.as_str()) {
+            if s.active_profile.as_deref() == Some(starter.header.id.as_str()) {
                 s.active_profile = None;
             }
         }
@@ -1135,7 +978,7 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
     let r2z = import::read_r2z(bytes)?;
     let name = if name.trim().is_empty() { r2z.r2x.profile_name.clone() } else { name.to_string() };
     let p = profile::create(&st.data_dir, &name)?;
-    let dir = profile_dir(&st, &p.id)?;
+    let dir = profile_dir(&st, &p.header.id)?;
     let indexes = st.indexes();
     let requests: Vec<Request> = r2z
         .r2x
@@ -1153,9 +996,9 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
         items.insert(0, loader_item(&st)?);
     }
     let emit = emitter(app);
-    problems.extend(install_into(&st, &p.id, &items, &emit)?);
+    problems.extend(install_into(&st, &p.header.id, &items, &emit)?);
     emit("", "done", 0, None);
-    let mut p = profile::load(&st.data_dir, &p.id)?;
+    let mut p = profile::load(&st.data_dir, &p.header.id)?;
     for m in r2z.r2x.mods.iter().filter(|m| !m.enabled) {
         if let Some(i) = p.mods.iter_mut().find(|x| x.full_name.eq_ignore_ascii_case(&m.name)) {
             if !is_loader(&i.full_name) {
@@ -1198,88 +1041,6 @@ pub async fn valheim_export_r2z(app: AppHandle, id: String, path: String) -> Res
     .await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigFile {
-    /// Relative to `BepInEx/config`.
-    path: String,
-    size: u64,
-    modified: i64,
-    /// The installed mod it most likely belongs to.
-    owner: Option<String>,
-}
-
-fn config_dir(st: &ValheimState, id: &str) -> Res<PathBuf> {
-    Ok(profile_dir(st, id)?.join("BepInEx").join("config"))
-}
-
-fn config_path(st: &ValheimState, id: &str, rel: &str) -> Res<PathBuf> {
-    crate::archive::safe_join(&config_dir(st, id)?, rel).ok_or_else(|| "Not a config file of this profile".to_string())
-}
-
-#[tauri::command]
-pub async fn valheim_config_files(app: AppHandle, id: String) -> Res<Vec<ConfigFile>> {
-    blocking(move || {
-        let st = st(&app);
-        let dir = config_dir(&st, &id)?;
-        let p = profile::load(&st.data_dir, &id)?;
-        let scan = scan::scan(&profile_dir(&st, &id)?, &p);
-        // Plugins name their config file after their GUID, which usually contains the mod's name.
-        let names: Vec<(String, String)> = scan
-            .mods
-            .iter()
-            .map(|m| (m.name.to_lowercase().replace([' ', '_', '-'], ""), m.name.clone()))
-            .filter(|(k, _)| k.len() >= 3)
-            .collect();
-        let mut out: Vec<ConfigFile> = crate::files::walk(&dir)
-            .into_iter()
-            .filter(|f| f.extension().is_some_and(|e| super::modpack::CONFIG_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x))))
-            .map(|f| {
-                let rel = crate::files::rel(&dir, &f);
-                let key = rel.to_lowercase().replace([' ', '_', '-'], "");
-                let owner = if rel.eq_ignore_ascii_case("BepInEx.cfg") {
-                    Some("BepInEx".to_string())
-                } else {
-                    names.iter().filter(|(k, _)| key.contains(k.as_str())).max_by_key(|(k, _)| k.len()).map(|(_, n)| n.clone())
-                };
-                let meta = fs::metadata(&f).ok();
-                ConfigFile { size: meta.as_ref().map_or(0, |m| m.len()), modified: crate::util::mtime(&f).unwrap_or(0), owner, path: rel }
-            })
-            .collect();
-        out.sort_by_key(|c| c.path.to_lowercase());
-        Ok(out)
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigContent {
-    text: String,
-    sections: Vec<cfg::Section>,
-}
-
-#[tauri::command]
-pub async fn valheim_config_read(app: AppHandle, id: String, path: String) -> Res<ConfigContent> {
-    let file = config_path(&st(&app), &id, &path)?;
-    let text = fs::read_to_string(&file).ctx(|| format!("Could not read {path}"))?;
-    let sections = if path.to_ascii_lowercase().ends_with(".cfg") { cfg::parse(&text) } else { vec![] };
-    Ok(ConfigContent { text, sections })
-}
-
-/// Saves new values of settings (section, key, value), or the whole text when `text` is given.
-#[tauri::command]
-pub async fn valheim_config_write(app: AppHandle, id: String, path: String, changes: Vec<(String, String, String)>, text: Option<String>) -> Res<ConfigContent> {
-    let file = config_path(&st(&app), &id, &path)?;
-    let new = match text {
-        Some(t) => t,
-        None => cfg::set(&fs::read_to_string(&file).ctx(|| format!("Could not read {path}"))?, &changes),
-    };
-    crate::util::write_atomic(&file, new.as_bytes())?;
-    let sections = if path.to_ascii_lowercase().ends_with(".cfg") { cfg::parse(&new) } else { vec![] };
-    Ok(ConfigContent { text: new, sections })
-}
-
 /// The server this app started, kept on disk so it is found again after the app restarts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1299,18 +1060,7 @@ fn server_record(st: &ValheimState) -> Option<ServerRecord> {
     process::running(&[game::SERVER_EXE]).contains(&r.pid).then_some(r)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerStatus {
-    running: bool,
-    pid: Option<u32>,
-    profile: Option<String>,
-    started: Option<i64>,
-    log: Option<String>,
-    server_dir: Option<String>,
-}
-
-fn server_status(st: &ValheimState) -> ServerStatus {
+pub(super) fn server_status(st: &ValheimState) -> ServerStatus {
     let r = server_record(st);
     let last_log = r.as_ref().map(|r| r.log.clone()).or_else(|| crate::util::read_json::<ServerRecord>(&server_record_path(st)).ok().map(|r| r.log));
     ServerStatus {
@@ -1346,166 +1096,63 @@ fn server_plan(st: &ValheimState, id: &str) -> Res<(LaunchPlan, PathBuf, PathBuf
     Ok((plan, dir, server_dir, log))
 }
 
-#[tauri::command]
-pub async fn valheim_server_status(app: AppHandle) -> Res<ServerStatus> {
-    blocking(move || Ok(server_status(&st(&app)))).await
+pub(super) fn server_command(st: &ValheimState, id: &str) -> Res<String> {
+    Ok(server_plan(st, id)?.0.command_line())
 }
 
-#[tauri::command]
-pub async fn valheim_server_command(app: AppHandle, id: String) -> Res<String> {
-    blocking(move || Ok(server_plan(&st(&app), &id)?.0.command_line())).await
+pub(super) fn server_start(st: &ValheimState, id: &str, replace_foreign: bool) -> Res<ServerStatus> {
+    if server_record(st).is_some() || process::server_running() {
+        return Err("A Valheim server is already running on this machine.".into());
+    }
+    let (plan, dir, server_dir, log) = server_plan(st, id)?;
+    sync_linked(st, id)?;
+    {
+        let _ops = st.lock_ops();
+        deploy::deploy(&st.data_dir, &dir, &server_dir, replace_foreign)?;
+    }
+    let _ = fs::remove_file(&log);
+    let mut cmd = plan.command();
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A hidden console: Ctrl+C can still be sent to it so the world is saved on stop.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let child = cmd.spawn().map_err(|e| format!("Could not start the server: {e}"))?;
+    let record = ServerRecord { pid: child.id(), profile: id.to_string(), started: now(), log: log.display().to_string() };
+    crate::util::write_json(&server_record_path(st), &record)?;
+    Ok(server_status(st))
 }
 
-#[tauri::command]
-pub async fn valheim_server_start(app: AppHandle, id: String, replace_foreign: bool) -> Res<ServerStatus> {
-    blocking(move || {
-        let st = st(&app);
-        if server_record(&st).is_some() || process::server_running() {
-            return Err("A Valheim server is already running on this machine.".into());
-        }
-        let (plan, dir, server_dir, log) = server_plan(&st, &id)?;
-        sync_linked(&st, &id)?;
-        {
-            let _ops = st.lock_ops();
-            deploy::deploy(&st.data_dir, &dir, &server_dir, replace_foreign)?;
-        }
-        let _ = fs::remove_file(&log);
-        let mut cmd = plan.command();
-        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+/// Ctrl+C first, so the server saves the world, or with `force` by killing it.
+pub(super) fn server_stop(st: &ValheimState, force: bool) -> Res<ServerStatus> {
+    let Some(r) = server_record(st) else { return Ok(server_status(st)) };
+    if force {
+        process::kill(r.pid)?;
+    } else {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut helper = std::process::Command::new(exe);
+        helper.arg("--send-ctrl-c").arg(r.pid.to_string());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // A hidden console: Ctrl+C can still be sent to it so the world is saved on stop.
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
+            helper.creation_flags(0x0800_0000);
         }
-        let child = cmd.spawn().map_err(|e| format!("Could not start the server: {e}"))?;
-        let record = ServerRecord { pid: child.id(), profile: id, started: now(), log: log.display().to_string() };
-        crate::util::write_json(&server_record_path(&st), &record)?;
-        Ok(server_status(&st))
-    })
-    .await
-}
-
-/// Stops the server: Ctrl+C first, so it saves the world, then (with `force`) by killing it.
-#[tauri::command]
-pub async fn valheim_server_stop(app: AppHandle, force: bool) -> Res<ServerStatus> {
-    blocking(move || {
-        let st = st(&app);
-        let Some(r) = server_record(&st) else { return Ok(server_status(&st)) };
-        if force {
-            process::kill(r.pid)?;
-        } else {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut helper = std::process::Command::new(exe);
-            helper.arg("--send-ctrl-c").arg(r.pid.to_string());
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                helper.creation_flags(0x0800_0000);
-            }
-            let status = helper.status().map_err(|e| format!("Could not signal the server: {e}"))?;
-            if !status.success() {
-                return Err("The server could not be asked to stop. Stop it by force?".into());
-            }
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            while process::running(&[game::SERVER_EXE]).contains(&r.pid) {
-                if std::time::Instant::now() > until {
-                    return Err("The server is still saving or did not stop after a minute. Stop it by force?".into());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(500));
-            }
+        let status = helper.status().map_err(|e| format!("Could not signal the server: {e}"))?;
+        if !status.success() {
+            return Err("The server could not be asked to stop. Stop it by force?".into());
         }
-        Ok(server_status(&st))
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogChunk {
-    text: String,
-    /// Where the next read starts.
-    next: u64,
-}
-
-/// The server log from byte `from` on (from the start when the log was replaced).
-#[tauri::command]
-pub async fn valheim_server_log(app: AppHandle, from: u64) -> Res<LogChunk> {
-    blocking(move || {
-        use std::io::{Read, Seek, SeekFrom};
-        let st = st(&app);
-        let Some(path) = server_status(&st).log else { return Ok(LogChunk { text: String::new(), next: 0 }) };
-        let Ok(mut f) = fs::File::open(&path) else { return Ok(LogChunk { text: String::new(), next: 0 }) };
-        let size = f.metadata().map(|m| m.len()).unwrap_or(0);
-        let start = if from > size { 0 } else { from.max(size.saturating_sub(512 * 1024)) };
-        f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        Ok(LogChunk { text: String::from_utf8_lossy(&buf).into_owned(), next: start + buf.len() as u64 })
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexusStatus {
-    has_key: bool,
-    account: Option<nexus::Account>,
-    /// The app handles nxm:// links.
-    links: bool,
-    rate: nexus::RateLimit,
-}
-
-fn nexus_status(app: &AppHandle, account: Option<nexus::Account>) -> NexusStatus {
-    let st = st(app);
-    NexusStatus {
-        has_key: nexus::load_key(&st.data_dir).is_some(),
-        account,
-        links: crate::app::nxm_registered(),
-        rate: nexus::rate_limit(),
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while process::running(&[game::SERVER_EXE]).contains(&r.pid) {
+            if std::time::Instant::now() > until {
+                return Err("The server is still saving or did not stop after a minute. Stop it by force?".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
     }
-}
-
-#[tauri::command]
-pub async fn valheim_nexus_status(app: AppHandle, check: bool) -> Res<NexusStatus> {
-    blocking(move || {
-        let account = if check {
-            match nexus::load_key(&st(&app).data_dir) {
-                Some(k) => Some(nexus::validate(&k)?),
-                None => None,
-            }
-        } else {
-            None
-        };
-        Ok(nexus_status(&app, account))
-    })
-    .await
-}
-
-/// Saves the API key after Nexus accepts it (or forgets it, with None).
-#[tauri::command]
-pub async fn valheim_nexus_set_key(app: AppHandle, key: Option<String>) -> Res<NexusStatus> {
-    blocking(move || {
-        let st = st(&app);
-        let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-        let account = match &key {
-            Some(k) => Some(nexus::validate(k)?),
-            None => None,
-        };
-        nexus::save_key(&st.data_dir, key.as_deref())?;
-        Ok(nexus_status(&app, account))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
-    blocking(move || {
-        crate::app::set_nxm_handler(&app, on)?;
-        Ok(nexus_status(&app, None))
-    })
-    .await
+    Ok(server_status(st))
 }
 
 #[tauri::command]
@@ -1513,12 +1160,6 @@ pub async fn valheim_nexus_search(text: String, sort: String, offset: usize, adu
     blocking(move || nexus::search(game::NEXUS_DOMAIN, &text, &sort, offset, 50, adult)).await
 }
 
-#[tauri::command]
-pub async fn valheim_nexus_details(mod_id: u64) -> Res<nexus::NexusDetails> {
-    blocking(move || nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)).await
-}
-
-/// Opens the page whose "Mod Manager Download" button sends this file to the app.
 #[tauri::command]
 pub async fn valheim_nexus_open_download(app: AppHandle, mod_id: u64, file_id: u64) -> Res<()> {
     app.opener().open_url(nexus::manager_download_page(game::NEXUS_DOMAIN, mod_id, file_id), None::<&str>).map_err(|e| e.to_string())
@@ -1563,13 +1204,16 @@ pub(super) struct NexusFile {
     file_id: u64,
 }
 
-/// Downloads a Nexus file: with the key and expiry of an nxm:// link, unless the account is Premium.
-pub(super) fn nexus_fetch(st: &ValheimState, key: &str, mod_id: u64, file_id: u64, link: Option<&nexus::NxmLink>, progress: ProgressFn) -> Res<NexusFile> {
+pub(super) fn nexus_source(st: &ValheimState) -> NexusSource {
+    NexusSource::new(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, nexus::load_key(&st.root_dir))
+}
+
+/// Downloads a Nexus file from `url`, which the API or an nxm:// link gave.
+pub(super) fn nexus_fetch(st: &ValheimState, mod_id: u64, file_id: u64, url: &str, progress: ProgressFn) -> Res<NexusFile> {
     let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?;
     let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
-    let url = nexus::download_url(key, game::NEXUS_DOMAIN, mod_id, file_id, link)?;
     let label = format!("Nexus-{}", d.info.name);
-    let cached = packages::fetch(&st.data_dir, "nexus", &mod_id.to_string(), &file_id.to_string(), &url, |done, total| progress(&label, "download", done, total))?;
+    let cached = packages::fetch(&st.data_dir, "nexus", &mod_id.to_string(), &file_id.to_string(), url, |done, total| progress(&label, "download", done, total))?;
     let original = file.as_ref().map(|f| PathBuf::from(&f.uri)).unwrap_or_default();
     let info = local::inspect(&cached, &original);
     let name = if info.thunderstore { info.name } else { local::folder_name(&d.info.name) };
@@ -1606,17 +1250,22 @@ pub(super) fn nexus_install_into(dir: &Path, p: &mut VProfile, f: NexusFile) -> 
 }
 
 pub(super) fn nexus_key(st: &ValheimState) -> Res<String> {
-    nexus::load_key(&st.data_dir).ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
+    nexus::load_key(&st.root_dir).ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
 }
 
 #[tauri::command]
 pub async fn valheim_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
     blocking(move || {
         let st = st(&app);
-        let key = nexus_key(&st)?;
-        let nxm = link.as_deref().map(nexus::parse_nxm).transpose()?;
+        let url = match link.as_deref().map(nexus::parse_nxm).transpose()? {
+            Some(l) => nexus::download_url(&nexus_key(&st)?, game::NEXUS_DOMAIN, mod_id, file_id, Some(&l))?,
+            None => match nexus_source(&st).acquire(&ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string())))? {
+                Acquire::Download { url } => url,
+                _ => return Err("Nexus Mods only lets Premium members download through the app.".into()),
+            },
+        };
         let emit = emitter(&app);
-        let fetched = nexus_fetch(&st, &key, mod_id, file_id, nxm.as_ref(), &emit)?;
+        let fetched = nexus_fetch(&st, mod_id, file_id, &url, &emit)?;
         emit("", "done", 0, None);
         let _ops = st.lock_ops();
         let dir = profile_dir(&st, &id)?;
@@ -1624,36 +1273,7 @@ pub async fn valheim_nexus_install(app: AppHandle, id: String, mod_id: u64, file
         let mut p = profile::load(&st.data_dir, &id)?;
         nexus_install_into(&dir, &mut p, fetched)?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, profile: p, errors: vec![] })
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexusUpdate {
-    key: String,
-    name: String,
-    mod_id: u64,
-    file_id: u64,
-    version: String,
-}
-
-/// Newer files of the profile's Nexus mods (one API call per mod).
-#[tauri::command]
-pub async fn valheim_nexus_updates(app: AppHandle, id: String) -> Res<Vec<NexusUpdate>> {
-    blocking(move || {
-        let st = st(&app);
-        let key = nexus_key(&st)?;
-        let p = profile::load(&st.data_dir, &id)?;
-        let mut out = Vec::new();
-        for m in &p.mods {
-            let Some(n) = &m.nexus else { continue };
-            if let Some((file_id, version)) = nexus::newer_file(&key, game::NEXUS_DOMAIN, n.mod_id, n.file_id)? {
-                out.push(NexusUpdate { key: m.full_name.clone(), name: m.display_name.clone().unwrap_or_else(|| m.full_name.clone()), mod_id: n.mod_id, file_id, version });
-            }
-        }
-        Ok(out)
+        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
     })
     .await
 }
@@ -1670,7 +1290,7 @@ mod tests {
         let mut s = st.settings().clone();
         s.disabled_sources = vec!["thunderstore".into(), "hexium".into()];
         let starter = profile::create(&st.data_dir, "Default").unwrap();
-        s.active_profile = Some(starter.id.clone());
+        s.active_profile = Some(starter.header.id.clone());
         st.save_settings(s).unwrap();
         for manager in ["gale", "r2"] {
             let dll = root.join(manager).join("Modtest").join("BepInEx").join("plugins").join("X").join("X.dll");
@@ -1683,7 +1303,7 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), ["0 Modtest", "1 Modtest"]);
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         assert!(report.replaced_starter);
-        let names: Vec<String> = profile::list(&st.data_dir).into_iter().map(|p| p.name).collect();
+        let names: Vec<String> = profile::list(&st.data_dir).into_iter().map(|p| p.header.name).collect();
         assert_eq!(names, ["Modtest", "Modtest (r2modman)"]);
         assert_eq!(st.settings().active_profile.as_deref(), Some(report.imported[0].id.as_str()));
         fs::remove_dir_all(&root).unwrap();

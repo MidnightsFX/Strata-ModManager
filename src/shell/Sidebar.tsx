@@ -5,6 +5,7 @@ import type { GameId } from "../api";
 import { useShell } from "./store";
 import { Dropdown, type MenuItem } from "../components/ui";
 import { gameUi, switchGame, type GameUi, type Page, type SidebarParts } from "../games/registry";
+import { switchProfile } from "../pages/Profiles";
 
 export function Sidebar() {
   const game = useShell((s) => s.game);
@@ -18,12 +19,13 @@ export function Sidebar() {
 function GameSidebar({ ui }: { ui: GameUi }) {
   const parts = ui.useSidebar();
   const { ready } = ui.useLoaded();
+  const { current } = ui.profiles.useProfiles();
   return (
     <>
       <GamePicker version={parts.version} />
-      <ProfileSwitch parts={parts} disabled={!ready} />
+      <ProfileSwitch ui={ui} meta={parts.profileMeta} disabled={!ready} />
       <NavList pages={ui.pages} badges={parts.badges} />
-      <LaunchRow parts={parts} />
+      <LaunchRow parts={parts} hasProfile={!!current} />
       {parts.dialogs}
     </>
   );
@@ -64,15 +66,16 @@ function GamePicker({ version }: { version?: string }) {
   );
 }
 
-function ProfileSwitch({ parts, disabled }: { parts: SidebarParts; disabled: boolean }) {
+function ProfileSwitch({ ui, meta, disabled }: { ui: GameUi; meta: string; disabled: boolean }) {
   const setView = useShell((s) => s.setView);
-  const p = parts.profile;
+  const { profiles, current } = ui.profiles.useProfiles();
+  const p = profiles.find((x) => x.id === current);
   const items: MenuItem[] = [
     { heading: "Switch profile" },
-    ...parts.profiles.map((x) => ({
+    ...profiles.map((x) => ({
       label: `${x.name} · ${x.modCount}`,
-      icon: x.id === p?.id ? <Check size={14} /> : <span style={{ width: 14 }} />,
-      onClick: () => x.id !== p?.id && parts.switchProfile(x.id),
+      icon: x.id === current ? <Check size={14} /> : <span style={{ width: 14 }} />,
+      onClick: () => x.id !== current && switchProfile(ui, x.id),
     })),
     { separator: true },
     { label: "Manage profiles…", icon: <Users size={14} />, onClick: () => setView("profiles") },
@@ -86,7 +89,7 @@ function ProfileSwitch({ parts, disabled }: { parts: SidebarParts; disabled: boo
             <span className="profile-avatar">{p?.name.slice(0, 1).toUpperCase() ?? "?"}</span>
             <span className="grow">
               <div className="profile-name ellipsis">{p?.name ?? "No profile"}</div>
-              <div className="profile-meta">{parts.profileMeta}</div>
+              <div className="profile-meta">{meta}</div>
             </span>
             <ChevronsUpDown size={14} className="faint" />
           </button>
@@ -113,7 +116,7 @@ function NavList({ pages, badges }: { pages: Page[]; badges: Record<string, Reac
   );
 }
 
-function LaunchRow({ parts }: { parts: SidebarParts }) {
+function LaunchRow({ parts, hasProfile }: { parts: SidebarParts; hasProfile: boolean }) {
   const { launch, launchMore: more } = parts;
   return (
     <div className="sidebar-foot">
@@ -122,7 +125,7 @@ function LaunchRow({ parts }: { parts: SidebarParts }) {
           <Play size={16} fill="currentColor" /> {launch.label}
         </button>
         {more.length === 1 ? (
-          <button className="launch-more" disabled={!parts.profile} onClick={more[0].onClick} title={more[0].label}>
+          <button className="launch-more" disabled={!hasProfile} onClick={more[0].onClick} title={more[0].label}>
             {more[0].icon}
           </button>
         ) : (
@@ -130,7 +133,7 @@ function LaunchRow({ parts }: { parts: SidebarParts }) {
             up
             align="right"
             button={(toggle) => (
-              <button className="launch-more" disabled={!parts.profile} onClick={toggle} title="More ways to start">
+              <button className="launch-more" disabled={!hasProfile} onClick={toggle} title="More ways to start">
                 <MoreHorizontal size={15} />
               </button>
             )}

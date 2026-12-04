@@ -10,6 +10,7 @@ import { Sidebar } from "./Sidebar";
 import { ImportWelcome } from "./ImportWelcome";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "../components/ui";
 import { GAMES, gameUi, switchGame, type GameUi } from "../games/registry";
+import { PlanDialogHost } from "../mods/PlanDialog";
 
 export default function App() {
   const booted = useShell((s) => s.booted);
@@ -125,6 +126,7 @@ function GameMain({ ui }: { ui: GameUi }) {
   return (
     <>
       <Component />
+      {ui.mods && <PlanDialogHost mods={ui.mods} />}
       {Hosts && <Hosts />}
     </>
   );

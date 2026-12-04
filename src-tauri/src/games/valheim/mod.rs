@@ -10,7 +10,6 @@ pub mod local;
 pub mod modpack;
 pub mod pack_commands;
 pub mod pack_publish;
-pub mod packages;
 pub mod process;
 pub mod profile;
 #[cfg(test)]
@@ -19,10 +18,17 @@ pub mod scan;
 pub mod server;
 pub mod settings;
 
-use crate::common::game::{Commands, Detected, Game, GameDef};
+use crate::common::config::ConfigOps;
+use crate::common::mods::{InstallResult, ModsOps, Scan};
+use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLinkInfo, PackServer, PackStatus, PublishRequest, PushOutcome};
+use crate::sources::resolve::{Plan, PlanItem, Request};
+use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame};
+use crate::common::server::{ServerOps, ServerStatus};
 use crate::common::import::{ImportItem, ImportReport, Importer, OtherProfile};
+use crate::common::profiles::{self, NewProfile};
 use crate::sources::index::Index;
-use crate::sources::{builtin, SourceConfig};
+use crate::sources::thunderstore::IndexSource;
+use crate::sources::{builtin, ModSource, SourceConfig};
 use crate::util::{read_json, write_json, Res};
 use serde::Serialize;
 use settings::VSettings;
@@ -33,7 +39,7 @@ use tauri::{AppHandle, Manager};
 
 pub const COMMUNITY: &str = "valheim";
 
-pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus_domain: Some(game::NEXUS_DOMAIN) };
+pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus: Some(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID }) };
 
 pub struct Valheim;
 
@@ -51,27 +57,13 @@ impl Game for Valheim {
             commands::valheim_init,
             commands::valheim_refresh_sources,
             commands::valheim_save_settings,
-            commands::valheim_create_profile,
-            commands::valheim_rename_profile,
-            commands::valheim_delete_profile,
-            commands::valheim_switch_profile,
             commands::valheim_update_profile,
-            commands::valheim_open_profile_folder,
-            commands::valheim_scan,
-            commands::valheim_set_enabled,
-            commands::valheim_remove,
-            commands::valheim_plan,
-            commands::valheim_plan_updates,
-            commands::valheim_install,
             commands::valheim_install_loader,
             commands::valheim_search,
-            commands::valheim_package,
-            commands::valheim_readme,
             commands::valheim_local_readme,
             commands::valheim_clean_cache,
             commands::valheim_launch_command,
             commands::valheim_get_profile,
-            commands::valheim_launch,
             commands::valheim_restore_vanilla,
             commands::valheim_bepinex_console,
             commands::valheim_set_bepinex_console,
@@ -88,42 +80,10 @@ impl Game for Valheim {
             commands::valheim_import_r2z,
             commands::valheim_import_code,
             commands::valheim_export_r2z,
-            commands::valheim_config_files,
-            commands::valheim_config_read,
-            commands::valheim_config_write,
-            commands::valheim_server_status,
-            commands::valheim_server_command,
-            commands::valheim_server_start,
-            commands::valheim_server_stop,
-            commands::valheim_server_log,
-            commands::valheim_nexus_status,
-            commands::valheim_nexus_set_key,
-            commands::valheim_nexus_set_links,
             commands::valheim_nexus_search,
-            commands::valheim_nexus_details,
             commands::valheim_nexus_open_download,
             commands::valheim_nexus_link_info,
             commands::valheim_nexus_install,
-            commands::valheim_nexus_updates,
-            pack_commands::valheim_pack_check,
-            pack_commands::valheim_pack_apply,
-            pack_commands::valheim_pack_subscribe,
-            pack_commands::valheim_pack_link_info,
-            pack_commands::valheim_pack_servers,
-            pack_commands::valheim_pack_browse,
-            pack_commands::valheim_pack_set_options,
-            pack_commands::valheim_pack_unlink,
-            pack_publish::valheim_modhost_accounts,
-            pack_publish::valheim_modhost_sign_in,
-            pack_publish::valheim_modhost_finish_sign_in,
-            pack_publish::valheim_modhost_set_token,
-            pack_publish::valheim_modhost_sign_out,
-            pack_publish::valheim_pack_contents,
-            pack_publish::valheim_pack_author_status,
-            pack_publish::valheim_pack_publish,
-            pack_publish::valheim_pack_push,
-            pack_publish::valheim_pack_set_exclusions,
-            pack_publish::valheim_pack_follow_instead,
         ])
     }
 
@@ -132,8 +92,59 @@ impl Game for Valheim {
         Detected { installed: env.exe.is_some(), dir: env.game_dir }
     }
 
+    fn data_dir(&self, app: &AppHandle) -> PathBuf {
+        app.state::<ValheimState>().data_dir.clone()
+    }
+
+    fn switch_profile(&self, app: &AppHandle, id: &str) -> Res<Option<String>> {
+        commands::switch_profile(&app.state::<ValheimState>(), id)?;
+        Ok(None)
+    }
+
+    fn create_profile(&self, app: &AppHandle, req: &NewProfile) -> Res<String> {
+        commands::create_profile(app, req)
+    }
+
+    fn launch(&self, app: &AppHandle, profile: &str, req: &LaunchRequest) -> Res<Launched> {
+        commands::launch(&app.state::<ValheimState>(), profile, req)
+    }
+
+    fn delete_profile(&self, app: &AppHandle, id: &str) -> Res<()> {
+        let data = self.data_dir(app);
+        process::ensure_profile_free(&profiles::path(&data, id)?)?;
+        profiles::delete(&data, id)
+    }
+
+    fn profile_lock<'a>(&self, app: &'a AppHandle) -> Option<MutexGuard<'a, ()>> {
+        Some(app.state::<ValheimState>().inner().lock_ops())
+    }
+
     fn importer(&self) -> Option<&dyn Importer> {
         Some(self)
+    }
+
+    fn mods(&self) -> Option<&dyn ModsOps> {
+        Some(self)
+    }
+
+    fn modpacks(&self) -> Option<&dyn ModpackOps> {
+        Some(self)
+    }
+
+    fn config(&self) -> Option<&dyn ConfigOps> {
+        Some(self)
+    }
+
+    fn server(&self) -> Option<&dyn ServerOps> {
+        Some(self)
+    }
+
+    fn sources(&self, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
+        let st = app.state::<ValheimState>();
+        let all = st.indexes();
+        let mut out: Vec<Arc<dyn ModSource>> = all.iter().map(|i| Arc::new(IndexSource::new(i.clone(), all.clone(), st.data_dir.clone())) as Arc<dyn ModSource>).collect();
+        out.extend(crate::sources::shared(&DEF, app));
+        out
     }
 }
 
@@ -161,9 +172,107 @@ pub struct SourceStatus {
     pub error: Option<String>,
 }
 
+impl ModsOps for Valheim {
+    fn scan(&self, app: &AppHandle, profile: &str) -> Res<Scan> {
+        commands::mods_scan(&app.state::<ValheimState>(), profile)
+    }
+
+    fn set_enabled(&self, app: &AppHandle, profile: &str, keys: &[String], enabled: bool) -> Res<Scan> {
+        commands::mods_set_enabled(&app.state::<ValheimState>(), profile, keys, enabled)
+    }
+
+    fn remove(&self, app: &AppHandle, profile: &str, keys: &[String]) -> Res<Scan> {
+        commands::mods_remove(&app.state::<ValheimState>(), profile, keys)
+    }
+
+    fn plan(&self, app: &AppHandle, profile: &str, requests: &[Request]) -> Res<Plan> {
+        commands::mods_plan(&app.state::<ValheimState>(), profile, requests)
+    }
+
+    fn plan_updates(&self, app: &AppHandle, profile: &str, keys: Option<&[String]>) -> Res<Plan> {
+        commands::mods_plan_updates(&app.state::<ValheimState>(), profile, keys)
+    }
+
+    fn install(&self, app: &AppHandle, profile: &str, items: &[PlanItem]) -> Res<InstallResult> {
+        commands::mods_install(app, profile, items)
+    }
+}
+
+impl ModpackOps for Valheim {
+    fn check(&self, app: &AppHandle, profile: &str) -> Res<Option<PackStatus>> {
+        pack_commands::pack_check(&app.state::<ValheimState>(), profile)
+    }
+
+    fn apply(&self, app: &AppHandle, profile: &str, revision: &str, choices: &HashMap<String, bool>) -> Res<PackApplied> {
+        pack_commands::pack_apply(app, &app.state::<ValheimState>(), profile, revision, choices)
+    }
+
+    fn subscribe(&self, app: &AppHandle, origin: Origin, name: &str) -> Res<PackApplied> {
+        pack_commands::pack_subscribe(app, &app.state::<ValheimState>(), origin, name)
+    }
+
+    fn link_info(&self, app: &AppHandle, link: &str) -> Res<PackLinkInfo> {
+        pack_commands::pack_link_info(&app.state::<ValheimState>(), link)
+    }
+
+    fn servers(&self, app: &AppHandle) -> Res<Vec<PackServer>> {
+        Ok(pack_commands::pack_servers(&app.state::<ValheimState>()))
+    }
+
+    fn contents(&self, app: &AppHandle, profile: &str) -> Res<PackContents> {
+        pack_publish::pack_contents(&app.state::<ValheimState>(), profile)
+    }
+
+    fn author_status(&self, app: &AppHandle, profile: &str) -> Res<Option<AuthorStatus>> {
+        pack_publish::pack_author_status(&app.state::<ValheimState>(), profile)
+    }
+
+    fn publish(&self, app: &AppHandle, req: PublishRequest) -> Res<PushOutcome> {
+        pack_publish::pack_publish(&app.state::<ValheimState>(), req)
+    }
+
+    fn push(&self, app: &AppHandle, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome> {
+        pack_publish::pack_push(&app.state::<ValheimState>(), profile, changelog, overwrite)
+    }
+}
+
+impl ConfigOps for Valheim {
+    fn dir(&self, app: &AppHandle, profile: &str) -> Res<PathBuf> {
+        Ok(commands::profile_dir(&app.state::<ValheimState>(), profile)?.join(modpack::CONFIG_DIR))
+    }
+
+    fn owners(&self, app: &AppHandle, profile: &str) -> Res<Vec<String>> {
+        let st = app.state::<ValheimState>();
+        let p = profile::load(&st.data_dir, profile)?;
+        let mut names: Vec<String> = scan::scan(&commands::profile_dir(&st, profile)?, &p).mods.into_iter().map(|m| m.name).collect();
+        names.push("BepInEx".into());
+        Ok(names)
+    }
+}
+
+impl ServerOps for Valheim {
+    fn status(&self, app: &AppHandle) -> Res<ServerStatus> {
+        Ok(commands::server_status(&app.state::<ValheimState>()))
+    }
+
+    fn command(&self, app: &AppHandle, profile: &str) -> Res<String> {
+        commands::server_command(&app.state::<ValheimState>(), profile)
+    }
+
+    fn start(&self, app: &AppHandle, profile: &str, replace_foreign: bool) -> Res<ServerStatus> {
+        commands::server_start(&app.state::<ValheimState>(), profile, replace_foreign)
+    }
+
+    fn stop(&self, app: &AppHandle, force: bool) -> Res<ServerStatus> {
+        commands::server_stop(&app.state::<ValheimState>(), force)
+    }
+}
+
 pub struct ValheimState {
     /// `<app data>/valheim`.
     pub data_dir: PathBuf,
+    /// `<app data>`, which holds the Nexus Mods key and Mod Host sign-ins every game shares.
+    pub root_dir: PathBuf,
     settings: Mutex<VSettings>,
     /// Loaded indexes of the enabled sources, in priority order.
     indexes: RwLock<Vec<Arc<Index>>>,
@@ -176,7 +285,7 @@ impl ValheimState {
     pub fn new(root: &Path) -> Self {
         let data_dir = root.join("valheim");
         let settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
-        ValheimState { data_dir, settings: Mutex::new(settings), indexes: RwLock::new(vec![]), status: Mutex::new(HashMap::new()), ops: Mutex::new(()) }
+        ValheimState { data_dir, root_dir: root.to_path_buf(), settings: Mutex::new(settings), indexes: RwLock::new(vec![]), status: Mutex::new(HashMap::new()), ops: Mutex::new(()) }
     }
 
     pub fn settings(&self) -> MutexGuard<'_, VSettings> {

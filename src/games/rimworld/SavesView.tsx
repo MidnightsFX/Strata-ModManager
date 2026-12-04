@@ -3,11 +3,11 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, ExternalLink, FileInput, FolderOpen, Loader2, Minus, Plus, RefreshCw, Replace, Save, Search, TriangleAlert } from "lucide-react";
 import { api, errorText, workshopUrl } from "../../api";
-import { rw, type ProfileEntry, type SaveDetails, type SaveList, type SaveSummary } from "./api";
+import { rw, workshopId, type ProfileEntry, type SaveDetails, type SaveList, type SaveSummary } from "./api";
 import { formatBytes, formatDate, timeAgo } from "../../format";
 import { useRimWorld, versionWarned } from "./store";
 import { confirmAction, Modal } from "../../components/ui";
-import { askToLeave } from "./ProfilesView";
+import { askToLeave } from "./profiles";
 import { useShell } from "../../shell/store";
 
 const shell = () => useShell.getState();
@@ -469,7 +469,7 @@ function SaveInfo(props: {
 function SaveModRow({ entry, index, name, mark }: { entry: ProfileEntry; index?: number; name: string; mark?: "added" | "removed" }) {
   const s = useRimWorld();
   const mod = s.byId.get(entry.id);
-  const ws = entry.workshopId ?? mod?.workshopId;
+  const ws = entry.workshopId ?? (mod && workshopId(mod));
   return (
     <div className={`save-mod${mod ? "" : " missing"}`} title={entry.id}>
       <span className="mod-index">{index ?? ""}</span>
@@ -518,15 +518,15 @@ function FromSaveDialog(props: { save: SaveSummary; mods: ProfileEntry[]; settin
 
   const create = async () => {
     const r = await shell().run(copySave && isolated ? "Creating profile and copying the save…" : "Creating profile…", () =>
-      rw.createProfile({ name, from: "save", save: save.path, isolated, copySettings, copySave }),
+      api.createProfile("rimworld", { name, options: { save: save.path, isolated, copySettings, copySave } }),
     );
     if (!r) return;
     s.setProfiles(r.profiles);
     props.onClose();
-    shell().toast("success", `Created ${r.profile.name} with ${r.profile.mods.length} mods${missing ? `, ${missing} not installed yet` : ""}.`);
+    shell().toast("success", `Created ${name.trim()} with ${mods.length} mods${missing ? `, ${missing} not installed yet` : ""}.`);
     props.onCreated();
     if (switchTo && (await askToLeave())) {
-      await s.switchProfile(r.profile.id);
+      await s.switchProfile(r.id);
       shell().setView("mods");
     }
   };

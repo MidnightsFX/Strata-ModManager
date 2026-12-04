@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, workshopUrl } from "../../api";
-import { type Issue, type ModInfo } from "./api";
+import { isOfficial, sourceOf, workshopId, type Issue, type ModRow } from "./api";
 import { formatBytes, formatDate } from "../../format";
 import { plainText, useRimWorld, versionDismissed } from "./store";
 import { SourceIcon, sourceLabel } from "./ModList";
@@ -27,47 +27,49 @@ const shell = () => useShell.getState();
 /** Asks, then unsubscribes from the Workshop mods among `modIds`. */
 export async function confirmUnsubscribe(modIds: string[]) {
   const s = useRimWorld.getState();
-  const mods = modIds.map((id) => s.byId.get(id)).filter((m) => m?.source === "workshop" && m.workshopId);
+  const mods = modIds.map((id) => s.byId.get(id)).filter((m) => m?.installedBy === "steam" && workshopId(m));
   if (!mods.length) return;
   const what = mods.length === 1 ? mods[0]!.name : `${mods.length} mods`;
-  const active = mods.filter((m) => s.active.includes(m!.id)).length;
+  const active = mods.filter((m) => s.active.includes(m!.key)).length;
   const ok = await confirmAction(
     `Unsubscribe from ${what}?`,
     `Steam removes the files from your computer.${active ? " It is also taken off this profile's list." : ""} You can subscribe again at any time.`,
     "Unsubscribe",
     true,
   );
-  if (ok) await s.unsubscribe(mods.map((m) => m!.id));
+  if (ok) await s.unsubscribe(mods.map((m) => m!.key));
 }
 
 export function IssueActions({ issue }: { issue: Issue }) {
   const s = useRimWorld();
   const busy = useShell((x) => x.busy);
-  const pos = s.active.indexOf(issue.modId);
-  if (issue.kind === "missingDependency" && issue.installed && issue.otherId) {
+  const key = issue.key ?? "";
+  const pos = s.active.indexOf(key);
+  const ws = workshopId(issue);
+  if (issue.kind === "dependencyDisabled" && issue.other) {
     return (
-      <button className="btn small" onClick={() => s.activate([issue.otherId!], pos < 0 ? undefined : pos)}>
+      <button className="btn small" onClick={() => s.activate([issue.other!], pos < 0 ? undefined : pos)}>
         Activate it
       </button>
     );
   }
-  if (issue.kind === "notInstalled" && issue.otherId) {
+  if (issue.kind === "notInstalled" && issue.other) {
     return (
-      <button className="btn small" onClick={() => s.replace(issue.modId, issue.otherId!)}>
-        Use {s.byId.get(issue.otherId)?.name ?? issue.otherId}
+      <button className="btn small" onClick={() => s.replace(key, issue.other!)}>
+        Use {s.byId.get(issue.other)?.name ?? issue.other}
       </button>
     );
   }
-  if ((issue.kind === "missingDependency" || issue.kind === "notInstalled") && issue.workshopId) {
-    const depName = s.byId.get(issue.modId)?.dependencies.find((d) => d.id === issue.otherId)?.name;
-    const names = depName ? { [issue.workshopId]: depName } : undefined;
+  if ((issue.kind === "missingDependency" || issue.kind === "notInstalled") && ws) {
+    const depName = s.byId.get(key)?.dependencies.find((d) => d.key === issue.other)?.name;
+    const names = depName ? { [ws]: depName } : undefined;
     return (
       <button
         className="btn small"
         title="Subscribe through Steam and wait for the download"
         disabled={!!busy}
         onClick={() =>
-          s.subscribe([issue.workshopId!], { names, activate: issue.kind === "missingDependency", at: pos < 0 ? undefined : pos })
+          s.subscribe([ws], { names, activate: issue.kind === "missingDependency", at: pos < 0 ? undefined : pos })
         }
       >
         Subscribe
@@ -86,7 +88,7 @@ export function IssueActions({ issue }: { issue: Issue }) {
       <button
         className="btn small"
         title={`It works for you: stop warning about this mod until the game moves past ${s.env?.version ?? "this version"}`}
-        onClick={() => s.dismissVersionWarning([issue.modId], true)}
+        onClick={() => s.dismissVersionWarning([key], true)}
       >
         Dismiss
       </button>
@@ -96,15 +98,15 @@ export function IssueActions({ issue }: { issue: Issue }) {
 }
 
 /** Explains a mod's game version status when it isn't marked for the installed version. */
-function VersionNote({ mod, isActive }: { mod: ModInfo; isActive: boolean }) {
+function VersionNote({ mod, isActive }: { mod: ModRow; isActive: boolean }) {
   const s = useRimWorld();
-  if (mod.supportsCurrent || mod.source === "core" || mod.source === "dlc") return null;
+  if (mod.supportsCurrent || isOfficial(mod)) return null;
   const version = s.env?.version;
   if (versionDismissed(s, mod)) {
     return (
       <div className="dim" style={{ fontSize: 12.5 }}>
         You dismissed the warning that it isn't marked for RimWorld {version}.{" "}
-        <a onClick={() => s.dismissVersionWarning([mod.id], false)}>Warn again</a>
+        <a onClick={() => s.dismissVersionWarning([mod.key], false)}>Warn again</a>
       </div>
     );
   }
@@ -113,7 +115,7 @@ function VersionNote({ mod, isActive }: { mod: ModInfo; isActive: boolean }) {
   return (
     <div className="dim" style={{ fontSize: 12.5 }}>
       Not marked for RimWorld {version}. It may still work.{" "}
-      <a onClick={() => s.dismissVersionWarning([mod.id], true)}>Dismiss the warning</a>
+      <a onClick={() => s.dismissVersionWarning([mod.key], true)}>Dismiss the warning</a>
     </div>
   );
 }
@@ -122,7 +124,7 @@ function Ref({ id, onPick }: { id: string; onPick: (id: string) => void }) {
   const byId = useRimWorld((s) => s.byId);
   const m = byId.get(id) ?? byId.get(`${id}_steam`);
   return (
-    <a onClick={() => onPick(m?.id ?? id)} title={id}>
+    <a onClick={() => onPick(m?.key ?? id)} title={id}>
       {m?.name ?? id}
     </a>
   );
@@ -132,7 +134,7 @@ export function ModDetails() {
   const s = useRimWorld();
   const busy = useShell((x) => x.busy);
   const id = s.focused;
-  const [rulesFor, setRulesFor] = useState<ModInfo | null>(null);
+  const [rulesFor, setRulesFor] = useState<ModRow | null>(null);
   const activeSet = useMemo(() => new Set(s.active), [s.active]);
   if (!id) {
     return (
@@ -203,7 +205,7 @@ export function ModDetails() {
         </div>
         <div className="chips">
           <span className="chip">
-            <SourceIcon source={m.source} size={12} /> {sourceLabel[m.source]}
+            <SourceIcon source={sourceOf(m)} size={12} /> {sourceLabel[sourceOf(m)]}
           </span>
           {isActive ? (
             <span className="chip accent">Active · #{s.active.indexOf(id) + 1}</span>
@@ -215,7 +217,7 @@ export function ModDetails() {
           ) : (
             <span className={`chip${versionDismissed(s, m) ? "" : " bad"}`}>Made for {m.supportedVersions.join(", ") || "?"}</span>
           )}
-          {m.modVersion && <span className="chip">v{m.modVersion}</span>}
+          {m.version && <span className="chip">v{m.version}</span>}
         </div>
         <VersionNote mod={m} isActive={isActive} />
         <div className="actions">
@@ -228,19 +230,19 @@ export function ModDetails() {
               <Plus size={14} /> Activate
             </button>
           )}
-          <button className="btn" onClick={() => api.openFolder(m.path).catch((e) => shell().toast("error", String(e)))} title="Open folder">
+          <button className="btn" onClick={() => api.openFolder(m.folders[0]).catch((e) => shell().toast("error", String(e)))} title="Open folder">
             <FolderOpen size={14} />
           </button>
-          {m.workshopId && (
-            <button className="btn" onClick={() => api.openUrl(workshopUrl(m.workshopId!))} title="Workshop page">
+          {workshopId(m) && (
+            <button className="btn" onClick={() => api.openUrl(workshopUrl(workshopId(m)!))} title="Workshop page">
               <ExternalLink size={14} /> Workshop
             </button>
           )}
           <button className="btn" onClick={() => setRulesFor(m)} title="Your own load order rules for this mod">
             <ListOrdered size={14} /> Rules
           </button>
-          {m.source === "workshop" && m.workshopId && (
-            <button className="btn ghost danger" disabled={!!busy} onClick={() => confirmUnsubscribe([m.id])} title="Unsubscribe through Steam">
+          {m.installedBy === "steam" && workshopId(m) && (
+            <button className="btn ghost danger" disabled={!!busy} onClick={() => confirmUnsubscribe([m.key])} title="Unsubscribe through Steam">
               <Trash2 size={14} /> Unsubscribe
             </button>
           )}
@@ -250,11 +252,11 @@ export function ModDetails() {
           <div>
             <div className="section-title">Requires</div>
             {m.dependencies.map((d) => {
-              const candidates = [d.id, ...(d.alternatives ?? [])];
+              const candidates = [d.key, ...d.alternatives];
               const activeOne = candidates.find((c) => activeSet.has(c) || activeSet.has(`${c}_steam`));
               const installed = candidates.find((c) => s.byId.has(c) || s.byId.has(`${c}_steam`));
               return (
-                <div className="dep" key={d.id}>
+                <div className="dep" key={d.key}>
                   {activeOne ? (
                     <CheckCircle2 size={14} color="var(--success)" />
                   ) : installed ? (
@@ -262,13 +264,13 @@ export function ModDetails() {
                   ) : (
                     <Circle size={14} color="var(--error)" />
                   )}
-                  {installed ? <Ref id={installed} onPick={pick} /> : <span>{d.name ?? d.id}</span>}
-                  {!installed && d.workshopId && !busy && (
+                  {installed ? <Ref id={installed} onPick={pick} /> : <span>{d.name ?? d.key}</span>}
+                  {!installed && workshopId(d) && !busy && (
                     <a
                       className="faint"
                       onClick={() =>
-                        s.subscribe([d.workshopId!], {
-                          names: { [d.workshopId!]: d.name ?? d.id },
+                        s.subscribe([workshopId(d)!], {
+                          names: { [workshopId(d)!]: d.name ?? d.key },
                           activate: isActive,
                           at: isActive ? s.active.indexOf(id) : undefined,
                         })
@@ -285,17 +287,17 @@ export function ModDetails() {
         <OrderRules mod={m} onPick={pick} />
         <div className="kv">
           <span>Package id</span>
-          <span className="mono">{m.packageId}</span>
-          {m.workshopId && (
+          <span className="mono">{m.package}</span>
+          {workshopId(m) && (
             <>
               <span>Workshop id</span>
-              <span className="mono">{m.workshopId}</span>
+              <span className="mono">{workshopId(m)}</span>
             </>
           )}
-          {m.timeUpdated ? (
+          {m.updated ? (
             <>
               <span>Updated</span>
-              <span>{formatDate(m.timeUpdated)}</span>
+              <span>{formatDate(m.updated)}</span>
             </>
           ) : null}
           {m.size ? (
@@ -306,13 +308,13 @@ export function ModDetails() {
           ) : null}
           <span>Folder</span>
           <span className="mono" style={{ fontSize: 11.5 }}>
-            {m.path}
+            {m.folders[0]}
           </span>
-          {m.url && (
+          {m.website && (
             <>
               <span>Website</span>
-              <a onClick={() => api.openUrl(m.url!).catch(() => {})} className="ellipsis">
-                {m.url}
+              <a onClick={() => api.openUrl(m.website!).catch(() => {})} className="ellipsis">
+                {m.website}
               </a>
             </>
           )}
@@ -324,7 +326,7 @@ export function ModDetails() {
           </div>
         )}
         <div>
-          <button className="btn ghost small" onClick={() => navigator.clipboard.writeText(m.packageId)}>
+          <button className="btn ghost small" onClick={() => navigator.clipboard.writeText(m.package)}>
             <Copy size={13} /> Copy package id
           </button>
         </div>
@@ -334,9 +336,9 @@ export function ModDetails() {
   );
 }
 
-function Preview({ mod }: { mod: ModInfo }) {
+function Preview({ mod }: { mod: ModRow }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [mod.id]);
+  useEffect(() => setFailed(false), [mod.key]);
   return (
     <div className="preview">
       {mod.preview && !failed ? (
@@ -369,7 +371,7 @@ function IssueList({ issues }: { issues: Issue[] }) {
   );
 }
 
-function OrderRules({ mod, onPick }: { mod: ModInfo; onPick: (id: string) => void }) {
+function OrderRules({ mod, onPick }: { mod: ModRow; onPick: (id: string) => void }) {
   const byId = useRimWorld((s) => s.byId);
   const installed = (ids: string[]) => ids.filter((id) => byId.has(id) || byId.has(`${id}_steam`));
   const after = installed(mod.loadAfter);

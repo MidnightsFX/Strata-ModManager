@@ -209,67 +209,6 @@ pub fn search(indexes: &[Arc<Index>], installed: &HashMap<String, Have>, q: &Que
     Page { total, hits, categories }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VersionInfo {
-    pub version: String,
-    pub date: i64,
-    pub downloads: u64,
-    pub size: u64,
-    pub dependencies: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Details {
-    pub full_name: String,
-    pub owner: String,
-    pub name: String,
-    pub description: String,
-    pub icon: String,
-    pub website: String,
-    pub page: String,
-    pub categories: Vec<String>,
-    pub created: i64,
-    pub updated: i64,
-    pub rating: i64,
-    pub downloads: u64,
-    pub deprecated: bool,
-    pub nsfw: bool,
-    pub source: String,
-    /// Every source that has a package of this name.
-    pub sources: Vec<String>,
-    pub versions: Vec<VersionInfo>,
-}
-
-pub fn details(indexes: &[Arc<Index>], source: &str, full_name: &str) -> Option<Details> {
-    let idx = indexes.iter().find(|i| i.source.id == source)?;
-    let p = idx.get(full_name)?;
-    Some(Details {
-        full_name: idx.full_name(p).to_string(),
-        owner: p.owner.to_string(),
-        name: p.name.to_string(),
-        description: p.description.to_string(),
-        icon: p.icon.to_string(),
-        website: p.website.to_string(),
-        page: p.page.to_string(),
-        categories: idx.category_names(p),
-        created: p.created,
-        updated: p.updated,
-        rating: p.rating,
-        downloads: p.downloads,
-        deprecated: p.deprecated,
-        nsfw: p.nsfw,
-        source: source.to_string(),
-        sources: indexes.iter().filter(|i| i.get(full_name).is_some()).map(|i| i.source.id.clone()).collect(),
-        versions: p
-            .versions
-            .iter()
-            .map(|v| VersionInfo { version: v.number.to_string(), date: v.date, downloads: v.downloads, size: v.size, dependencies: idx.dep_strings(v) })
-            .collect(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::index::tests::{fixture, LISTING};
@@ -308,8 +247,5 @@ mod tests {
         assert_eq!(page.hits[0].installed.as_deref(), Some("2.9.0"));
         let page = search(&ix, &have, &Query { filter: Filter::NotInstalled, ..Default::default() });
         assert_eq!(page.total, 1);
-        let d = details(&ix, "thunderstore", "ValheimModding-Jotunn").unwrap();
-        assert_eq!(d.versions.len(), 2);
-        assert_eq!(d.versions[0].dependencies, ["denikson-BepInExPack_Valheim-5.4.2202"]);
     }
 }

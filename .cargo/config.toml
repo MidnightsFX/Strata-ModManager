@@ -1,0 +1,6 @@
+# Where `cargo test` writes the TypeScript types ts-rs generates, and how it types 64-bit
+# integers: the UI receives them as JSON numbers. At the repo root, so cargo finds it whether it
+# runs here (`npm test`) or in src-tauri.
+[env]
+TS_RS_EXPORT_DIR = { value = "src/bindings", relative = true }
+TS_RS_LARGE_INT = "number"

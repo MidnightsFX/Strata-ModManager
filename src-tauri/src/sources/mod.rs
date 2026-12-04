@@ -1,15 +1,135 @@
 //! Where mods come from: Thunderstore-style package indexes (Thunderstore, Hexium, custom
-//! servers), Nexus Mods, and local folders.
+//! servers), Nexus Mods and the Steam Workshop, each a `ModSource`.
 
 pub mod index;
 pub mod markdown;
 pub mod modhost;
 pub mod nexus;
+pub mod packages;
 pub mod resolve;
 pub mod search;
+pub mod thunderstore;
 
+use crate::common::game::GameDef;
+use crate::common::mods::{Dependency, ModRef};
+use crate::steam::commands::SteamState;
+use crate::steam::source::WorkshopSource;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager};
+use ts_rs::TS;
+
+/// A mod as its source describes it.
+#[derive(Debug, Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SourceMod {
+    /// The mod, without a version.
+    pub fetch: ModRef,
+    pub name: String,
+    pub authors: Vec<String>,
+    pub summary: String,
+    /// The long description as safe HTML, from a source that keeps one per mod rather than a
+    /// README per version.
+    pub description: Option<String>,
+    /// An image URL.
+    pub icon: Option<String>,
+    pub website: Option<String>,
+    /// The mod's page on its source's site.
+    pub page: Option<String>,
+    pub categories: Vec<String>,
+    pub version: Option<String>,
+    pub created: Option<i64>,
+    pub updated: Option<i64>,
+    /// Downloads, or Workshop subscribers.
+    pub downloads: Option<u64>,
+    /// Rating, Nexus endorsements or Workshop favourites.
+    pub rating: Option<i64>,
+    pub size: Option<u64>,
+    pub deprecated: bool,
+    pub nsfw: bool,
+    /// The game's other sources that have a mod of this id.
+    pub also_in: Vec<String>,
+    /// Newest first.
+    pub versions: Vec<SourceVersion>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SourceVersion {
+    /// What a `ModRef` names it by: the version number, or a Nexus file id.
+    pub id: String,
+    pub version: String,
+    /// A file's own name and kind (on Nexus: MAIN, OPTIONAL, UPDATE, ...).
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub date: i64,
+    pub size: Option<u64>,
+    pub downloads: Option<u64>,
+    pub dependencies: Vec<Dependency>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Doc {
+    Readme,
+    Changelog,
+}
+
+/// How to get a mod's files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Acquire {
+    Download { url: String },
+    /// Steam downloads it once the user subscribes.
+    Steam { app: u32, item: String },
+    /// Only the user can start the download, on the source's site.
+    Pending { page_url: String },
+}
+
+/// A newer version of an installed mod.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SourceUpdate {
+    pub current: ModRef,
+    pub latest: ModRef,
+    /// The newer version's number, for a source whose `ModRef` versions are file ids.
+    pub version: String,
+}
+
+pub trait ModSource: Send + Sync {
+    /// The `source` of the `ModRef`s it serves.
+    fn id(&self) -> &str;
+    /// None when the source has no such mod.
+    fn details(&self, id: &str) -> Res<Option<SourceMod>>;
+    /// A version's README or changelog as safe HTML; None when it has none.
+    fn document(&self, _version: &ModRef, _doc: Doc) -> Res<Option<String>> {
+        Ok(None)
+    }
+    fn acquire(&self, version: &ModRef) -> Res<Acquire>;
+    /// Newer versions of the given mods; refs from other sources are skipped.
+    fn updates(&self, installed: &[ModRef]) -> Res<Vec<SourceUpdate>>;
+}
+
+/// The Steam Workshop and Nexus Mods sources of a game, as its def names them.
+pub fn shared(def: &GameDef, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
+    let mut out: Vec<Arc<dyn ModSource>> = Vec::new();
+    if let Some(id) = def.workshop {
+        out.push(Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())));
+    }
+    if let Some(n) = def.nexus {
+        out.push(Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(&app.state::<crate::app::Shared>().root_dir))));
+    }
+    out
+}
+
+/// The source of `fetch`, among a game's sources.
+pub fn find<'a>(sources: &'a [Arc<dyn ModSource>], fetch: &ModRef) -> Res<&'a dyn ModSource> {
+    sources.iter().find(|s| s.id() == fetch.source).map(|s| s.as_ref()).ok_or_else(|| format!("The source {} is not turned on for this game.", fetch.source))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

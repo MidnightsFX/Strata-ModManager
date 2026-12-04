@@ -9,9 +9,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PackRef {
     /// The server's address, without a trailing slash.
     pub server: String,
@@ -66,8 +68,9 @@ pub fn parse_pack_link(link: &str) -> Res<PackRef> {
     checked(&server, community, owner, name)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all(serialize = "camelCase"))]
+#[ts(export, rename = "PackRevision", rename_all = "camelCase")]
 pub struct RevisionMeta {
     pub revision: i64,
     pub date_created: String,
@@ -76,8 +79,9 @@ pub struct RevisionMeta {
     pub changelog: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all(serialize = "camelCase"))]
+#[ts(export, rename = "PackSummary", rename_all = "camelCase")]
 pub struct Summary {
     pub owner: String,
     pub name: String,
@@ -90,8 +94,9 @@ pub struct Summary {
     pub latest: Option<RevisionMeta>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all(serialize = "camelCase"))]
+#[ts(export, rename = "PackListing", rename_all = "camelCase")]
 pub struct Listing {
     pub total: usize,
     pub page: usize,
@@ -129,8 +134,9 @@ pub fn blob(server: &str, sha: &str) -> Res<Vec<u8>> {
 }
 
 /// A Strata Mod Host server Strata holds a token for, and what the token may publish.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "ModhostAccount")]
 pub struct Account {
     pub server: String,
     /// The account's username, or the name of the server config's publisher entry.

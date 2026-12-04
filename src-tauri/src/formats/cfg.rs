@@ -2,9 +2,11 @@
 //! BepInEx writes above each setting; written back by changing only the value lines.
 
 use serde::Serialize;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Default, PartialEq, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "CfgEntry")]
 pub struct Entry {
     pub key: String,
     pub value: String,
@@ -20,8 +22,9 @@ pub struct Entry {
     pub max: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Default, PartialEq, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "CfgSection")]
 pub struct Section {
     pub name: String,
     pub entries: Vec<Entry>,

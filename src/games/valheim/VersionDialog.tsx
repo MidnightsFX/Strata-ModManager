@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { formatBytes, formatDate } from "../../format";
 import { Modal } from "../../components/ui";
-import { useValheim } from "./store";
-import { formatCount, vh, type ModRow } from "./api";
+import { useValheim, useValheimMods } from "./store";
+import { api } from "../../api";
+import { isManaged } from "../../mods/store";
+import { formatCount, nexusOf, type ModRow } from "./api";
 
 /** A version a mod can switch to: a package version, or a Nexus file. */
 export interface VersionChoice {
@@ -21,40 +23,45 @@ const NEXUS_VERSIONS = ["MAIN", "UPDATE", "OLD_VERSION"];
 
 /** The versions a mod's source offers, newest first; null while loading, or for a mod that has no source. */
 export function useVersions(mod: ModRow): VersionChoice[] | null {
-  const fetched = useValheim((s) => s.sources.find((x) => x.id === mod.source)?.fetched);
+  const source = mod.fetch?.source;
+  const id = mod.fetch?.id;
+  const current = mod.fetch?.version;
+  const fetched = useValheim((s) => s.sources.find((x) => x.id === source)?.fetched);
   const [versions, setVersions] = useState<VersionChoice[] | null>(null);
-  const nexus = mod.nexus;
+  const managed = isManaged(mod);
   useEffect(() => {
     setVersions(null);
-    if (!mod.managed || mod.linkedPath || mod.source === "local") return;
+    if (!managed || mod.linkedPath || !source || !id) return;
     let live = true;
-    const load = nexus
-      ? vh.nexusDetails(nexus.modId).then((d) => {
-          const category = d.files.find((f) => f.fileId === nexus.fileId)?.category;
-          return d.files
-            .filter((f) => NEXUS_VERSIONS.includes(f.category) || f.category === category)
-            .sort((a, b) => b.date - a.date)
-            .map((f) => ({ id: String(f.fileId), version: f.version, file: f.name, date: f.date, size: Number(f.sizeInBytes ?? 0), installed: f.fileId === nexus.fileId }));
-        })
-      : vh.package(mod.source, mod.fullName).then(
-          (d) => d?.versions.map((x) => ({ id: x.version, version: x.version, date: x.date, size: x.size, downloads: x.downloads, installed: x.version === mod.version })) ?? [],
-        );
-    load.then((v) => live && setVersions(v)).catch(() => {});
+    api
+      .sourceDetails("valheim", { source, id })
+      .then((d) => {
+        const all = d?.versions ?? [];
+        const kind = all.find((x) => x.id === current)?.kind;
+        const choices = all
+          .filter((x) => !x.kind || NEXUS_VERSIONS.includes(x.kind) || x.kind === kind)
+          .sort((a, b) => b.date - a.date)
+          .map((x) => ({ id: x.id, version: x.version, file: x.name ?? undefined, date: x.date, size: x.size ?? 0, downloads: x.downloads ?? undefined, installed: x.id === current }));
+        if (live) setVersions(choices);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
-  }, [mod.key, mod.managed, mod.linkedPath, mod.source, mod.fullName, mod.version, nexus?.modId, nexus?.fileId, fetched]);
+  }, [managed, mod.linkedPath, source, id, current, fetched]);
   return versions;
 }
 
 export function VersionDialog({ mod, versions, onClose }: { mod: ModRow; versions: VersionChoice[]; onClose: () => void }) {
-  const v = useValheim();
+  const installNexus = useValheim((s) => s.installNexus);
+  const installPackage = useValheimMods((s) => s.install);
   const [picked, setPicked] = useState(() => (versions.find((x) => x.installed) ?? versions[0]).id);
   const choice = versions.find((x) => x.id === picked) ?? versions[0];
   const install = (c: VersionChoice) => {
     onClose();
-    if (mod.nexus) v.installNexus(mod.nexus.modId, Number(c.id));
-    else v.install([{ source: mod.source, fullName: mod.fullName, version: c.version }], `Install ${mod.name} ${c.version}`);
+    const nexus = nexusOf(mod);
+    if (nexus) installNexus(nexus.modId, Number(c.id));
+    else if (mod.fetch) installPackage([{ source: mod.fetch.source, fullName: mod.package, version: c.version }], `Install ${mod.name} ${c.version}`);
   };
 
   return (

@@ -4,9 +4,11 @@
 //! A game supplies what differs: where its settings files live and which mod is its loader.
 
 mod merge;
+mod ops;
 mod publish;
 
 pub use merge::*;
+pub use ops::*;
 pub use publish::*;
 
 use crate::sources::modhost::PackRef;
@@ -16,9 +18,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
 
 pub const FORMAT: u32 = 1;
-pub const NEXUS: &str = "nexus";
+pub use crate::common::mods::NEXUS;
 /// Sources every subscriber has, so a definition names them by id alone.
 pub const RESERVED: [&str; 3] = [THUNDERSTORE, HEXIUM, NEXUS];
 /// The largest settings file a modpack carries.
@@ -32,14 +35,15 @@ pub struct Definition {
     #[serde(default)]
     pub sources: Vec<PackSource>,
     #[serde(default)]
-    pub mods: Vec<ModRef>,
+    pub mods: Vec<PackMod>,
     #[serde(default)]
     pub config: Vec<ConfigRef>,
 }
 
 /// A source other than the reserved ones. Its id only names it inside the definition;
 /// subscribers find their own copy of the source by `listing_url`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct PackSource {
     pub id: String,
     pub name: String,
@@ -48,7 +52,7 @@ pub struct PackSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ModRef {
+pub struct PackMod {
     pub source: String,
     /// `Owner-Name`; for Nexus Mods, the folder the mod is installed in.
     pub name: String,
@@ -62,7 +66,7 @@ pub struct ModRef {
     pub file_id: Option<u64>,
 }
 
-impl ModRef {
+impl PackMod {
     /// What identifies the mod across revisions: its name, or a Nexus mod's id.
     pub fn key(&self) -> String {
         match self.mod_id {
@@ -126,8 +130,9 @@ pub fn local_source(d: &Definition, id: &str, sources: &[SourceConfig]) -> Optio
     sources.iter().find(|s| norm(&s.listing_url) == norm(&wanted.listing_url)).map(|s| s.id.clone())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
 pub enum Origin {
     /// A modpack on a Strata Mod Host server.
     Modhost(PackRef),
@@ -165,8 +170,9 @@ pub struct PackLink {
 }
 
 /// One setting of a settings file, by the file's path in the modpack.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct SettingRef {
     pub path: String,
     pub section: String,

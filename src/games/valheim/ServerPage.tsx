@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Gamepad2, Loader2, Play, Square } from "lucide-react";
-import { errorText } from "../../api";
+import { api, errorText, type ServerStatus } from "../../api";
 import { timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
 import { useValheim } from "./store";
-import { FOREIGN, vh, type ServerOptions, type ServerStatus } from "./api";
+import { FOREIGN, vh, type ServerOptions } from "./api";
 
 const PRESETS = ["", "Normal", "Casual", "Easy", "Hard", "Hardcore", "Immersive", "Hammer"];
 /** The world modifiers and the settings the game's own world menu offers for each. */
@@ -34,7 +34,8 @@ export function ServerPage() {
   useEffect(() => setDraft(p?.server ?? null), [p?.id, p?.server]);
   useEffect(() => {
     if (!p) return;
-    vh.serverCommand(p.id)
+    api
+      .serverCommand("valheim", p.id)
       .then(setCommand)
       .catch((e) => setCommand(errorText(e)));
   }, [p, p?.server]);
@@ -45,10 +46,10 @@ export function ServerPage() {
     setLog("");
     const tick = async () => {
       try {
-        const s = await vh.serverStatus();
+        const s = await api.serverStatus("valheim");
         if (!live) return;
         setStatus(s);
-        const chunk = await vh.serverLog(next.current);
+        const chunk = await api.serverLog("valheim", next.current);
         if (!live) return;
         if (chunk.next < next.current) setLog(chunk.text);
         else if (chunk.text) setLog((l) => (l + chunk.text).slice(-MAX_LOG));
@@ -86,7 +87,7 @@ export function ServerPage() {
     try {
       let s;
       try {
-        s = await vh.serverStart(p.id, false);
+        s = await api.serverStart("valheim", p.id, false);
       } catch (e) {
         const msg = errorText(e);
         if (!msg.startsWith(FOREIGN)) throw e;
@@ -96,7 +97,7 @@ export function ServerPage() {
           "Replace",
         );
         if (!ok) return;
-        s = await vh.serverStart(p.id, true);
+        s = await api.serverStart("valheim", p.id, true);
       }
       next.current = 0;
       setLog("");
@@ -112,7 +113,7 @@ export function ServerPage() {
   const stop = async (force = false) => {
     setBusy(true);
     try {
-      setStatus(await vh.serverStop(force));
+      setStatus(await api.serverStop("valheim", force));
       shell.toast("success", force ? "The server was stopped." : "The server saved the world and stopped.");
     } catch (e) {
       const msg = errorText(e);
@@ -160,7 +161,7 @@ export function ServerPage() {
         </div>
       )}
       {status?.running && !runningHere && <div className="banner">The running server uses another profile.</div>}
-      <div className="vh-body server">
+      <div className="split-body server">
         <div className="pane details">
           <div className="details-body">
             <div className="form-grid">

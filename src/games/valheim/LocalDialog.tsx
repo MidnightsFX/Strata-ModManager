@@ -5,13 +5,14 @@ import { errorText } from "../../api";
 import { timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
 import { Modal } from "../../components/ui";
-import { useValheim } from "./store";
+import { useValheim, useValheimMods } from "./store";
 import { vh, type LocalFolder, type LocalPackage } from "./api";
-import { ModIcon } from "./parts";
+import { ModIcon } from "../../components/parts";
 
 /** Folders of locally built mods, and linking their packages into the profile. */
 export function LocalDialog({ onClose }: { onClose: () => void }) {
   const v = useValheim();
+  const mods = useValheimMods();
   const shell = useShell();
   const [folders, setFolders] = useState<LocalFolder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,13 +36,13 @@ export function LocalDialog({ onClose }: { onClose: () => void }) {
     if (v.settings) await v.saveSettings({ ...v.settings, localFolders: v.settings.localFolders.filter((x) => x !== f) });
   };
 
-  const linkedTo = (pkg: LocalPackage) => v.profile?.mods.find((m) => m.linkedPath === pkg.path);
+  const linkedTo = (pkg: LocalPackage) => mods.scan?.mods.find((m) => m.linkedPath === pkg.path);
   const link = async (pkg: LocalPackage) => {
     if (!v.profile) return;
     const dlls = pkg.kind === "dlls" ? (picks[pkg.path] ?? []) : [];
     const r = await shell.run(`Linking ${pkg.name}…`, () => vh.linkLocal(v.profile!.id, { path: pkg.path, kind: pkg.kind, name: pkg.name, version: pkg.version, dlls }));
     if (r) {
-      v.applyResult(r);
+      mods.applyResult(r);
       shell.toast("success", `${pkg.name} is linked into ${v.profile.name}.`);
     }
   };

@@ -17,12 +17,14 @@ pub mod scan;
 pub mod settings;
 pub mod sorter;
 
-use crate::common::game::{Commands, Detected, Game, GameDef};
+use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched};
+use crate::common::profiles::NewProfile;
+use crate::util::Res;
 use commands::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", workshop: Some(game::APP_ID), community: None, nexus_domain: None };
+pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", workshop: Some(game::APP_ID), community: None, nexus: None };
 
 pub struct RimWorld;
 
@@ -50,23 +52,15 @@ impl Game for RimWorld {
             commands::rimworld_get_profile,
             commands::rimworld_save_profile,
             commands::rimworld_apply_profile,
-            commands::rimworld_launch_game,
-            commands::rimworld_create_profile,
-            commands::rimworld_rename_profile,
-            commands::rimworld_delete_profile,
-            commands::rimworld_set_active_profile,
             commands::rimworld_export_profile_code,
             commands::rimworld_export_profile_file,
             commands::rimworld_import_profile,
-            commands::rimworld_open_profile_folder,
             commands::rimworld_set_profile_launch_args,
             commands::rimworld_list_saves,
             commands::rimworld_read_save,
             commands::rimworld_save_settings,
             commands::rimworld_detect_paths,
-            commands::rimworld_steamcmd_setup,
             commands::rimworld_steamcmd_download,
-            commands::rimworld_steamcmd_info,
         ])
     }
 
@@ -74,6 +68,26 @@ impl Game for RimWorld {
         let settings = app.state::<AppState>().lock().settings.clone();
         let env = game::detect(&settings);
         Detected { installed: env.exe.is_some(), dir: env.game_dir }
+    }
+
+    fn data_dir(&self, app: &AppHandle) -> PathBuf {
+        app.state::<AppState>().data_dir.clone()
+    }
+
+    fn switch_profile(&self, app: &AppHandle, id: &str) -> Res<Option<String>> {
+        commands::switch_profile(&app.state::<AppState>(), id)
+    }
+
+    fn create_profile(&self, app: &AppHandle, req: &NewProfile) -> Res<String> {
+        commands::create_profile(&app.state::<AppState>(), req)
+    }
+
+    fn launch(&self, app: &AppHandle, profile: &str, _req: &LaunchRequest) -> Res<Launched> {
+        commands::launch(&app.state::<AppState>(), profile)
+    }
+
+    fn summary_fields(&self) -> &'static [&'static str] {
+        profiles::SUMMARY_FIELDS
     }
 
     fn workshop_dir(&self, app: &AppHandle) -> Option<PathBuf> {

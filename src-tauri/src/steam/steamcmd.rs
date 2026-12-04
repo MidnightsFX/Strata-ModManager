@@ -11,23 +11,12 @@ use std::process::{Command, Stdio};
 
 const ZIP_URL: &str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip";
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SteamCmdInfo {
-    pub path: String,
-    pub installed: bool,
-}
-
 pub fn exe_name() -> &'static str {
     if cfg!(windows) {
         "steamcmd.exe"
     } else {
         "steamcmd.sh"
     }
-}
-
-pub fn info(exe: &Path) -> SteamCmdInfo {
-    SteamCmdInfo { path: exe.display().to_string(), installed: exe.is_file() }
 }
 
 /// Where SteamCMD puts a game's Workshop items.

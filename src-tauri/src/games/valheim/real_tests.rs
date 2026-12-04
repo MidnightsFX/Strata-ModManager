@@ -43,11 +43,11 @@ fn live_indexes_and_profile() {
     }
 
     let name = std::env::var("STRATA_TEST_PROFILE").unwrap_or_else(|_| "AutoTest".into());
-    let p = match profile::list(&st.data_dir).into_iter().find(|p| p.name == name) {
+    let p = match profile::list(&st.data_dir).into_iter().find(|p| p.header.name == name) {
         Some(p) => p,
         None => profile::create(&st.data_dir, &name).unwrap(),
     };
-    let dir = profile::path(&st.data_dir, &p.id).unwrap();
+    let dir = profile::path(&st.data_dir, &p.header.id).unwrap();
     let mut items = vec![loader_item(&st).unwrap()];
     let requests = [Request { source: "thunderstore".into(), full_name: "Vapok-AdventureBackpacks".into(), version: None }];
     let plan = resolve::plan(&st.indexes(), &haves(&p), install::loader(true), &requests);
@@ -57,14 +57,14 @@ fn live_indexes_and_profile() {
         println!("install {} {} from {} ({:?})", it.full_name, it.version, it.source, it.reason);
     }
     let t = Instant::now();
-    let errors = install_into(&st, &p.id, &items, &|_, _, _, _| {}).unwrap();
+    let errors = install_into(&st, &p.header.id, &items, &|_, _, _, _| {}).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     println!("installed in {:.1?}", t.elapsed());
     assert!(install::loader_present(&dir));
-    let p = profile::load(&st.data_dir, &p.id).unwrap();
+    let p = profile::load(&st.data_dir, &p.header.id).unwrap();
     let scan = scan_profile(&st, &p).unwrap();
     for m in &scan.mods {
-        println!("  {} {:?} enabled={} dlls={:?}", m.full_name, m.version, m.enabled, m.dlls);
+        println!("  {} {:?} enabled={} dlls={:?}", m.package, m.version, m.enabled, m.files);
     }
     for i in &scan.issues {
         println!("  issue: {}", i.message);
@@ -97,14 +97,14 @@ fn import_other_managers() {
         let new_name = format!("{manager} {name} {}", crate::util::now());
         let p = super::import::import_folder(&st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
         let scan = scan_profile(&st, &p).unwrap();
-        let managed = scan.mods.iter().filter(|m| m.managed).count();
+        let managed = scan.mods.iter().filter(|m| m.installed_by == crate::common::mods::InstalledBy::Strata).count();
         println!(
             "{manager} {name}: {} packages managed ({} rows, {} unmanaged), loader {:?} {:?}, {} issues, in {:.1?}",
             p.mods.len(),
             scan.mods.len(),
             scan.mods.len() - managed,
-            scan.loader.present,
-            scan.loader.version,
+            scan.loader.as_ref().map(|l| l.present),
+            scan.loader.as_ref().and_then(|l| l.version.as_ref()),
             scan.issues.len(),
             t.elapsed()
         );

@@ -8,7 +8,7 @@ import { confirmAction } from "../../components/ui";
 import { useValheim } from "./store";
 import { sourceId, vh, type VSettings } from "./api";
 import { LaunchDialog } from "./LaunchDialog";
-import { NexusSettings } from "./NexusSettings";
+import { NexusSettings } from "../../components/NexusSettings";
 import { AppearanceSettings } from "../../components/AppearanceSettings";
 
 type PathKey = "gameDir" | "serverDir";

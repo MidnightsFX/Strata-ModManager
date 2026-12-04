@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
-import { api, errorText } from "../../api";
+import { api, errorText, type SourceMod } from "../../api";
 import { formatBytes, formatDate, timeAgo } from "../../format";
 import { confirmAction, prompt, SplitPanes } from "../../components/ui";
-import { useValheim } from "./store";
-import { usePacks } from "./packs";
-import { compareVersions, formatCount, packageName, splitDependency, SOURCE_SHORT, vh, type BrowseFilter, type Details, type Hit, type Query, type Sort } from "./api";
-import { Markdown, ModIcon } from "./parts";
+import { installedPackage, useValheim, useValheimMods } from "./store";
+import { usePacks } from "../../modpacks/follow";
+import { packageName } from "../../format";
+import { compareVersions } from "../../mods/store";
+import { formatCount, SOURCE_SHORT, vh, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
+import { Markdown, ModIcon } from "../../components/parts";
 import { NexusBrowse } from "./NexusBrowse";
 import { useAppearance } from "../../appearance";
 
@@ -82,6 +84,7 @@ const FILTERS: [BrowseFilter, string][] = [
 
 export function BrowsePage() {
   const v = useValheim();
+  const scan = useValheimMods((s) => s.scan);
   const b = useBrowse();
   const scale = useAppearance((a) => a.browseScale);
   const listRef = useRef<HTMLDivElement>(null);
@@ -98,7 +101,7 @@ export function BrowsePage() {
   useEffect(() => {
     runSearch();
     listRef.current?.scrollTo({ top: 0 });
-  }, [b.query.text, source, sort, categories, nsfw, deprecated, filter, loadedCount, v.profile?.id, v.scan, v.settings?.showNsfw, v.settings?.showDeprecated]);
+  }, [b.query.text, source, sort, categories, nsfw, deprecated, filter, loadedCount, v.profile?.id, scan, v.settings?.showNsfw, v.settings?.showDeprecated]);
 
   const rows = useVirtualizer({ count: b.hits.length, getScrollElement: () => listRef.current, estimateSize: () => ROW * scale, overscan: 10 });
   const items = rows.getVirtualItems();
@@ -132,7 +135,7 @@ export function BrowsePage() {
       <div className="toolbar">
         <div className="search">
           <Search size={14} />
-          <input id="vh-search" className="input" placeholder="Search mods…" value={text} onChange={(e) => setText(e.target.value)} />
+          <input id="page-search" className="input" placeholder="Search mods…" value={text} onChange={(e) => setText(e.target.value)} />
         </div>
         <select className="select" value={sort} onChange={(e) => setQuery({ sort: e.target.value as Sort })}>
           {SORTS.map(([k, l]) => (
@@ -159,8 +162,8 @@ export function BrowsePage() {
       </div>
       {tabBar}
       <SplitPanes
-        id="vh-browse"
-        className="vh-body"
+        id="browse-list"
+        className="split-body"
         initial={480}
         side={b.selected && (
           <div className="pane details">
@@ -190,8 +193,8 @@ export function BrowsePage() {
                     onClick={() => useBrowse.setState({ selected: sel ? null : { source: h.source, fullName: h.fullName } })}
                   >
                     <ModIcon src={h.icon} name={h.name} size={44} />
-                    <div className="vh-row-text">
-                      <div className="vh-row-title">
+                    <div className="entry-text">
+                      <div className="entry-title">
                         <span className="ellipsis">{h.name.replace(/_/g, " ")}</span>
                         <span className="faint">by {h.owner}</span>
                         {h.installed && !h.update && (
@@ -202,8 +205,8 @@ export function BrowsePage() {
                         {h.update && <span className="chip accent">→ {h.update}</span>}
                         {h.deprecated && <span className="chip bad">Deprecated</span>}
                       </div>
-                      <div className="vh-row-sub ellipsis faint">{h.description}</div>
-                      <div className="vh-row-meta">
+                      <div className="entry-sub ellipsis faint">{h.description}</div>
+                      <div className="entry-meta">
                         <span title="Downloads">
                           <Download size={11} /> {formatCount(h.downloads)}
                         </span>
@@ -260,13 +263,15 @@ function CategoryPicker({ all, chosen, onChange }: { all: string[]; chosen: stri
 
 function PackageDetails({ source, fullName }: { source: string; fullName: string }) {
   const v = useValheim();
-  const [d, setD] = useState<Details | null | undefined>(undefined);
+  const mods = useValheimMods();
+  const [d, setD] = useState<SourceMod | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [tab, setTab] = useState<"readme" | "changelog">("readme");
 
   useEffect(() => {
-    vh.package(source, fullName)
+    api
+      .sourceDetails("valheim", { source, id: fullName })
       .then((x) => {
         setD(x);
         setVersion(x?.versions[0]?.version ?? null);
@@ -274,24 +279,25 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
       .catch((e) => setError(errorText(e)));
   }, [source, fullName]);
 
-  const installed = v.profile?.mods.find((m) => m.fullName.toLowerCase() === fullName.toLowerCase());
+  const installed = installedPackage(mods.scan, fullName);
+  const installedFrom = installed?.fetch?.source ?? "local";
   const ver = d?.versions.find((x) => x.version === version) ?? d?.versions[0];
   const deps = useMemo(() => ver?.dependencies ?? [], [ver]);
 
   if (error) return <div className="details-empty sev-warning">{error}</div>;
   if (!d || !ver) return <div className="details-empty">{d === undefined ? "Loading…" : "This package is not in the loaded lists."}</div>;
 
-  const name = d.name.replace(/_/g, " ");
-  const install = () => v.install([{ source, fullName: d.fullName, version: ver.version === d.versions[0].version ? null : ver.version }], `Install ${name}`);
+  const name = d.name;
+  const install = () => mods.install([{ source, fullName: d.fetch.id, version: ver.version === d.versions[0].version ? null : ver.version }], `Install ${name}`);
   const uninstall = async () => {
-    if (await confirmAction(`Uninstall ${name}?`, "Its files are deleted from this profile. Config files stay.", "Uninstall", true)) await v.remove([installed!.fullName]);
+    if (await confirmAction(`Uninstall ${name}?`, "Its files are deleted from this profile. Config files stay.", "Uninstall", true)) await mods.remove([installed!.key]);
   };
-  const cmp = installed ? compareVersions(ver.version, installed.version) : 0;
-  const fromOther = installed && installed.source !== source;
+  const cmp = installed ? compareVersions(ver.version, installed.version ?? "0") : 0;
+  const fromOther = installed && installedFrom !== source;
   const modpack = d.categories.some((c) => c.toLowerCase() === "modpacks");
   const subscribe = async () => {
     const profileName = await prompt(`Follow ${name}`, "A new profile gets the modpack's mods and settings, and its updates as they come out. Name it:", name);
-    if (profileName?.trim()) await usePacks.getState().subscribe({ kind: "package", source, fullName: d.fullName }, profileName.trim());
+    if (profileName?.trim()) await usePacks.getState().subscribe({ kind: "package", source, fullName: d.fetch.id }, profileName.trim());
   };
 
   return (
@@ -300,7 +306,7 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
         <ModIcon src={d.icon} name={d.name} size={72} />
         <div className="grow" style={{ minWidth: 0 }}>
           <h2>{name}</h2>
-          <div className="dim">by {d.owner}</div>
+          <div className="dim">by {d.authors.join(", ")}</div>
           <div className="chips" style={{ marginTop: 6 }}>
             {d.categories.map((c) => (
               <span key={c} className="chip">
@@ -329,7 +335,7 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
           </button>
         )}
         {installed && (cmp < 0 || fromOther) && (
-          <button className="btn" onClick={install} title={fromOther ? `Installed from ${installed.source}` : undefined}>
+          <button className="btn" onClick={install} title={fromOther ? `Installed from ${installedFrom}` : undefined}>
             <Download size={14} /> Install {ver.version}
             {fromOther ? ` from ${v.sources.find((s) => s.id === source)?.name ?? source}` : " instead"}
           </button>
@@ -345,18 +351,18 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
           </button>
         )}
         {d.website && (
-          <button className="btn ghost icon" title="Website" onClick={() => api.openUrl(d.website)}>
+          <button className="btn ghost icon" title="Website" onClick={() => api.openUrl(d.website!)}>
             <Globe size={15} />
           </button>
         )}
         {d.page && (
-          <button className="btn ghost icon" title="Open on the site" onClick={() => api.openUrl(d.page)}>
+          <button className="btn ghost icon" title="Open on the site" onClick={() => api.openUrl(d.page!)}>
             <ExternalLink size={15} />
           </button>
         )}
       </div>
-      {installed && <div className="faint">Installed: {installed.version} from {v.sources.find((s) => s.id === installed.source)?.name ?? installed.source}</div>}
-      <div className="description">{d.description}</div>
+      {installed && <div className="faint">Installed: {installed.version} from {v.sources.find((s) => s.id === installedFrom)?.name ?? installedFrom}</div>}
+      <div className="description">{d.summary}</div>
       <div className="kv">
         <span>Version</span>
         <span>
@@ -370,29 +376,29 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
           </select>
         </span>
         <span>Downloads</span>
-        <span>{d.downloads.toLocaleString()}</span>
+        <span>{(d.downloads ?? 0).toLocaleString()}</span>
         <span>Rating</span>
-        <span>{d.rating.toLocaleString()}</span>
+        <span>{(d.rating ?? 0).toLocaleString()}</span>
         <span>Size</span>
-        <span>{formatBytes(ver.size) || "—"}</span>
+        <span>{formatBytes(ver.size ?? 0) || "—"}</span>
         <span>Updated</span>
-        <span>{formatDate(d.updated)}</span>
+        <span>{formatDate(d.updated ?? 0)}</span>
         <span>Sources</span>
-        <span>{d.sources.map((s) => v.sources.find((x) => x.id === s)?.name ?? s).join(", ")}</span>
+        <span>{[source, ...d.alsoIn].map((s) => v.sources.find((x) => x.id === s)?.name ?? s).join(", ")}</span>
       </div>
       {deps.length > 0 && (
         <div>
           <div className="section-title">Needs</div>
           {deps.map((dep) => {
-            const [n, min] = splitDependency(dep);
-            const have = v.profile?.mods.find((m) => m.fullName.toLowerCase() === n.toLowerCase());
+            const n = dep.key;
+            const have = installedPackage(mods.scan, n);
             const loader = n.toLowerCase().startsWith("denikson-bepinexpack");
-            const ok = loader ? v.scan?.loader.present : have && compareVersions(have.version, min) >= 0;
+            const ok = loader ? mods.scan?.loader?.present : have && compareVersions(have.version ?? "0", dep.version ?? "0") >= 0;
             return (
-              <div key={dep} className="dep link" onClick={() => !loader && useBrowse.setState({ selected: { source, fullName: n } })}>
+              <div key={n} className="dep link" onClick={() => !loader && useBrowse.setState({ selected: { source, fullName: n } })}>
                 {ok ? <Check size={13} className="sev-ok" /> : <Download size={13} className="faint" />}
                 <span className="grow ellipsis">{packageName(n)}</span>
-                <span className="faint mono">{min}+</span>
+                <span className="faint mono">{dep.version}+</span>
               </div>
             );
           })}
@@ -410,7 +416,7 @@ function PackageDetails({ source, fullName }: { source: string; fullName: string
             Changelog
           </button>
         </div>
-        <Markdown load={() => vh.readme(source, d.fullName, ver.version, tab)} deps={[source, d.fullName, ver.version, tab]} />
+        <Markdown load={() => api.sourceDocument("valheim", { source, id: d.fetch.id, version: ver.version }, tab)} deps={[source, d.fetch.id, ver.version, tab]} />
       </div>
     </div>
   );

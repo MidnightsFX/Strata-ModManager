@@ -6,7 +6,8 @@ import { isDirty, useRimWorld } from "./store";
 import { ModsView } from "./ModsView";
 import { SavesView } from "./SavesView";
 import { WorkshopView } from "./WorkshopView";
-import { askToLeave, ProfilesView } from "./ProfilesView";
+import { askToLeave, profilesUi } from "./profiles";
+import { ProfilesPage } from "../../pages/Profiles";
 import { SettingsView } from "./SettingsView";
 import { DragGhost } from "./ModList";
 import { LaunchArgsDialog } from "./LaunchArgsDialog";
@@ -18,12 +19,7 @@ function useSidebar(): SidebarParts {
   const warnings = useMemo(() => s.issues.filter((i) => i.severity === "warning").length, [s.issues]);
   const profile = s.profile;
   return {
-    profiles: s.profiles,
-    profile,
     profileMeta: `${s.active.length} active${isDirty(s) ? " · unsaved" : ""}`,
-    switchProfile: async (id) => {
-      if (await askToLeave()) await s.switchProfile(id);
-    },
     badges: {
       mods: errors ? <span className="nav-badge">{errors}</span> : warnings ? <span className="nav-badge warn">{warnings}</span> : null,
     },
@@ -66,13 +62,14 @@ export const rimworld: GameUi = {
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsView },
     { id: "saves", label: "Saves", icon: <Save size={16} />, Component: SavesView },
     { id: "workshop", label: "Workshop", icon: <Globe size={16} />, Component: WorkshopView },
-    { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesView },
+    { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
     { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsView },
   ],
   useLoaded: () => ({ ready: useRimWorld((s) => s.ready), error: useRimWorld((s) => s.loadError) }),
   load: () => useRimWorld.getState().init(),
   loadingText: "Reading your mods…",
   useSidebar,
+  profiles: profilesUi,
   Hosts: DragGhost,
   keys,
   canLeave: askToLeave,

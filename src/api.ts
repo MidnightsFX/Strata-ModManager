@@ -1,6 +1,103 @@
 // Typed wrappers around the Rust commands. Field names mirror the Rust structs (camelCase).
 
 import { invoke } from "@tauri-apps/api/core";
+import type { AuthorStatus } from "./bindings/AuthorStatus";
+import type { FileChange } from "./bindings/FileChange";
+import type { FileEdit } from "./bindings/FileEdit";
+import type { ModChange } from "./bindings/ModChange";
+import type { ModEdit } from "./bindings/ModEdit";
+import type { NexusPending } from "./bindings/NexusPending";
+import type { Origin } from "./bindings/Origin";
+import type { PackApplied } from "./bindings/PackApplied";
+import type { PackContents } from "./bindings/PackContents";
+import type { PackLinkInfo } from "./bindings/PackLinkInfo";
+import type { PackListing } from "./bindings/PackListing";
+import type { PackPlan } from "./bindings/PackPlan";
+import type { PackServer } from "./bindings/PackServer";
+import type { PackSource } from "./bindings/PackSource";
+import type { PackStatus } from "./bindings/PackStatus";
+import type { PackSummary } from "./bindings/PackSummary";
+import type { PublishRequest } from "./bindings/PublishRequest";
+import type { PushOutcome } from "./bindings/PushOutcome";
+import type { SettingChange } from "./bindings/SettingChange";
+import type { SettingRef } from "./bindings/SettingRef";
+import type { CfgEntry } from "./bindings/CfgEntry";
+import type { ConfigContent } from "./bindings/ConfigContent";
+import type { ConfigFile } from "./bindings/ConfigFile";
+import type { ConfigList } from "./bindings/ConfigList";
+import type { Doc } from "./bindings/Doc";
+import type { InstallProgress } from "./bindings/InstallProgress";
+import type { InstallRequest } from "./bindings/InstallRequest";
+import type { InstallResult } from "./bindings/InstallResult";
+import type { Launched } from "./bindings/Launched";
+import type { LogChunk } from "./bindings/LogChunk";
+import type { LaunchRequest } from "./bindings/LaunchRequest";
+import type { Issue } from "./bindings/Issue";
+import type { LoaderInfo } from "./bindings/LoaderInfo";
+import type { ModhostAccount } from "./bindings/ModhostAccount";
+import type { ModRef } from "./bindings/ModRef";
+import type { ModRow } from "./bindings/ModRow";
+import type { NewProfile } from "./bindings/NewProfile";
+import type { NexusStatus } from "./bindings/NexusStatus";
+import type { Plan } from "./bindings/Plan";
+import type { PlanItem } from "./bindings/PlanItem";
+import type { ProfileCreated } from "./bindings/ProfileCreated";
+import type { ProfileSummary } from "./bindings/ProfileSummary";
+import type { Scan } from "./bindings/Scan";
+import type { ServerStatus } from "./bindings/ServerStatus";
+import type { SourceMod } from "./bindings/SourceMod";
+import type { SourceUpdate } from "./bindings/SourceUpdate";
+import type { SourceVersion } from "./bindings/SourceVersion";
+import type { SteamCmdInfo } from "./bindings/SteamCmdInfo";
+
+export type {
+  AuthorStatus,
+  FileChange,
+  FileEdit,
+  ModChange,
+  ModEdit,
+  NexusPending,
+  Origin,
+  PackApplied,
+  PackContents,
+  PackLinkInfo,
+  PackListing,
+  PackPlan,
+  PackServer,
+  PackSource,
+  PackStatus,
+  PackSummary,
+  PublishRequest,
+  PushOutcome,
+  SettingChange,
+  SettingRef,
+  CfgEntry,
+  ConfigContent,
+  ConfigFile,
+  ConfigList,
+  Doc,
+  InstallProgress,
+  InstallRequest,
+  InstallResult,
+  Issue,
+  Launched,
+  LaunchRequest,
+  LoaderInfo,
+  LogChunk,
+  ModhostAccount,
+  ModRef,
+  ModRow,
+  NexusStatus,
+  Plan,
+  PlanItem,
+  ProfileSummary,
+  Scan,
+  ServerStatus,
+  SourceMod,
+  SourceUpdate,
+  SourceVersion,
+  SteamCmdInfo,
+};
 
 export type GameId = "rimworld" | "valheim";
 
@@ -87,6 +184,54 @@ export const api = {
   importNever: () => invoke<void>("app_import_never"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  profiles: (game: GameId) => invoke<ProfileSummary[]>("profile_list", { game }),
+  createProfile: (game: GameId, req: NewProfile) => invoke<ProfileCreated>("profile_create", { game, req }),
+  renameProfile: (game: GameId, id: string, name: string) => invoke<ProfileSummary[]>("profile_rename", { game, id, name }),
+  deleteProfile: (game: GameId, id: string) => invoke<ProfileSummary[]>("profile_delete", { game, id }),
+  /** Returns where the profile's mod list was written for the game, if it was. */
+  switchProfile: (game: GameId, id: string) => invoke<string | null>("profile_switch", { game, id }),
+  openProfileFolder: (game: GameId, id: string) => invoke<void>("profile_open_folder", { game, id }),
+  modsScan: (game: GameId, profile: string) => invoke<Scan>("mods_scan", { game, profile }),
+  modsSetEnabled: (game: GameId, profile: string, keys: string[], enabled: boolean) => invoke<Scan>("mods_set_enabled", { game, profile, keys, enabled }),
+  modsRemove: (game: GameId, profile: string, keys: string[]) => invoke<Scan>("mods_remove", { game, profile, keys }),
+  modsPlan: (game: GameId, profile: string, requests: InstallRequest[]) => invoke<Plan>("mods_plan", { game, profile, requests }),
+  /** Updates for `keys`, or for every mod when it is null. */
+  modsPlanUpdates: (game: GameId, profile: string, keys: string[] | null = null) => invoke<Plan>("mods_plan_updates", { game, profile, keys }),
+  /** Sends `mods-progress` events while it downloads. */
+  modsInstall: (game: GameId, profile: string, items: PlanItem[]) => invoke<InstallResult>("mods_install", { game, profile, items }),
+  packCheck: (game: GameId, profile: string) => invoke<PackStatus | null>("pack_check", { game, profile }),
+  packApply: (game: GameId, profile: string, revision: string, choices: Record<string, boolean>) =>
+    invoke<PackApplied>("pack_apply", { game, profile, revision, choices }),
+  packSubscribe: (game: GameId, origin: Origin, name: string) => invoke<PackApplied>("pack_subscribe", { game, origin, name }),
+  packLinkInfo: (game: GameId, link: string) => invoke<PackLinkInfo>("pack_link_info", { game, link }),
+  packServers: (game: GameId) => invoke<PackServer[]>("pack_servers", { game }),
+  packBrowse: (game: GameId, server: string, text: string, page: number) => invoke<PackListing>("pack_browse", { game, query: { server, text, page } }),
+  packSetOptions: (game: GameId, profile: string, auto: boolean, mirror: boolean) => invoke<void>("pack_set_options", { game, profile, auto, mirror }),
+  packUnlink: (game: GameId, profile: string) => invoke<void>("pack_unlink", { game, profile }),
+  packContents: (game: GameId, profile: string) => invoke<PackContents>("pack_contents", { game, profile }),
+  packAuthorStatus: (game: GameId, profile: string) => invoke<AuthorStatus | null>("pack_author_status", { game, profile }),
+  packPublish: (game: GameId, request: PublishRequest) => invoke<PushOutcome>("pack_publish", { game, request }),
+  packPush: (game: GameId, profile: string, changelog: string, overwrite: boolean) => invoke<PushOutcome>("pack_push", { game, profile, changelog, overwrite }),
+  packSetExclusions: (game: GameId, profile: string, excludeMods: string[], excludeFiles: string[], excludeSettings: SettingRef[]) =>
+    invoke<void>("pack_set_exclusions", { game, profile, excludeMods, excludeFiles, excludeSettings }),
+  packFollowInstead: (game: GameId, profile: string) => invoke<void>("pack_follow_instead", { game, profile }),
+  configFiles: (game: GameId, profile: string) => invoke<ConfigList>("config_files", { game, profile }),
+  configRead: (game: GameId, profile: string, path: string) => invoke<ConfigContent>("config_read", { game, profile, path }),
+  /** Saves `changes` (section, key, value), or the whole `text`. */
+  configWrite: (game: GameId, profile: string, path: string, changes: [string, string, string][], text?: string | null) =>
+    invoke<ConfigContent>("config_write", { game, profile, path, changes, text }),
+  serverStatus: (game: GameId) => invoke<ServerStatus>("server_status", { game }),
+  serverCommand: (game: GameId, profile: string) => invoke<string>("server_command", { game, profile }),
+  serverStart: (game: GameId, profile: string, replaceForeign: boolean) => invoke<ServerStatus>("server_start", { game, profile, replaceForeign }),
+  /** Asks the server to save and quit, or with `force` kills it. */
+  serverStop: (game: GameId, force: boolean) => invoke<ServerStatus>("server_stop", { game, force }),
+  serverLog: (game: GameId, from: number) => invoke<LogChunk>("server_log", { game, from }),
+  /** What `req` leaves out is off. */
+  launch: (game: GameId, profile: string, req: Partial<LaunchRequest> = {}) => invoke<Launched>("launch", { game, profile, req }),
+  sourceDetails: (game: GameId, fetch: ModRef) => invoke<SourceMod | null>("source_details", { game, fetch }),
+  /** A version's README or changelog as safe HTML. */
+  sourceDocument: (game: GameId, fetch: ModRef, doc: Doc) => invoke<string | null>("source_document", { game, fetch, doc }),
+  sourceUpdates: (game: GameId, installed: ModRef[]) => invoke<SourceUpdate[]>("source_updates", { game, installed }),
   workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),
   workshopShow: (game: GameId, x: number, y: number, width: number, height: number, url?: string) =>
     invoke<void>("workshop_show", { game, x, y, width, height, url }),
@@ -98,9 +243,31 @@ export const api = {
   steamSubscribe: (game: GameId, ids: string[]) => invoke<SteamOutcome[]>("steam_subscribe", { game, ids }),
   steamUnsubscribe: (game: GameId, ids: string[]) => invoke<SteamOutcome[]>("steam_unsubscribe", { game, ids }),
   steamUpdate: (game: GameId, ids: string[]) => invoke<SteamOutcome[]>("steam_update", { game, ids }),
+  /** With `check`, asks Nexus Mods whose key it is. */
+  nexusStatus: (check: boolean) => invoke<NexusStatus>("nexus_status", { check }),
+  nexusSetKey: (key: string | null) => invoke<NexusStatus>("nexus_set_key", { key }),
+  nexusSetLinks: (on: boolean) => invoke<NexusStatus>("nexus_set_links", { on }),
+  modhostAccounts: () => invoke<ModhostAccount[]>("modhost_accounts"),
+  /** Opens the server's approval page; returns the sign-in's state. */
+  modhostSignIn: (server: string) => invoke<string>("modhost_sign_in", { server }),
+  /** `code` is the code the page showed, or its strata://auth link. */
+  modhostFinishSignIn: (state: string | null, code: string) => invoke<ModhostAccount>("modhost_finish_sign_in", { state, code }),
+  modhostSetToken: (server: string, token: string) => invoke<ModhostAccount>("modhost_set_token", { server, token }),
+  modhostSignOut: (server: string) => invoke<void>("modhost_sign_out", { server }),
+  steamcmdInfo: () => invoke<SteamCmdInfo>("steamcmd_info"),
+  /** Downloads or updates the app's own copy; its output comes as `steamcmd-line` events. */
+  steamcmdSetup: () => invoke<SteamCmdInfo>("steamcmd_setup"),
+  /** null goes back to the app's own copy. */
+  steamcmdSetPath: (path: string | null) => invoke<SteamCmdInfo>("steamcmd_set_path", { path }),
 };
 
-export const workshopUrl = (id: string) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`;
+/** `p` with the name the list now gives it, after a rename. */
+export function withListedName<P extends { id: string; name: string }>(p: P | null, list: ProfileSummary[]): P | null {
+  const name = p && list.find((x) => x.id === p.id)?.name;
+  return p && name && name !== p.name ? { ...p, name } : p;
+}
+
+export const workshopUrl =(id: string) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`;
 
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;

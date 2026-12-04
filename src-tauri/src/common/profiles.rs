@@ -1,47 +1,101 @@
 //! Profiles of every game: one folder each under `<game data>/profiles/<id>/`, described by its
 //! `profile.json`. The folder's name is the profile's id.
 
+use crate::modpack::{Origin, PackLink};
 use crate::util::{now, read_json, write_json, Ctx, Res};
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
+
+/// What every game's `profile.json` holds. Each game's profile flattens it and adds its mod list
+/// (always under `mods`) and its own options.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProfileHeader {
+    pub id: String,
+    pub name: String,
+    pub notes: String,
+    pub created: i64,
+    pub modified: i64,
+    pub last_launched: Option<i64>,
+    /// The other mod manager's profile folder it was copied from.
+    pub imported_from: Option<String>,
+    /// The modpack the profile follows or publishes. A copy of the profile is not linked.
+    pub modpack: Option<PackLink>,
+}
 
 /// A game's `profile.json`.
 pub trait ProfileFile: Serialize + DeserializeOwned + Default {
-    fn id(&self) -> &str;
-    fn set_id(&mut self, id: String);
-    fn name(&self) -> &str;
-    fn set_name(&mut self, name: String);
-    fn set_created(&mut self, t: i64);
-    fn set_modified(&mut self, t: i64);
+    fn header(&self) -> &ProfileHeader;
+    fn header_mut(&mut self) -> &mut ProfileHeader;
 }
 
-/// Implements [`ProfileFile`] for a struct with `id`, `name`, `created` and `modified` fields.
-macro_rules! profile_file {
-    ($t:ty) => {
-        impl $crate::common::profiles::ProfileFile for $t {
-            fn id(&self) -> &str {
-                &self.id
-            }
-            fn set_id(&mut self, id: String) {
-                self.id = id;
-            }
-            fn name(&self) -> &str {
-                &self.name
-            }
-            fn set_name(&mut self, name: String) {
-                self.name = name;
-            }
-            fn set_created(&mut self, t: i64) {
-                self.created = t;
-            }
-            fn set_modified(&mut self, t: i64) {
-                self.modified = t;
-            }
-        }
-    };
+/// Any game's profile, read without knowing the game: the header, and the rest kept as it was.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct AnyProfile {
+    #[serde(flatten)]
+    pub header: ProfileHeader,
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
 }
-pub(crate) use profile_file;
+
+impl ProfileFile for AnyProfile {
+    fn header(&self) -> &ProfileHeader {
+        &self.header
+    }
+    fn header_mut(&mut self) -> &mut ProfileHeader {
+        &mut self.header
+    }
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileSummary {
+    pub id: String,
+    pub name: String,
+    pub mod_count: usize,
+    pub modified: i64,
+    pub last_launched: Option<i64>,
+    pub modpack: Option<Origin>,
+    /// The profile is the one its modpack is published from.
+    pub publishes: bool,
+    /// The `profile.json` values the game shows on profile cards, such as RimWorld's `isolated`.
+    pub extra: Map<String, Value>,
+}
+
+impl AnyProfile {
+    pub fn summary(&self, fields: &[&str]) -> ProfileSummary {
+        let h = &self.header;
+        ProfileSummary {
+            id: h.id.clone(),
+            name: h.name.clone(),
+            mod_count: self.rest.get("mods").and_then(Value::as_array).map_or(0, Vec::len),
+            modified: h.modified,
+            last_launched: h.last_launched,
+            modpack: h.modpack.as_ref().map(|l| l.origin.clone()),
+            publishes: h.modpack.as_ref().is_some_and(|l| l.author),
+            extra: fields.iter().filter_map(|f| Some((f.to_string(), self.rest.get(*f)?.clone()))).collect(),
+        }
+    }
+}
+
+/// What the UI asks for when it makes a profile.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewProfile {
+    pub name: String,
+    /// The id of a profile to copy.
+    #[serde(default)]
+    #[ts(optional)]
+    pub copy_of: Option<String>,
+    /// The game's own choices, such as where a RimWorld profile keeps its saves.
+    #[serde(default)]
+    pub options: Value,
+}
 
 pub fn dir(data: &Path) -> PathBuf {
     data.join("profiles")
@@ -66,33 +120,37 @@ pub fn list<P: ProfileFile>(data: &Path) -> Vec<P> {
             rd.flatten()
                 .filter_map(|e| {
                     let mut p: P = read_json(&e.path().join("profile.json")).ok()?;
-                    p.set_id(e.file_name().to_string_lossy().into_owned());
+                    p.header_mut().id = e.file_name().to_string_lossy().into_owned();
                     Some(p)
                 })
                 .collect()
         })
         .unwrap_or_default();
-    out.sort_by_key(|p| p.name().to_lowercase());
+    out.sort_by_key(|p| p.header().name.to_lowercase());
     out
+}
+
+pub fn summaries(data: &Path, fields: &[&str]) -> Vec<ProfileSummary> {
+    list::<AnyProfile>(data).iter().map(|p| p.summary(fields)).collect()
 }
 
 pub fn load<P: ProfileFile>(data: &Path, id: &str) -> Res<P> {
     let mut p: P = read_json(&path(data, id)?.join("profile.json"))?;
-    p.set_id(id.to_string());
+    p.header_mut().id = id.to_string();
     Ok(p)
 }
 
 pub fn save<P: ProfileFile>(data: &Path, p: &mut P) -> Res<()> {
-    p.set_modified(now());
-    write_json(&path(data, p.id())?.join("profile.json"), p)
+    p.header_mut().modified = now();
+    write_json(&path(data, &p.header().id)?.join("profile.json"), p)
 }
 
-fn check_name<P: ProfileFile>(data: &Path, name: &str, except: Option<&str>) -> Res<String> {
+fn check_name(data: &Path, name: &str, except: Option<&str>) -> Res<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("A profile needs a name.".into());
     }
-    if list::<P>(data).iter().any(|p| p.name().eq_ignore_ascii_case(name) && Some(p.id()) != except) {
+    if list::<AnyProfile>(data).iter().any(|p| p.header.name.eq_ignore_ascii_case(name) && Some(p.header.id.as_str()) != except) {
         return Err(format!("There is already a profile called \"{name}\"."));
     }
     Ok(name.to_string())
@@ -111,7 +169,7 @@ pub fn slug(name: &str) -> String {
 /// A new profile with an id made from its name and an empty folder. `fill` sets the rest
 /// (and may add to the folder) before it is saved.
 pub fn create<P: ProfileFile>(data: &Path, name: &str, fill: impl FnOnce(&mut P, &Path) -> Res<()>) -> Res<P> {
-    let name = check_name::<P>(data, name, None)?;
+    let name = check_name(data, name, None)?;
     let base = slug(&name);
     let mut id = base.clone();
     let mut n = 2;
@@ -122,19 +180,16 @@ pub fn create<P: ProfileFile>(data: &Path, name: &str, fill: impl FnOnce(&mut P,
     let folder = path(data, &id)?;
     fs::create_dir_all(&folder).ctx(|| "Could not create the profile folder".to_string())?;
     let mut p = P::default();
-    p.set_id(id);
-    p.set_name(name);
-    p.set_created(now());
+    *p.header_mut() = ProfileHeader { id, name, created: now(), ..Default::default() };
     fill(&mut p, &folder)?;
     save(data, &mut p)?;
     Ok(p)
 }
 
-pub fn rename<P: ProfileFile>(data: &Path, id: &str, name: &str) -> Res<P> {
-    let mut p: P = load(data, id)?;
-    p.set_name(check_name::<P>(data, name, Some(id))?);
-    save(data, &mut p)?;
-    Ok(p)
+pub fn rename(data: &Path, id: &str, name: &str) -> Res<()> {
+    let mut p: AnyProfile = load(data, id)?;
+    p.header.name = check_name(data, name, Some(id))?;
+    save(data, &mut p)
 }
 
 /// Moves the profile's folder to `deleted-profiles` instead of erasing it, so a slip of the
@@ -149,18 +204,24 @@ pub fn delete(data: &Path, id: &str) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::Deserialize;
 
     #[derive(Debug, Default, Serialize, Deserialize)]
     #[serde(default)]
     struct TestProfile {
-        id: String,
-        name: String,
-        created: i64,
-        modified: i64,
-        extra: u32,
+        #[serde(flatten)]
+        header: ProfileHeader,
+        mods: Vec<String>,
+        isolated: bool,
     }
-    profile_file!(TestProfile);
+
+    impl ProfileFile for TestProfile {
+        fn header(&self) -> &ProfileHeader {
+            &self.header
+        }
+        fn header_mut(&mut self) -> &mut ProfileHeader {
+            &mut self.header
+        }
+    }
 
     #[test]
     fn slugs() {
@@ -173,20 +234,26 @@ mod tests {
         let data = std::env::temp_dir().join(format!("strata-profile-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let a: TestProfile = create(&data, "Main Run", |p: &mut TestProfile, folder| {
-            p.extra = 7;
+            p.mods = vec!["a".into(), "b".into()];
+            p.isolated = true;
             fs::write(folder.join("x.txt"), "x").map_err(|e| e.to_string())
         })
         .unwrap();
-        assert_eq!(a.id, "main-run");
+        assert_eq!(a.header.id, "main-run");
         assert!(path(&data, "main-run").unwrap().join("x.txt").is_file());
         assert!(create::<TestProfile>(&data, "main run", |_, _| Ok(())).is_err());
         let b: TestProfile = create(&data, "Main Run 2", |_, _| Ok(())).unwrap();
-        assert!(rename::<TestProfile>(&data, &b.id, " main RUN ").is_err());
-        rename::<TestProfile>(&data, &b.id, "Second").unwrap();
+        assert!(rename(&data, &b.header.id, " main RUN ").is_err());
+        rename(&data, &b.header.id, "Second").unwrap();
         let all: Vec<TestProfile> = list(&data);
-        assert_eq!(all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Main Run", "Second"]);
-        assert_eq!(load::<TestProfile>(&data, "main-run").unwrap().extra, 7);
-        delete(&data, &b.id).unwrap();
+        assert_eq!(all.iter().map(|p| p.header.name.as_str()).collect::<Vec<_>>(), ["Main Run", "Second"]);
+        // Renaming through `AnyProfile` keeps the fields only the game knows.
+        rename(&data, "main-run", "First").unwrap();
+        let first: TestProfile = load(&data, "main-run").unwrap();
+        assert_eq!((first.header.name.as_str(), first.mods.len(), first.isolated), ("First", 2, true));
+        let s = summaries(&data, &["isolated"]);
+        assert_eq!((s[0].mod_count, s[0].extra.get("isolated")), (2, Some(&Value::Bool(true))));
+        delete(&data, &b.header.id).unwrap();
         assert_eq!(list::<TestProfile>(&data).len(), 1);
         assert!(load::<TestProfile>(&data, "../etc").is_err());
         fs::remove_dir_all(&data).unwrap();

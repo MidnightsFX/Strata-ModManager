@@ -5,7 +5,7 @@
 //! saves, and the game is started with `-savedatafolder` pointing at it.
 
 use crate::games::rimworld::model::Catalog;
-use crate::common::profiles::{self as store, profile_file};
+use crate::common::profiles::{self as store, ProfileFile, ProfileHeader};
 use crate::util::{Ctx, Res};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -27,45 +27,27 @@ pub struct ProfileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Profile {
-    pub id: String,
-    pub name: String,
+    #[serde(flatten)]
+    pub header: ProfileHeader,
     /// Active mods in load order.
     pub mods: Vec<ProfileEntry>,
     pub isolated: bool,
     pub launch_args: String,
-    pub notes: String,
-    pub created: i64,
-    pub modified: i64,
-    pub last_launched: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileSummary {
-    pub id: String,
-    pub name: String,
-    pub mod_count: usize,
-    pub isolated: bool,
-    pub modified: i64,
-    pub last_launched: Option<i64>,
-}
-
-impl Profile {
-    pub fn summary(&self) -> ProfileSummary {
-        ProfileSummary {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            mod_count: self.mods.len(),
-            isolated: self.isolated,
-            modified: self.modified,
-            last_launched: self.last_launched,
-        }
+impl ProfileFile for Profile {
+    fn header(&self) -> &ProfileHeader {
+        &self.header
+    }
+    fn header_mut(&mut self) -> &mut ProfileHeader {
+        &mut self.header
     }
 }
 
-profile_file!(Profile);
+/// What RimWorld's profile cards show beyond the name and mod count.
+pub const SUMMARY_FIELDS: &[&str] = &["isolated"];
 
-pub use store::{delete, dir};
+pub use store::dir;
 
 pub fn list(data: &Path) -> Vec<Profile> {
     store::list(data)
@@ -77,10 +59,6 @@ pub fn load(data: &Path, id: &str) -> Res<Profile> {
 
 pub fn save(data: &Path, p: &mut Profile) -> Res<()> {
     store::save(data, p)
-}
-
-pub fn rename(data: &Path, id: &str, name: &str) -> Res<Profile> {
-    store::rename(data, id, name)
 }
 
 /// The isolated data folder handed to the game with `-savedatafolder`.
@@ -122,12 +100,12 @@ pub fn enrich(entries: &mut Vec<ProfileEntry>, catalog: &Catalog) {
     for e in entries.iter_mut() {
         if let Some(ws) = e.id.strip_prefix("steam:") {
             if let Some(m) = catalog.by_workshop_id(ws) {
-                e.id = m.id.clone();
+                e.id = m.key.clone();
             }
         }
         if let Some(m) = catalog.get(&e.id) {
-            if m.workshop_id.is_some() {
-                e.workshop_id = m.workshop_id.clone();
+            if let Some(ws) = m.workshop_id() {
+                e.workshop_id = Some(ws.to_string());
             }
             e.name = Some(m.name.clone());
         }
@@ -150,7 +128,7 @@ struct Shared {
 /// A compact text code for a profile that can be pasted in chat.
 pub fn to_code(p: &Profile) -> Res<String> {
     let shared = Shared {
-        n: p.name.clone(),
+        n: p.header.name.clone(),
         m: p.mods.iter().map(|e| (e.id.clone(), e.workshop_id.clone().unwrap_or_default())).collect(),
     };
     let json = serde_json::to_vec(&shared).map_err(|e| e.to_string())?;
@@ -196,7 +174,7 @@ mod tests {
     #[test]
     fn code_round_trip() {
         let p = Profile {
-            name: "Medieval run".into(),
+            header: ProfileHeader { name: "Medieval run".into(), ..Default::default() },
             mods: vec![
                 ProfileEntry { id: "brrainz.harmony".into(), workshop_id: Some("2009463077".into()), name: Some("Harmony".into()) },
                 ProfileEntry { id: "ludeon.rimworld".into(), workshop_id: None, name: None },
@@ -213,21 +191,14 @@ mod tests {
         assert!(from_code("hello").is_err());
     }
 
-
     #[test]
-    fn create_list_rename_delete() {
+    fn isolated_profiles_get_a_data_folder() {
         let tmp = std::env::temp_dir().join(format!("strata-profiles-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let p = create(&tmp, "Test", vec![], true).unwrap();
-        assert!(save_data_dir(&tmp, &p.id).join("Config").exists());
-        assert!(create(&tmp, "test", vec![], false).is_err());
+        assert!(save_data_dir(&tmp, &p.header.id).join("Config").exists());
         let q = create(&tmp, "Test 2", vec![], false).unwrap();
-        assert_eq!(list(&tmp).len(), 2);
-        rename(&tmp, &q.id, "Other").unwrap();
-        assert_eq!(load(&tmp, &q.id).unwrap().name, "Other");
-        delete(&tmp, &p.id).unwrap();
-        assert_eq!(list(&tmp).len(), 1);
-        assert!(load(&tmp, "../etc").is_err());
+        assert!(!save_data_dir(&tmp, &q.header.id).exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -2,37 +2,35 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
-import type { GameUi, SidebarParts } from "../registry";
+import type { GameUi, ModpacksUi, SidebarParts } from "../registry";
+import { api } from "../../api";
 import { useShell } from "../../shell/store";
-import { Modal } from "../../components/ui";
-import { useValheim } from "./store";
-import { ModsPage } from "./ModsPage";
+import { useValheim, useValheimMods } from "./store";
+import { ModsPage } from "../../pages/Mods";
+import { modsUi } from "./mods";
 import { BrowsePage } from "./BrowsePage";
-import { ProfilesPage } from "./ProfilesPage";
+import { ProfilesPage } from "../../pages/Profiles";
+import { profilesUi } from "./profiles";
 import { SettingsPage } from "./SettingsPage";
 import { LaunchDialog } from "./LaunchDialog";
-import { ConfigPage } from "./ConfigPage";
+import { ConfigPage } from "../../pages/Config";
 import { ServerPage } from "./ServerPage";
-import { ModpacksPage } from "./ModpacksPage";
-import { PackReviewHost, usePackWatch } from "./PackUpdate";
-import { AuthorHost } from "./PublishDialogs";
-import { watchAuthor } from "./publish";
-import { packageName, packageOwner, SOURCE_SHORT, vh, type Plan } from "./api";
-import { formatBytes } from "../../format";
+import { ModpacksPage } from "../../pages/Modpacks";
+import { ModpackWatch, PackReviewHost } from "../../modpacks/PackUpdate";
+import { AuthorHost } from "../../modpacks/PublishDialogs";
+import { sourceId, vh } from "./api";
 
 function useSidebar(): SidebarParts {
   const v = useValheim();
+  const scan = useValheimMods((s) => s.scan);
   const view = useShell((s) => s.view);
   const [options, setOptions] = useState(false);
-  const errors = useMemo(() => v.scan?.issues.filter((i) => i.severity === "error").length ?? 0, [v.scan]);
-  const updates = useMemo(() => v.scan?.issues.filter((i) => i.kind === "updateAvailable").length ?? 0, [v.scan]);
+  const errors = useMemo(() => scan?.issues.filter((i) => i.severity === "error").length ?? 0, [scan]);
+  const updates = useMemo(() => scan?.issues.filter((i) => i.kind === "updateAvailable").length ?? 0, [scan]);
   const p = v.profile;
-  const enabled = v.scan?.mods.filter((m) => m.enabled).length ?? 0;
+  const enabled = scan?.mods.filter((m) => m.enabled).length ?? 0;
   return {
-    profiles: v.profiles,
-    profile: p,
-    profileMeta: v.scan ? `${enabled} of ${v.scan.mods.length} on` : "",
-    switchProfile: (id) => v.switchProfile(id),
+    profileMeta: scan ? `${enabled} of ${scan.mods.length} on` : "",
     badges: {
       mods: errors ? <span className="nav-badge">{errors}</span> : updates ? <span className="nav-badge info">{updates}</span> : null,
     },
@@ -41,15 +39,14 @@ function useSidebar(): SidebarParts {
       { label: "Launch options…", onClick: () => setOptions(true) },
       { label: "Launch vanilla (no mods)", disabled: !v.env?.exe, onClick: () => v.launch(true) },
     ],
-    footNote: view === "server" ? "The server uses this profile too" : v.scan?.loader.present ? `BepInEx ${v.scan.loader.version ?? ""}` : "BepInEx not installed",
+    footNote: view === "server" ? "The server uses this profile too" : scan?.loader?.present ? `BepInEx ${scan.loader.version ?? ""}` : "BepInEx not installed",
     dialogs: options && p && <LaunchDialog profileId={p.id} onClose={() => setOptions(false)} />,
   };
 }
 
 function Hosts() {
   const name = useValheim((s) => s.profile?.name);
-  usePackWatch();
-  useEffect(() => watchAuthor(), []);
+  const scan = useValheimMods((s) => s.scan);
 
   // A build or another tool may have changed the profile while the app was in the background.
   useEffect(() => {
@@ -75,7 +72,7 @@ function Hosts() {
 
   return (
     <>
-      <PlanDialogHost />
+      <ModpackWatch content={scan} />
       <PackReviewHost />
       <AuthorHost />
       {dragging && <div className="drop-overlay">Drop mod archives or folders to install them into {name}</div>}
@@ -83,60 +80,34 @@ function Hosts() {
   );
 }
 
-function PlanDialogHost() {
-  const pending = useValheim((s) => s.pendingPlan);
-  if (!pending) return null;
-  return <PlanDialog title={pending.title} plan={pending.plan} onDone={pending.resolve} />;
-}
-
-function PlanDialog({ title, plan, onDone }: { title: string; plan: Plan; onDone: (ok: boolean) => void }) {
-  const size = plan.items.reduce((n, i) => n + i.size, 0);
-  const why = { requested: "", dependency: "needed by another", update: "update" } as const;
-  return (
-    <Modal
-      title={title}
-      onClose={() => onDone(false)}
-      footer={
-        <>
-          <button className="btn ghost" onClick={() => onDone(false)}>
-            Cancel
-          </button>
-          <button className="btn primary" disabled={!plan.items.length} onClick={() => onDone(true)}>
-            Install {plan.items.length} package{plan.items.length === 1 ? "" : "s"}
-          </button>
-        </>
-      }
-    >
-      <div className="dim">These go into the profile{size ? ` (${formatBytes(size)} to download, less what is cached)` : ""}:</div>
-      <div className="plan-list">
-        {plan.items.map((i) => (
-          <div key={i.fullName} className="plan-item">
-            <span className="grow ellipsis">
-              <b>{packageName(i.fullName)}</b> <span className="faint">by {packageOwner(i.fullName)}</span>
-            </span>
-            <span className="faint">{why[i.reason]}</span>
-            <span className="mono">{i.replaces ? `${i.replaces} → ${i.version}` : i.version}</span>
-            <span className="chip">{SOURCE_SHORT[i.source] ?? i.source}</span>
-          </div>
-        ))}
-      </div>
-      {plan.missing.length > 0 && (
-        <div className="sev-warning">No source has {plan.missing.join(", ")}. The rest can still be installed, but may not work without it.</div>
-      )}
-    </Modal>
-  );
-}
-
 function keys(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === "F5") {
     e.preventDefault();
-    useValheim.getState().rescan();
+    useValheimMods.getState().rescan();
   } else if (mod && e.key.toLowerCase() === "f") {
     e.preventDefault();
-    document.getElementById("vh-search")?.focus();
+    document.getElementById("page-search")?.focus();
   }
 }
+
+const modpacks: ModpacksUi = {
+  community: "valheim",
+  changed: (id) => useValheim.getState().reloadProfiles(id),
+  addSources: async (sources) => {
+    const v = useValheim.getState();
+    const s = v.settings;
+    if (!s) return false;
+    const taken = [...v.sources.map((x) => x.id), ...s.sources.map((x) => x.id)];
+    const added = sources.map((x) => {
+      const id = sourceId(x.name, taken);
+      taken.push(id);
+      return { id, name: x.name, listingUrl: x.listing_url, apiBase: x.api_base };
+    });
+    return v.saveSettings({ ...s, sources: [...s.sources, ...added] });
+  },
+  openNexus: (modId, fileId) => vh.nexusOpenDownload(modId, fileId),
+};
 
 export const valheim: GameUi = {
   id: "valheim",
@@ -153,11 +124,15 @@ export const valheim: GameUi = {
   load: () => useValheim.getState().init(),
   loadingText: "Reading your Valheim profiles…",
   useSidebar,
+  profiles: profilesUi,
+  mods: modsUi,
+  modpacks,
+  config: { packDir: "BepInEx/config/" },
   Hosts,
   keys,
   closeWarning: async () => {
     try {
-      const s = await vh.serverStatus();
+      const s = await api.serverStatus("valheim");
       return s.running ? "The Valheim server keeps running after the app closes. Stop it on the Server page first to have it save and quit." : null;
     } catch {
       return null;

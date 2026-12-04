@@ -138,7 +138,7 @@ pub fn resolve(entries: Vec<ProfileEntry>, catalog: &Catalog) -> Vec<ProfileEntr
                     .or_else(|| catalog.find(&e.id))
                     .or_else(|| e.workshop_id.as_deref().and_then(|ws| catalog.by_workshop_id(ws)));
                 if let Some(m) = found {
-                    e.id = m.id.clone();
+                    e.id = m.key.clone();
                 }
             }
             seen.insert(e.id.clone()).then_some(e)
@@ -286,7 +286,7 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::rimworld::model::ModInfo;
+    use crate::common::mods::{ModRef, ModRow};
     use crate::games::rimworld::sorter::tests::m;
 
     const SAVE: &str = "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>
@@ -318,8 +318,8 @@ mod tests {
         path
     }
 
-    fn installed(id: &str, ws: Option<&str>) -> ModInfo {
-        ModInfo { workshop_id: ws.map(Into::into), ..m(id, id) }
+    fn installed(id: &str, ws: Option<&str>) -> ModRow {
+        ModRow { fetch: ws.map(ModRef::workshop), ..m(id, id) }
     }
 
     #[test]

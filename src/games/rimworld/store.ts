@@ -1,20 +1,20 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { errorText, type SteamEvent, type SteamOutcome } from "../../api";
+import { api, errorText, withListedName, type ProfileSummary, type SteamCmdInfo, type SteamEvent, type SteamOutcome } from "../../api";
 import { useShell } from "../../shell/store";
 import {
   rw,
   type GameEnv,
   type Issue,
-  type ModInfo,
+  type ModRow,
   type Profile,
   type ProfileEntry,
-  type ProfileSummary,
   type RulesInfo,
   type ScanResult,
   type Settings,
   type SortMethod,
-  type SteamCmdInfo,
+  isOfficial,
+  workshopId,
 } from "./api";
 
 export type ListName = "active" | "inactive";
@@ -28,8 +28,8 @@ interface State {
   settings: Settings | null;
   rules: RulesInfo | null;
   steamcmd: SteamCmdInfo | null;
-  mods: ModInfo[];
-  byId: Map<string, ModInfo>;
+  mods: ModRow[];
+  byId: Map<string, ModRow>;
   scan: Omit<ScanResult, "mods"> | null;
   profiles: ProfileSummary[];
   profile: Profile | null;
@@ -116,15 +116,16 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
         // The checker only sees ids; the profile knows the Workshop id of mods not installed.
         const info = get().entryInfo;
         for (const i of issues) {
-          if (i.kind === "notInstalled" && !i.workshopId) {
-            i.workshopId = info.get(i.modId)?.workshopId ?? (i.modId.startsWith("steam:") ? i.modId.slice(6) : null);
-          }
+          const key = i.key ?? "";
+          const ws = info.get(key)?.workshopId ?? (key.startsWith("steam:") ? key.slice(6) : null);
+          if (i.kind === "notInstalled" && !i.fetch && ws) i.fetch = { source: "workshop", id: ws };
         }
         const byMod = new Map<string, Issue[]>();
         for (const i of issues) {
-          const list = byMod.get(i.modId);
+          const key = i.key ?? "";
+          const list = byMod.get(key);
           if (list) list.push(i);
-          else byMod.set(i.modId, [i]);
+          else byMod.set(key, [i]);
         }
         set({ issues, issuesByMod: byMod });
       } catch (e) {
@@ -147,7 +148,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     const st = get();
     return (
       names?.[ws] ??
-      st.mods.find((m) => m.workshopId === ws)?.name ??
+      st.mods.find((m) => workshopId(m) === ws)?.name ??
       [...st.entryInfo.values()].find((e) => e.workshopId === ws)?.name ??
       `Workshop item ${ws}`
     );
@@ -187,7 +188,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     }
   };
 
-  const setMods = (mods: ModInfo[]) => set({ mods, byId: new Map(mods.map((m) => [m.id, m])) });
+  const setMods = (mods: ModRow[]) => set({ mods, byId: new Map(mods.map((m) => [m.key, m])) });
 
   return {
     ready: false,
@@ -373,9 +374,12 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     },
 
     switchProfile: async (id) => {
-      const r = await shell().run("Switching profile…", () => rw.setActiveProfile(id));
+      const r = await shell().run("Switching profile…", async () => {
+        const appliedTo = await api.switchProfile("rimworld", id);
+        return { appliedTo, profile: await rw.getProfile(id) };
+      });
       if (!r) return;
-      get().loadProfile(r.profile, r.profiles);
+      get().loadProfile(r.profile);
       const s = get().settings;
       if (s) set({ settings: { ...s, activeProfile: id } });
       if (r.appliedTo && !r.profile.isolated) await get().refreshGameList();
@@ -386,7 +390,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       const { profile, active, saved } = get();
       if (!profile) return;
       if (!sameList(active, saved) && !(await get().save())) return;
-      const ok = await shell().run("Starting RimWorld…", () => rw.launchGame(profile.id));
+      const ok = await shell().run("Starting RimWorld…", () => api.launch("rimworld", profile.id));
       if (ok !== undefined) {
         shell().toast("success", `RimWorld is starting with ${profile.name}.`);
         if (!profile.isolated) await get().refreshGameList();
@@ -400,7 +404,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       set({ scan: { problems: r.problems, millis: r.millis } });
       // Entries that were only known by Workshop id resolve once the mod is installed.
       const { active, entryInfo } = get();
-      const byWs = new Map(r.mods.filter((m) => m.workshopId).map((m) => [m.workshopId!, m.id]));
+      const byWs = new Map(r.mods.filter((m) => workshopId(m)).map((m) => [workshopId(m)!, m.key]));
       const resolved = active.map((id) => (id.startsWith("steam:") ? (byWs.get(id.slice(6)) ?? id) : id));
       if (!sameList(resolved, active)) {
         const info = new Map(entryInfo);
@@ -424,7 +428,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       const failed = r.filter((o) => !o.ok);
       if (opts.activate) {
         const st = get();
-        const modIds = ok.map((o) => st.mods.find((m) => m.workshopId === o.id && !m.problem)?.id).filter((x): x is string => !!x);
+        const modIds = ok.map((o) => st.mods.find((m) => workshopId(m) === o.id && !m.problem)?.key).filter((x): x is string => !!x);
         if (modIds.length) st.activate(modIds, opts.at);
       }
       const waiting = ok.filter((o) => !o.installed).length;
@@ -439,14 +443,14 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
 
     unsubscribe: async (modIds) => {
       const st = get();
-      const mods = modIds.map((id) => st.byId.get(id)).filter((m): m is ModInfo => !!m && m.source === "workshop" && !!m.workshopId);
+      const mods = modIds.map((id) => st.byId.get(id)).filter((m): m is ModRow => !!m && m.installedBy === "steam" && !!workshopId(m));
       if (!mods.length) return;
       // Names are taken now: once unsubscribed, the mods are no longer there to ask.
-      const names: Record<string, string> = Object.fromEntries(mods.map((m) => [m.workshopId!, m.name]));
-      const r = await steamJob("unsubscribe", mods.map((m) => m.workshopId!), (ws) => nameOfItem(ws, names), rw.steamUnsubscribe);
+      const names: Record<string, string> = Object.fromEntries(mods.map((m) => [workshopId(m)!, m.name]));
+      const r = await steamJob("unsubscribe", mods.map((m) => workshopId(m)!), (ws) => nameOfItem(ws, names), rw.steamUnsubscribe);
       if (!r) return;
       const gone = new Set(r.filter((o) => o.ok).map((o) => o.id));
-      const drop = new Set(mods.filter((m) => gone.has(m.workshopId!)).map((m) => m.id));
+      const drop = new Set(mods.filter((m) => gone.has(workshopId(m)!)).map((m) => m.key));
       const wasActive = get().active.filter((id) => drop.has(id));
       if (wasActive.length) commit(get().active.filter((id) => !drop.has(id)));
       await get().rescan(true);
@@ -519,7 +523,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       scheduleCheck();
     },
     setSteamCmd: (steamcmd) => set({ steamcmd }),
-    setProfiles: (profiles) => set({ profiles }),
+    setProfiles: (profiles) => set((s) => ({ profiles, profile: withListedName(s.profile, profiles) })),
 
     refreshGameList: async () => {
       try {
@@ -534,14 +538,14 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
 export const isDirty = (s: RimWorldStore) => !sameList(s.active, s.saved);
 
 /** Whether `m` isn't marked for the installed game version and the user hasn't dismissed that. */
-export function versionWarned(s: Pick<RimWorldStore, "settings" | "env">, m: ModInfo): boolean {
-  if (m.supportsCurrent || m.source === "core" || m.source === "dlc") return false;
+export function versionWarned(s: Pick<RimWorldStore, "settings" | "env">, m: ModRow): boolean {
+  if (m.supportsCurrent || isOfficial(m)) return false;
   return !versionDismissed(s, m);
 }
 
 /** Whether the user dismissed `m`'s game version warning for the installed version. */
-export function versionDismissed(s: Pick<RimWorldStore, "settings" | "env">, m: ModInfo): boolean {
-  return !m.supportsCurrent && !!s.env && s.settings?.versionWarningsDismissed?.[m.packageId.toLowerCase()] === s.env.version;
+export function versionDismissed(s: Pick<RimWorldStore, "settings" | "env">, m: ModRow): boolean {
+  return !m.supportsCurrent && !!s.env && s.settings?.versionWarningsDismissed?.[m.package.toLowerCase()] === s.env.version;
 }
 
 /** Removes Unity rich text tags (`<color=...>`, `<b>`, ...) that mod descriptions use. */

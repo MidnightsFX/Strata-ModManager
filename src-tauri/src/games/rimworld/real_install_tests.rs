@@ -16,22 +16,23 @@ fn real_install() {
     assert!(env.game_dir.is_some(), "RimWorld not found");
 
     let r = scan::scan(&env, None);
-    let by = |s| r.mods.iter().filter(|m| m.source == s).count();
+    use crate::common::mods::InstalledBy;
+    let by = |s| r.mods.iter().filter(|m| m.installed_by == s).count();
     println!(
-        "scanned {} mods in {} ms: core {}, dlc {}, local {}, workshop {}; {} problems",
+        "scanned {} mods in {} ms: official {}, local {}, steamcmd {}, workshop {}; {} problems",
         r.mods.len(),
         r.millis,
-        by(crate::games::rimworld::model::ModSource::Core),
-        by(crate::games::rimworld::model::ModSource::Dlc),
-        by(crate::games::rimworld::model::ModSource::Local),
-        by(crate::games::rimworld::model::ModSource::Workshop),
+        by(InstalledBy::Game),
+        by(InstalledBy::User),
+        by(InstalledBy::Strata),
+        by(InstalledBy::Steam),
         r.problems.len()
     );
     for p in r.problems.iter().take(10) {
         println!("  problem: {} — {}", p.path, p.message);
     }
     for m in r.mods.iter().filter(|m| m.problem.is_some()).take(10) {
-        println!("  unusable: {} — {:?}", m.id, m.problem);
+        println!("  unusable: {} — {:?}", m.key, m.problem);
     }
 
     let catalog = Catalog::new(r.mods);
@@ -51,7 +52,7 @@ fn real_install() {
         count(&issues_before, Severity::Info)
     );
     for i in issues_before.iter().filter(|i| i.severity == Severity::Error).take(12) {
-        println!("  {:?} {} -> {:?}: {}", i.kind, i.mod_id, i.other_id, i.message);
+        println!("  {:?} {:?} -> {:?}: {}", i.kind, i.key, i.other, i.message);
     }
 
     for method in [SortMethod::Alphabetical, SortMethod::KeepOrder] {
@@ -69,7 +70,7 @@ fn real_install() {
             println!("  ignored {:?} rule {} before {} (loop {:?})", ig.source, ig.before, ig.after, ig.cycle);
         }
         for i in after.iter().filter(|i| i.kind == issues::IssueKind::LoadOrder).take(5) {
-            println!("  still: {} -> {:?}: {}", i.mod_id, i.other_id, i.message);
+            println!("  still: {:?} -> {:?}: {}", i.key, i.other, i.message);
         }
         println!("  first 12: {:?}", &sorted.order[..12.min(sorted.order.len())]);
         println!("  last 5: {:?}", &sorted.order[sorted.order.len().saturating_sub(5)..]);

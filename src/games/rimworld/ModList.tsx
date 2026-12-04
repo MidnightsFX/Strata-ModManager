@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Clock, CloudDownload, Crown, Folder, Gem, HardDriveDownload, HelpCircle } from "lucide-react";
-import type { Issue, ModInfo, ModSource } from "./api";
+import { sourceOf, type Issue, type ModRow, type ModSource } from "./api";
 import { beginDrag, registerList, rowHeight, useDrag, visibleOf, type DragState } from "./drag";
 import { useAppearance } from "../../appearance";
 import { useRimWorld, versionWarned, type ListName } from "./store";
@@ -42,7 +42,7 @@ function worst(issues?: Issue[]): Issue["severity"] | null {
 
 interface RowProps {
   id: string;
-  mod?: ModInfo;
+  mod?: ModRow;
   fallbackName?: string | null;
   index?: number;
   top: number;
@@ -79,7 +79,7 @@ const Row = memo(function Row(p: RowProps) {
     >
       {p.index !== undefined && <span className="mod-index">{p.index + 1}</span>}
       <span className="mod-icon">
-        {m?.icon ? <img src={convertFileSrc(m.icon)} loading="lazy" draggable={false} alt="" /> : <SourceIcon source={m?.source} />}
+        {m?.icon ? <img src={convertFileSrc(m.icon)} loading="lazy" draggable={false} alt="" /> : <SourceIcon source={m && sourceOf(m)} />}
       </span>
       <span className="mod-name">{m?.name ?? p.fallbackName ?? p.id}</span>
       {m && m.authors.length > 0 && <span className="mod-author">{m.authors.join(", ")}</span>}

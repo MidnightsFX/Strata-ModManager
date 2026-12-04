@@ -1,14 +1,14 @@
 //! The Steam commands every Workshop game shares: item details, the Workshop browser, and
 //! subscriptions through the Steam client.
 
-use super::webapi::{self, WorkshopItem};
+use super::source::ItemCache;
+use super::webapi::WorkshopItem;
 use super::{client, workshop_view};
 use crate::common::game::{GameId, Games};
 use crate::util::{blocking, Res};
 use serde::Serialize;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
@@ -27,37 +27,14 @@ fn target(app: &AppHandle, game: &GameId) -> Res<Target> {
     Ok(Target { app_id, workshop_dir: g.workshop_dir(app) })
 }
 
-/// Workshop item details fetched this session; item ids are the same for every game.
 #[derive(Default)]
 pub struct SteamState {
-    web_cache: Mutex<HashMap<String, WorkshopItem>>,
-}
-
-impl SteamState {
-    fn cache(&self) -> MutexGuard<'_, HashMap<String, WorkshopItem>> {
-        self.web_cache.lock().unwrap_or_else(|e| e.into_inner())
-    }
+    pub items: Arc<ItemCache>,
 }
 
 #[tauri::command]
 pub async fn workshop_details(app: AppHandle, ids: Vec<String>, refresh: bool) -> Res<Vec<WorkshopItem>> {
-    blocking(move || {
-        let state = app.state::<SteamState>();
-        let missing: Vec<String> = {
-            let cache = state.cache();
-            ids.iter().filter(|id| refresh || !cache.contains_key(*id)).cloned().collect()
-        };
-        if !missing.is_empty() {
-            let fetched = webapi::item_details(&missing)?;
-            let mut cache = state.cache();
-            for item in fetched {
-                cache.insert(item.id.clone(), item);
-            }
-        }
-        let cache = state.cache();
-        Ok(ids.iter().filter_map(|id| cache.get(id).cloned()).collect())
-    })
-    .await
+    blocking(move || app.state::<SteamState>().items.get(&ids, refresh)).await
 }
 
 #[tauri::command]

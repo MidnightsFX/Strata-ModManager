@@ -1,61 +1,34 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText } from "../../api";
+import { api, errorText, withListedName, type ProfileSummary, type Scan } from "../../api";
 import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
-import {
-  FOREIGN,
-  packageName,
-  sourceId,
-  vh,
-  type InstallResult,
-  type Plan,
-  type Progress,
-  type Request,
-  type Scan,
-  type SourceStatus,
-  type VEnv,
-  type VProfile,
-  type VProfileSummary,
-  type VSettings,
-} from "./api";
-import { usePacks } from "./packs";
-import { useAuthor } from "./publish";
+import { FOREIGN, sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
+import { usePacks } from "../../modpacks/follow";
+import { useAuthor } from "../../modpacks/publish";
+import { createModsStore } from "../../mods/store";
 
-export type ModFilter = "all" | "enabled" | "disabled" | "updates" | "problems" | "local";
+export const useValheimMods = createModsStore("valheim");
+const mods = () => useValheimMods.getState();
 
 interface VState {
   ready: boolean;
   loadError: string | null;
   env: VEnv | null;
   settings: VSettings | null;
-  profiles: VProfileSummary[];
+  profiles: ProfileSummary[];
   profile: VProfile | null;
-  scan: Scan | null;
   sources: SourceStatus[];
   dataDir: string;
-  selected: string | null;
-  search: string;
-  filter: ModFilter;
-  /** A plan waiting for the user to confirm it. */
-  pendingPlan: { plan: Plan; title: string; resolve: (ok: boolean) => void } | null;
 }
 
 interface VActions {
   init: () => Promise<void>;
-  rescan: (quiet?: boolean) => Promise<void>;
-  setScan: (scan: Scan) => void;
-  select: (key: string | null) => void;
-  setSearch: (s: string) => void;
-  setFilter: (f: ModFilter) => void;
   switchProfile: (id: string) => Promise<void>;
-  setProfiles: (p: VProfileSummary[]) => void;
+  setProfiles: (p: ProfileSummary[]) => void;
   setProfile: (p: VProfile) => void;
-  setEnabled: (keys: string[], enabled: boolean) => Promise<void>;
-  remove: (keys: string[]) => Promise<void>;
-  /** Works out what installing these brings along, asks when it is more than one package, installs. */
-  install: (requests: Request[], title?: string) => Promise<boolean>;
-  updateMods: (keys?: string[]) => Promise<void>;
+  /** Reloads the profile list, and the active profile when `changed` is it. */
+  reloadProfiles: (changed: string) => Promise<void>;
   installLoader: () => Promise<void>;
   launch: (vanilla?: boolean, join?: boolean) => Promise<void>;
   saveSettings: (s: VSettings) => Promise<boolean>;
@@ -64,7 +37,6 @@ interface VActions {
   syncLinked: (quiet?: boolean) => Promise<void>;
   /** Installs archives or folders (picked or dropped on the window), after showing what they hold. */
   installFiles: (paths: string[]) => Promise<void>;
-  applyResult: (r: InstallResult) => void;
   /** Installs a Nexus file; without Premium, sends the user to the file's page for an nxm:// link. */
   installNexus: (modId: number, fileId: number, link?: string) => Promise<boolean>;
   /** Links handed to the app, after asking: nxm:// from Nexus Mods' "Mod Manager Download" button,
@@ -81,41 +53,7 @@ let listening = false;
 const vh_takeLinks = () => api.takePendingLinks("valheim").catch(() => [] as string[]);
 let initRun: Promise<void> | null = null;
 
-function progressText(p: Progress): string | null {
-  if (p.stage === "done") return null;
-  const name = packageName(p.fullName) || p.fullName;
-  if (p.stage === "install") return `Installing ${name}…`;
-  const pct = p.total ? ` ${Math.round((p.done / p.total) * 100)}%` : "";
-  return `Downloading ${name}${pct}`;
-}
-
 export const useValheim = create<VStore>((set, get) => {
-  const applyInstall = (r: InstallResult) => {
-    set({ scan: r.scan, profile: r.profile });
-    if (r.errors.length) shell().toast("error", `Some packages failed: ${r.errors.join("; ")}`);
-  };
-
-  const runPlan = async (plan: Plan, title: string): Promise<boolean> => {
-    const p = get().profile;
-    if (!p) return false;
-    if (!plan.items.length) {
-      if (plan.missing.length) shell().toast("error", `Not found in any source: ${plan.missing.join(", ")}`);
-      else shell().toast("info", "Nothing to install.");
-      return false;
-    }
-    if (plan.items.length > 1 || plan.missing.length) {
-      const ok = await new Promise<boolean>((resolve) => set({ pendingPlan: { plan, title, resolve } }));
-      set({ pendingPlan: null });
-      if (!ok) return false;
-    }
-    const r = await shell().run("Installing…", () => vh.install(p.id, plan.items));
-    if (!r) return false;
-    applyInstall(r);
-    const n = plan.items.length;
-    shell().toast("success", n === 1 ? `Installed ${packageName(plan.items[0].fullName)} ${plan.items[0].version}.` : `Installed ${n} packages.`);
-    return true;
-  };
-
   const offerSource = async (link: string) => {
     const info = await shell().run("Checking the mod server…", () => vh.sourceLinkInfo(link));
     if (!info) return;
@@ -147,83 +85,50 @@ export const useValheim = create<VStore>((set, get) => {
     settings: null,
     profiles: [],
     profile: null,
-    scan: null,
     sources: [],
     dataDir: "",
-    selected: null,
-    search: "",
-    filter: "all",
-    pendingPlan: null,
 
     init: async () => {
       if (!listening) {
         listening = true;
-        listen<Progress>("vh-progress", (e) => {
-          const text = progressText(e.payload);
-          useShell.setState({ busy: text });
-        });
         listen<SourceStatus[]>("vh-sources", (e) => set({ sources: e.payload }));
       }
       // React runs mount effects twice in development; one load at a time.
       initRun ??= vh
         .init()
-        .then((d) => set({ ready: true, loadError: null, env: d.env, settings: d.settings, profiles: d.profiles, profile: d.profile, scan: d.scan, sources: d.sources, dataDir: d.dataDir }))
+        .then((d) => {
+          mods().show(d.profile.id, d.scan);
+          set({ ready: true, loadError: null, env: d.env, settings: d.settings, profiles: d.profiles, profile: d.profile, sources: d.sources, dataDir: d.dataDir });
+        })
         .catch((e) => set({ loadError: errorText(e) }))
         .finally(() => (initRun = null));
       await initRun;
     },
 
-    rescan: async (quiet) => {
-      const p = get().profile;
-      if (!p) return;
+    setProfiles: (profiles) => set((s) => ({ profiles, profile: withListedName(s.profile, profiles) })),
+    setProfile: (profile) => set({ profile }),
+    reloadProfiles: async (changed) => {
       try {
-        set({ scan: await vh.scan(p.id) });
+        const profiles = await api.profiles("valheim");
+        if (get().profile?.id !== changed) return set({ profiles });
+        const [profile, scan] = await Promise.all([vh.getProfile(changed), api.modsScan("valheim", changed)]);
+        mods().show(changed, scan);
+        set({ profiles, profile });
       } catch (e) {
-        if (!quiet) shell().toast("error", errorText(e));
+        shell().toast("error", errorText(e));
       }
     },
-    setScan: (scan) => set({ scan }),
-    select: (selected) => set({ selected }),
-    setSearch: (search) => set({ search }),
-    setFilter: (filter) => set({ filter }),
-    setProfiles: (profiles) => set({ profiles }),
-    setProfile: (profile) => set({ profile }),
 
     switchProfile: async (id) => {
-      const r = await shell().run("Switching profile…", () => vh.switchProfile(id));
+      const r = await shell().run("Switching profile…", async () => {
+        await api.switchProfile("valheim", id);
+        const [profile, scan] = await Promise.all([vh.getProfile(id), api.modsScan("valheim", id)]);
+        return { profile, scan };
+      });
       if (!r) return;
-      set({ profile: r.profile, profiles: r.profiles, scan: r.scan, selected: null, settings: get().settings && { ...get().settings!, activeProfile: id } });
+      mods().show(id, r.scan);
+      set({ profile: r.profile, settings: get().settings && { ...get().settings!, activeProfile: id } });
       shell().toast("success", `Switched to ${r.profile.name}.`);
-    },
-
-    setEnabled: async (keys, enabled) => {
-      const p = get().profile;
-      if (!p || !keys.length) return;
-      const scan = await shell().run(enabled ? "Turning on…" : "Turning off…", () => vh.setEnabled(p.id, keys, enabled));
-      if (scan) set({ scan });
-    },
-
-    remove: async (keys) => {
-      const p = get().profile;
-      if (!p || !keys.length) return;
-      const scan = await shell().run("Removing…", () => vh.remove(p.id, keys));
-      if (scan) set({ scan, selected: null });
-    },
-
-    install: async (requests, title = "Install") => {
-      const p = get().profile;
-      if (!p) return false;
-      const plan = await shell().run("Working out dependencies…", () => vh.plan(p.id, requests));
-      if (!plan) return false;
-      return runPlan(plan, title);
-    },
-
-    updateMods: async (keys) => {
-      const p = get().profile;
-      if (!p) return;
-      const plan = await shell().run("Checking for updates…", () => vh.planUpdates(p.id, keys ?? null));
-      if (!plan) return;
-      await runPlan(plan, keys?.length === 1 ? "Update" : "Update mods");
     },
 
     installLoader: async () => {
@@ -231,7 +136,7 @@ export const useValheim = create<VStore>((set, get) => {
       if (!p) return;
       const r = await shell().run("Installing BepInEx…", () => vh.installLoader(p.id));
       if (r) {
-        applyInstall(r);
+        mods().applyResult(r);
         if (!r.errors.length) shell().toast("success", "BepInEx is installed.");
       }
     },
@@ -245,7 +150,7 @@ export const useValheim = create<VStore>((set, get) => {
       try {
         let r;
         try {
-          r = await vh.launch(p.id, vanilla, false, join);
+          r = await api.launch("valheim", p.id, { vanilla, join });
         } catch (e) {
           const msg = errorText(e);
           if (!msg.startsWith(FOREIGN)) throw e;
@@ -258,7 +163,7 @@ export const useValheim = create<VStore>((set, get) => {
           );
           if (!ok) return;
           useShell.setState({ busy: label });
-          r = await vh.launch(p.id, vanilla, true, join);
+          r = await api.launch("valheim", p.id, { vanilla, join, replaceForeign: true });
         }
         for (const w of r.warnings) shell().toast("info", w);
         shell().toast("success", vanilla ? "Valheim is starting without mods." : `Valheim is starting with ${p.name}.`);
@@ -282,7 +187,7 @@ export const useValheim = create<VStore>((set, get) => {
       if (!p) return;
       try {
         const r = await vh.syncLinked(p.id);
-        set({ scan: r.scan });
+        mods().setScan(r.scan);
         if (r.synced.length) shell().toast("info", `Copied in the latest build of ${r.synced.join(", ")}.`);
       } catch (e) {
         if (!quiet) shell().toast("error", errorText(e));
@@ -303,12 +208,11 @@ export const useValheim = create<VStore>((set, get) => {
         if (!ok) continue;
         const r = await shell().run(`Installing ${info.name}…`, () => vh.installFile(p.id, path));
         if (r) {
-          applyInstall(r);
+          mods().applyResult(r);
           shell().toast("success", `Installed ${info.name}.`);
         }
       }
     },
-    applyResult: (r) => applyInstall(r),
 
     installNexus: async (modId, fileId, link) => {
       const p = get().profile;
@@ -316,9 +220,9 @@ export const useValheim = create<VStore>((set, get) => {
       try {
         useShell.setState({ busy: "Downloading from Nexus Mods…" });
         const r = await vh.nexusInstall(p.id, modId, fileId, link ?? null);
-        applyInstall(r);
-        const m = r.profile.mods.find((x) => x.nexus?.modId === modId);
-        shell().toast("success", `Installed ${m?.displayName ?? "the mod"} ${m?.version ?? ""} from Nexus Mods.`);
+        mods().applyResult(r);
+        const m = installedNexus(r.scan, modId);
+        shell().toast("success", `Installed ${m?.name ?? "the mod"} ${m?.version ?? ""} from Nexus Mods.`);
         return true;
       } catch (e) {
         const msg = errorText(e);
@@ -365,7 +269,8 @@ export const useValheim = create<VStore>((set, get) => {
     checkNexusUpdates: async () => {
       const p = get().profile;
       if (!p) return;
-      const ups = await shell().run("Checking Nexus Mods for updates…", () => vh.nexusUpdates(p.id));
+      const rows = mods().scan?.mods.filter((m) => m.fetch?.source === "nexus") ?? [];
+      const ups = await shell().run("Checking Nexus Mods for updates…", () => api.sourceUpdates("valheim", rows.map((m) => m.fetch!)));
       if (!ups) return;
       if (!ups.length) {
         shell().toast("success", "Your Nexus mods are up to date.");
@@ -373,11 +278,11 @@ export const useValheim = create<VStore>((set, get) => {
       }
       const ok = await confirmAction(
         `${ups.length} Nexus mod update${ups.length === 1 ? "" : "s"}`,
-        ups.map((u) => `${u.name} → ${u.version || "newer file"}`).join("\n"),
+        ups.map((u) => `${rows.find((m) => m.fetch!.id === u.current.id)?.name ?? u.current.id} → ${u.version || "newer file"}`).join("\n"),
         "Update",
       );
       if (!ok) return;
-      for (const u of ups) if (!(await get().installNexus(u.modId, u.fileId))) break;
+      for (const u of ups) if (!(await get().installNexus(Number(u.latest.id), Number(u.latest.version)))) break;
     },
 
     refreshSources: async (force) => {
@@ -390,6 +295,11 @@ export const useValheim = create<VStore>((set, get) => {
   };
 });
 
-export function profileHas(s: Pick<VStore, "profile">, fullName: string) {
-  return s.profile?.mods.find((m) => m.fullName.toLowerCase() === fullName.toLowerCase());
+export function installedPackage(scan: Scan | null, fullName: string) {
+  const n = fullName.toLowerCase();
+  return scan?.mods.find((m) => m.installedBy === "strata" && m.package.toLowerCase() === n);
+}
+
+export function installedNexus(scan: Scan | null, modId: number) {
+  return scan?.mods.find((m) => m.fetch?.source === "nexus" && m.fetch.id === String(modId));
 }

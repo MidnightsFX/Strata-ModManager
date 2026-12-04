@@ -1,36 +1,28 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Download, FolderOpen, Loader2, RefreshCw } from "lucide-react";
+import { FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { api, errorText } from "../../api";
 import { rw, type Settings } from "./api";
 import { formatDate } from "../../format";
 import { useRimWorld } from "./store";
 import { AppearanceSettings } from "../../components/AppearanceSettings";
+import { SteamCmdSettings } from "../../components/SteamCmdSettings";
 import { useShell } from "../../shell/store";
 
 const shell = () => useShell.getState();
 
-type PathKey = "gameDir" | "workshopDir" | "configDir" | "steamcmdPath";
+type PathKey = "gameDir" | "workshopDir" | "configDir";
 
 export function SettingsView() {
   const s = useRimWorld();
   const [draft, setDraft] = useState<Settings | null>(s.settings);
-  const [log, setLog] = useState<string[]>([]);
-  const [settingUp, setSettingUp] = useState(false);
   const [updatingRules, setUpdatingRules] = useState(false);
 
   useEffect(() => setDraft(s.settings), [s.settings]);
-  useEffect(() => {
-    const un = listen<{ line: string }>("steamcmd-line", (e) => setLog((l) => [...l.slice(-300), e.payload.line]));
-    return () => {
-      un.then((f) => f());
-    };
-  }, []);
 
   if (!draft || !s.settings) return null;
   const env = s.env;
-  const pathsChanged = (["gameDir", "workshopDir", "configDir", "steamcmdPath"] as PathKey[]).some(
+  const pathsChanged = (["gameDir", "workshopDir", "configDir"] as PathKey[]).some(
     (k) => (draft[k] ?? "") !== (s.settings![k] ?? ""),
   );
   const changed = JSON.stringify(draft) !== JSON.stringify(s.settings);
@@ -43,12 +35,12 @@ export function SettingsView() {
     if (pathsChanged) await s.init();
   };
 
-  const browse = async (key: PathKey, directory: boolean) => {
-    const picked = await openDialog({ directory, multiple: false, title: "Choose" });
+  const browse = async (key: PathKey) => {
+    const picked = await openDialog({ directory: true, multiple: false, title: "Choose" });
     if (typeof picked === "string") setDraft({ ...draft, [key]: picked });
   };
 
-  const pathField = (key: PathKey, label: string, detected: string | null | undefined, help: string, directory = true) => (
+  const pathField = (key: PathKey, label: string, detected: string | null | undefined, help: string) => (
     <div className="field">
       <div>
         <div className="field-label">{label}</div>
@@ -61,7 +53,7 @@ export function SettingsView() {
             placeholder={detected ? `Detected: ${detected}` : "Not found"}
             onChange={(e) => setDraft({ ...draft, [key]: e.target.value || null })}
           />
-          <button className="btn" onClick={() => browse(key, directory)}>
+          <button className="btn" onClick={() => browse(key)}>
             Browse…
           </button>
           {detected && (
@@ -74,19 +66,6 @@ export function SettingsView() {
       </div>
     </div>
   );
-
-  const setupSteamCmd = async () => {
-    setSettingUp(true);
-    setLog([]);
-    try {
-      s.setSteamCmd(await rw.steamcmdSetup());
-      shell().toast("success", "SteamCMD is ready.");
-    } catch (e) {
-      shell().toast("error", errorText(e));
-    } finally {
-      setSettingUp(false);
-    }
-  };
 
   const updateRules = async () => {
     setUpdatingRules(true);
@@ -240,29 +219,14 @@ export function SettingsView() {
             </div>
           </section>
 
-          <section className="settings-section">
-            <h2>SteamCMD</h2>
-            <div className="card" style={{ padding: "4px 16px 12px" }}>
-              <div className="field" style={{ borderBottom: 0 }}>
-                <div className="field-label">Status</div>
-                <div className="dim">
-                  {s.steamcmd?.installed ? "Ready" : "Not set up"} · downloads Workshop mods without subscribing to them.
-                </div>
-              </div>
-              {pathField("steamcmdPath", "SteamCMD program", s.steamcmd?.path, "Leave empty to use the copy this app sets up.", false)}
-              <div className="row" style={{ marginTop: 6 }}>
-                <button className="btn" onClick={setupSteamCmd} disabled={settingUp}>
-                  {settingUp ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                  {s.steamcmd?.installed ? "Update SteamCMD" : "Set up SteamCMD"}
-                </button>
-              </div>
-              {log.length > 0 && (
-                <div className="log" style={{ marginTop: 10 }}>
-                  {log.join("\n")}
-                </div>
-              )}
-            </div>
-          </section>
+          <SteamCmdSettings
+            card
+            purpose="downloads Workshop mods without subscribing to them."
+            onChange={(info, programChanged) => {
+              s.setSteamCmd(info);
+              if (programChanged) void s.init();
+            }}
+          />
         </div>
       </div>
     </>

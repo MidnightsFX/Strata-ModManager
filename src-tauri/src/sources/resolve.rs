@@ -6,17 +6,20 @@ use super::search::Have;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "PlanReason")]
 pub enum Reason {
     Requested,
     Dependency,
     Update,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PlanItem {
     pub full_name: String,
     pub version: String,
@@ -28,21 +31,24 @@ pub struct PlanItem {
     pub replaces: Option<String>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Plan {
     pub items: Vec<PlanItem>,
     /// Dependencies no source has.
     pub missing: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "InstallRequest")]
 pub struct Request {
     pub source: String,
     pub full_name: String,
     /// None for the newest.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub version: Option<String>,
 }
 

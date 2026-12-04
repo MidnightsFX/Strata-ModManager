@@ -1,18 +1,18 @@
 //! Following a modpack: checking for a new revision, showing what it would change in the
 //! profile, and applying the changes the subscriber chose.
 
-use super::commands::{emitter, ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_install_into, nexus_key, profile_dir, st, view, NexusFile, ProfileView, ProgressFn};
+use super::commands::{ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_install_into, nexus_source, profile_dir, NexusFile};
+use crate::common::mods::{emitter, InstalledBy, ModRef, ProgressFn};
 use super::install::{self, is_loader, loader_present};
-use super::modpack::{self, Definition, FileAction, ModAction, ModRef, Origin, PackLink, PackSource, Plan, Texts, NEXUS};
+use super::modpack::{self, Definition, FileAction, ModAction, NexusPending, Origin, PackApplied, PackLink, PackLinkInfo, PackMod, PackServer, PackSource, PackStatus, Plan, Texts, NEXUS};
 use super::profile::{self, VProfile};
-use super::{packages, process, scan, ValheimState, COMMUNITY};
+use super::{process, scan, ValheimState, COMMUNITY};
+use crate::sources::packages;
 use crate::formats::cfg;
-use crate::sources::index::split_dependency;
 use crate::sources::modhost::{self, PackRef};
-use crate::sources::nexus;
+use crate::sources::{Acquire, ModSource};
 use crate::sources::resolve::{self, Request};
-use crate::util::{blocking, Ctx, Res};
-use serde::{Deserialize, Serialize};
+use crate::util::{Ctx, Res};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -94,15 +94,15 @@ fn needs(st: &ValheimState, dir: &Path, p: &VProfile, remote: &Definition) -> Ha
             out.insert(m.name.to_lowercase(), v.deps.iter().map(|(id, _)| idx.name(*id).to_lowercase()).collect());
         }
     }
-    for row in scan::scan(dir, p).mods.into_iter().filter(|m| m.managed) {
-        let deps = row.dependencies.iter().filter_map(|d| split_dependency(d)).map(|(n, _)| n.to_lowercase()).collect();
-        out.entry(row.full_name.to_lowercase()).or_insert(deps);
+    for row in scan::scan(dir, p).mods.into_iter().filter(|m| m.installed_by == InstalledBy::Strata) {
+        let deps = row.dependencies.iter().filter(|d| d.version.is_some()).map(|d| d.key.to_lowercase()).collect();
+        out.entry(row.package.to_lowercase()).or_insert(deps);
     }
     out
 }
 
 fn plan_for(st: &ValheimState, p: &VProfile, link: &PackLink, remote: &Definition) -> Res<Plan> {
-    let dir = profile_dir(st, &p.id)?;
+    let dir = profile_dir(st, &p.header.id)?;
     let blobs: HashMap<String, String> = link.base.config.iter().chain(&remote.config).filter_map(|f| Some((f.sha256.clone(), modpack::read_blob(&st.data_dir, &f.sha256)?))).collect();
     let local: HashMap<String, String> = remote
         .config
@@ -120,15 +120,6 @@ fn plan_for(st: &ValheimState, p: &VProfile, link: &PackLink, remote: &Definitio
     Ok(plan)
 }
 
-/// A modpack mod that needs a download through the Nexus Mods site.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NexusPending {
-    name: String,
-    mod_id: u64,
-    file_id: u64,
-}
-
 #[derive(Default)]
 struct Report {
     problems: Vec<String>,
@@ -140,7 +131,7 @@ struct Report {
 /// is offered again next time; one the subscriber declined is not.
 fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<String, bool>>, progress: ProgressFn) -> Res<Report> {
     let p = profile::load(&st.data_dir, id)?;
-    let link = p.modpack.clone().ok_or("This profile does not follow a modpack.")?;
+    let link = p.header.modpack.clone().ok_or("This profile does not follow a modpack.")?;
     ensure_indexes(st);
     let plan = plan_for(st, &p, &link, &remote.definition)?;
     let defaults = plan.defaults();
@@ -150,7 +141,7 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
         None => defaults,
     };
     let take = |id: &str| choices.get(id).copied().unwrap_or(false);
-    let r: HashMap<String, &ModRef> = remote.definition.mods.iter().map(|m| (m.key(), m)).collect();
+    let r: HashMap<String, &PackMod> = remote.definition.mods.iter().map(|m| (m.key(), m)).collect();
     let mut report = Report::default();
     let mut failed_mods: HashSet<String> = HashSet::new();
     let mut failed_files: HashSet<String> = HashSet::new();
@@ -158,7 +149,7 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
     let sources = st.sources();
     let indexes = st.indexes();
     let mut requests: Vec<Request> = Vec::new();
-    let mut from_nexus: Vec<&ModRef> = Vec::new();
+    let mut from_nexus: Vec<&PackMod> = Vec::new();
     let mut removals: Vec<&str> = Vec::new();
     for c in plan.mods.iter().filter(|c| take(&c.id)) {
         if c.action == ModAction::Remove {
@@ -214,16 +205,14 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
     }
     let fetched = fetch_items(st, &items.items, progress)?;
     let mut nexus_files: Vec<(String, Res<NexusFile>)> = Vec::new();
-    if !from_nexus.is_empty() {
-        let premium = nexus_key(st).and_then(|k| Ok((nexus::validate(&k)?.premium, k)));
-        for m in from_nexus {
-            let (Some(mod_id), Some(file_id)) = (m.mod_id, m.file_id) else { continue };
-            match &premium {
-                Ok((true, key)) => nexus_files.push((m.key(), nexus_fetch(st, key, mod_id, file_id, None, progress))),
-                _ => {
-                    report.nexus.push(NexusPending { name: m.label().to_string(), mod_id, file_id });
-                    failed_mods.insert(m.key());
-                }
+    let nexus_src = nexus_source(st);
+    for m in from_nexus {
+        let (Some(mod_id), Some(file_id)) = (m.mod_id, m.file_id) else { continue };
+        match nexus_src.acquire(&ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string()))) {
+            Ok(Acquire::Download { url }) => nexus_files.push((m.key(), nexus_fetch(st, mod_id, file_id, &url, progress))),
+            _ => {
+                report.nexus.push(NexusPending { name: m.label().to_string(), mod_id, file_id });
+                failed_mods.insert(m.key());
             }
         }
     }
@@ -289,10 +278,10 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
             failed_files.insert(f.path.clone());
         }
     }
-    let mut link = p.modpack.clone().unwrap_or(link);
+    let mut link = p.header.modpack.clone().unwrap_or(link);
     link.base = modpack::next_base(&link.base, &remote.definition, &failed_mods, &failed_files);
     link.applied = remote.revision.clone();
-    p.modpack = Some(link);
+    p.header.modpack = Some(link);
     profile::save(&st.data_dir, &mut p)?;
     remove_unused_blobs(st, &remote.definition);
     Ok(report)
@@ -303,7 +292,7 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
 fn remove_unused_blobs(st: &ValheimState, current: &Definition) {
     let mut used: HashSet<String> = current.config.iter().map(|f| f.sha256.clone()).collect();
     for p in profile::list(&st.data_dir) {
-        used.extend(p.modpack.into_iter().flat_map(|l| l.base.config).map(|f| f.sha256));
+        used.extend(p.header.modpack.into_iter().flat_map(|l| l.base.config).map(|f| f.sha256));
     }
     let Ok(files) = fs::read_dir(modpack::blob_path(&st.data_dir, "")) else { return };
     for f in files.flatten() {
@@ -314,32 +303,6 @@ fn remove_unused_blobs(st: &ValheimState, current: &Definition) {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PackStatus {
-    origin: Origin,
-    author: bool,
-    applied: String,
-    auto: bool,
-    mirror: bool,
-    /// Keys of the mods the modpack names.
-    members: Vec<String>,
-    /// The newest revision, when it could be checked.
-    latest: Option<String>,
-    /// What applying the newest revision would change.
-    plan: Plan,
-    /// Each change's default choice.
-    choices: HashMap<String, bool>,
-    /// The subscriber and the modpack changed something alike: the update is not applied
-    /// without asking.
-    conflicts: bool,
-    error: Option<String>,
-    /// Valheim is running with the profile, so nothing can be applied now.
-    in_use: bool,
-    /// Mod sources the newest revision uses that Strata does not have.
-    missing_sources: Vec<PackSource>,
-}
-
 /// The custom sources a definition's mods come from that are not among Strata's sources.
 fn missing_sources(st: &ValheimState, d: &Definition) -> Vec<PackSource> {
     let mine: Vec<_> = st.all_sources().into_iter().map(|(s, _)| s).collect();
@@ -347,14 +310,14 @@ fn missing_sources(st: &ValheimState, d: &Definition) -> Vec<PackSource> {
 }
 
 fn status(st: &ValheimState, p: &VProfile, link: &PackLink) -> PackStatus {
-    let dir = profile_dir(st, &p.id).ok();
+    let dir = profile_dir(st, &p.header.id).ok();
     let mut s = PackStatus {
         origin: link.origin.clone(),
         author: link.author,
         applied: link.applied.clone(),
         auto: link.auto,
         mirror: link.mirror,
-        members: link.base.mods.iter().map(ModRef::key).collect(),
+        members: link.base.mods.iter().map(PackMod::key).collect(),
         latest: None,
         plan: Plan::default(),
         choices: HashMap::new(),
@@ -380,43 +343,21 @@ fn status(st: &ValheimState, p: &VProfile, link: &PackLink) -> PackStatus {
     s
 }
 
-/// The profile's modpack and what its newest revision would change (None when it follows none).
-#[tauri::command]
-pub async fn valheim_pack_check(app: AppHandle, id: String) -> Res<Option<PackStatus>> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        Ok(p.modpack.as_ref().filter(|l| !l.author).map(|l| status(&st, &p, l)))
-    })
-    .await
+pub(super) fn pack_check(st: &ValheimState, id: &str) -> Res<Option<PackStatus>> {
+    let p = profile::load(&st.data_dir, id)?;
+    Ok(p.header.modpack.as_ref().filter(|l| !l.author).map(|l| status(st, &p, l)))
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Applied {
-    view: ProfileView,
-    /// Changes that did not work, with why; they are offered again next time.
-    problems: Vec<String>,
-    /// Nexus Mods files to download through the site (no Premium account).
-    nexus: Vec<NexusPending>,
+fn applied(id: &str, report: Report) -> PackApplied {
+    PackApplied { profile: id.to_string(), problems: report.problems, nexus: report.nexus }
 }
 
-fn applied(st: &ValheimState, id: &str, report: Report) -> Res<Applied> {
-    Ok(Applied { view: view(st, profile::load(&st.data_dir, id)?)?, problems: report.problems, nexus: report.nexus })
-}
-
-/// Applies a revision with the subscriber's choices (change id -> take it).
-#[tauri::command]
-pub async fn valheim_pack_apply(app: AppHandle, id: String, revision: String, choices: HashMap<String, bool>) -> Res<Applied> {
-    blocking(move || {
-        let st = st(&app);
-        let p = profile::load(&st.data_dir, &id)?;
-        let origin = p.modpack.as_ref().ok_or("This profile does not follow a modpack.")?.origin.clone();
-        let remote = fetch_remote(&st, &origin, &revision)?;
-        let report = apply(&st, &id, &remote, Some(&choices), &emitter(&app))?;
-        applied(&st, &id, report)
-    })
-    .await
+pub(super) fn pack_apply(app: &AppHandle, st: &ValheimState, id: &str, revision: &str, choices: &HashMap<String, bool>) -> Res<PackApplied> {
+    let p = profile::load(&st.data_dir, id)?;
+    let origin = p.header.modpack.as_ref().ok_or("This profile does not follow a modpack.")?.origin.clone();
+    let remote = fetch_remote(st, &origin, revision)?;
+    let report = apply(st, id, &remote, Some(choices), &emitter(app))?;
+    Ok(applied(id, report))
 }
 
 /// A new profile following a modpack, with its newest revision applied.
@@ -425,130 +366,47 @@ fn subscribe(st: &ValheimState, origin: Origin, name: &str, progress: ProgressFn
     let remote = fetch_remote(st, &origin, &revision)?;
     let mut p = profile::create(&st.data_dir, name)?;
     let base = Definition { format: modpack::FORMAT, community: COMMUNITY.into(), ..Default::default() };
-    p.modpack = Some(PackLink { origin, author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] });
+    p.header.modpack = Some(PackLink { origin, author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] });
     profile::save(&st.data_dir, &mut p)?;
-    let report = apply(st, &p.id, &remote, None, progress)?;
-    Ok((p.id, report))
+    let report = apply(st, &p.header.id, &remote, None, progress)?;
+    Ok((p.header.id, report))
 }
 
-#[tauri::command]
-pub async fn valheim_pack_subscribe(app: AppHandle, origin: Origin, name: String) -> Res<Applied> {
-    blocking(move || {
-        let st = st(&app);
-        if let Origin::Modhost(r) = &origin {
-            modhost::check(r)?;
+pub(super) fn pack_subscribe(app: &AppHandle, st: &ValheimState, origin: Origin, name: &str) -> Res<PackApplied> {
+    if let Origin::Modhost(r) = &origin {
+        modhost::check(r)?;
+    }
+    let (id, report) = subscribe(st, origin, name, &emitter(app))?;
+    Ok(applied(&id, report))
+}
+
+pub(super) fn pack_link_info(st: &ValheimState, link: &str) -> Res<PackLinkInfo> {
+    let r = modhost::parse_pack_link(link)?;
+    if r.community != COMMUNITY {
+        return Err(format!("That modpack is for {}, not Valheim.", r.community));
+    }
+    let summary = modhost::summary(&r)?;
+    let origin = Origin::Modhost(r.clone());
+    let missing = match summary.latest_revision {
+        0 => vec![],
+        n => missing_sources(st, &modhost_revision(st, &r, &n.to_string())?),
+    };
+    let following = profile::list(&st.data_dir).into_iter().filter(|p| p.header.modpack.as_ref().is_some_and(|l| l.origin == origin)).map(|p| p.header.name).collect();
+    Ok(PackLinkInfo { origin, summary, missing_sources: missing, following })
+}
+
+pub(super) fn pack_servers(st: &ValheimState) -> Vec<PackServer> {
+    let mut custom: Vec<(String, String)> = Vec::new();
+    for (c, on) in st.all_sources() {
+        let server = c.api_base.trim_end_matches('/').to_string();
+        if on && ![crate::sources::THUNDERSTORE, crate::sources::HEXIUM].contains(&c.id.as_str()) && !custom.iter().any(|(s, _)| s.eq_ignore_ascii_case(&server)) {
+            custom.push((server, c.name));
         }
-        let (id, report) = subscribe(&st, origin, &name, &emitter(&app))?;
-        applied(&st, &id, report)
+    }
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = custom.into_iter().map(|(server, name)| s.spawn(move || PackServer { total: modhost::list(&server, COMMUNITY, "", 1).ok().map(|l| l.total), server, name })).collect();
+        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
     })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PackLinkInfo {
-    origin: Origin,
-    summary: modhost::Summary,
-    /// Mod sources the modpack uses that Strata does not have yet.
-    missing_sources: Vec<PackSource>,
-    /// Profiles that follow it already.
-    following: Vec<String>,
-}
-
-/// What a modpack link or page address points at.
-#[tauri::command]
-pub async fn valheim_pack_link_info(app: AppHandle, link: String) -> Res<PackLinkInfo> {
-    blocking(move || {
-        let st = st(&app);
-        let r = modhost::parse_pack_link(&link)?;
-        if r.community != COMMUNITY {
-            return Err(format!("That modpack is for {}, not Valheim.", r.community));
-        }
-        let summary = modhost::summary(&r)?;
-        let origin = Origin::Modhost(r.clone());
-        let missing = match summary.latest_revision {
-            0 => vec![],
-            n => missing_sources(&st, &modhost_revision(&st, &r, &n.to_string())?),
-        };
-        let following = profile::list(&st.data_dir).into_iter().filter(|p| p.modpack.as_ref().is_some_and(|l| l.origin == origin)).map(|p| p.name).collect();
-        Ok(PackLinkInfo { origin, summary, missing_sources: missing, following })
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PackServer {
-    server: String,
-    name: String,
-    /// How many modpacks it has; None when it is not a Strata Mod Host server or did not answer.
-    total: Option<usize>,
-}
-
-/// The turned-on mod sources that are Strata Mod Host servers, with how many modpacks each has.
-#[tauri::command]
-pub async fn valheim_pack_servers(app: AppHandle) -> Res<Vec<PackServer>> {
-    blocking(move || {
-        let st = st(&app);
-        let mut custom: Vec<(String, String)> = Vec::new();
-        for (c, on) in st.all_sources() {
-            let server = c.api_base.trim_end_matches('/').to_string();
-            if on && ![crate::sources::THUNDERSTORE, crate::sources::HEXIUM].contains(&c.id.as_str()) && !custom.iter().any(|(s, _)| s.eq_ignore_ascii_case(&server)) {
-                custom.push((server, c.name));
-            }
-        }
-        let out = std::thread::scope(|s| {
-            let jobs: Vec<_> = custom.into_iter().map(|(server, name)| s.spawn(move || PackServer { total: modhost::list(&server, COMMUNITY, "", 1).ok().map(|l| l.total), server, name })).collect();
-            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
-        });
-        Ok(out)
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowseQuery {
-    server: String,
-    text: String,
-    page: usize,
-}
-
-#[tauri::command]
-pub async fn valheim_pack_browse(query: BrowseQuery) -> Res<modhost::Listing> {
-    blocking(move || {
-        crate::sources::check_url(&query.server)?;
-        modhost::list(&query.server, COMMUNITY, &query.text, query.page)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn valheim_pack_set_options(app: AppHandle, id: String, auto: bool, mirror: bool) -> Res<()> {
-    blocking(move || {
-        let st = st(&app);
-        let _ops = st.lock_ops();
-        let mut p = profile::load(&st.data_dir, &id)?;
-        let link = p.modpack.as_mut().ok_or("This profile does not follow a modpack.")?;
-        link.auto = auto;
-        link.mirror = mirror;
-        profile::save(&st.data_dir, &mut p)
-    })
-    .await
-}
-
-/// Stops following the modpack; the profile keeps its mods and settings.
-#[tauri::command]
-pub async fn valheim_pack_unlink(app: AppHandle, id: String) -> Res<VProfile> {
-    blocking(move || {
-        let st = st(&app);
-        let _ops = st.lock_ops();
-        let mut p = profile::load(&st.data_dir, &id)?;
-        p.modpack = None;
-        profile::save(&st.data_dir, &mut p)?;
-        Ok(p)
-    })
-    .await
 }
 
 #[cfg(test)]
@@ -644,7 +502,7 @@ mod tests {
 
         st.set_index(listing(&st, &[r2.clone(), r1.clone()]));
         let p = profile::load(&st.data_dir, &id).unwrap();
-        let s = status(&st, &p, p.modpack.as_ref().unwrap());
+        let s = status(&st, &p, p.header.modpack.as_ref().unwrap());
         assert_eq!(s.error, None);
         assert_eq!(s.latest.as_deref(), Some("2.0.0"));
         let changes: Vec<(&str, ModAction)> = s.plan.mods.iter().map(|c| (c.key.as_str(), c.action)).collect();
@@ -653,7 +511,7 @@ mod tests {
         assert!(!s.conflicts);
         let mut choices = s.choices.clone();
         choices.insert("mod:o-c".into(), false);
-        let remote = fetch_remote(&st, &p.modpack.as_ref().unwrap().origin, "2.0.0").unwrap();
+        let remote = fetch_remote(&st, &p.header.modpack.as_ref().unwrap().origin, "2.0.0").unwrap();
         let report = apply(&st, &id, &remote, Some(&choices), &noop).unwrap();
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(mods(&st, &id), [m("Me-Mine", "1.0.0", true), m("Me-Pack", "2.0.0", true), m("O-A", "2.0.0", false), m("denikson-BepInExPack_Valheim", "5.4.0", true)]);
@@ -663,12 +521,12 @@ mod tests {
         assert_eq!((cfg::get(&text, "G", "A").as_deref(), cfg::get(&text, "G", "B").as_deref()), (Some("2"), Some("9")));
 
         let p = profile::load(&st.data_dir, &id).unwrap();
-        assert_eq!(p.modpack.as_ref().unwrap().applied, "2.0.0");
-        let s = status(&st, &p, p.modpack.as_ref().unwrap());
+        assert_eq!(p.header.modpack.as_ref().unwrap().applied, "2.0.0");
+        let s = status(&st, &p, p.header.modpack.as_ref().unwrap());
         assert!(s.plan.mods.is_empty() && s.plan.files.is_empty(), "declined and applied changes are not offered again: {:?}", s.plan);
 
         let mut p = profile::load(&st.data_dir, &id).unwrap();
-        p.modpack.as_mut().unwrap().mirror = true;
+        p.header.modpack.as_mut().unwrap().mirror = true;
         profile::save(&st.data_dir, &mut p).unwrap();
         let report = apply(&st, &id, &remote, None, &noop).unwrap();
         assert!(report.problems.is_empty(), "{:?}", report.problems);
@@ -721,12 +579,12 @@ mod live {
         let origin = Origin::Package { source: "thunderstore".into(), full_name: full_name.clone() };
         let mut p = profile::create(&st.data_dir, &format!("Pack {}", crate::util::now())).unwrap();
         let base = Definition { format: modpack::FORMAT, community: COMMUNITY.into(), ..Default::default() };
-        p.modpack = Some(PackLink { origin: origin.clone(), author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] });
+        p.header.modpack = Some(PackLink { origin: origin.clone(), author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] });
         profile::save(&st.data_dir, &mut p).unwrap();
         let r_old = fetch_remote(&st, &origin, &old).unwrap();
-        let report = apply(&st, &p.id, &r_old, None, &noop).unwrap();
+        let report = apply(&st, &p.header.id, &r_old, None, &noop).unwrap();
         println!("applied {old}: problems {:?}", report.problems);
-        let dir = profile_dir(&st, &p.id).unwrap();
+        let dir = profile_dir(&st, &p.header.id).unwrap();
         assert!(loader_present(&dir));
 
         let edited = r_old.definition.config.iter().filter(|f| f.path.ends_with(".cfg")).find_map(|f| {
@@ -740,8 +598,8 @@ mod live {
         });
         println!("edited setting: {edited:?}");
 
-        let p = profile::load(&st.data_dir, &p.id).unwrap();
-        let s = status(&st, &p, p.modpack.as_ref().unwrap());
+        let p = profile::load(&st.data_dir, &p.header.id).unwrap();
+        let s = status(&st, &p, p.header.modpack.as_ref().unwrap());
         assert_eq!(s.error, None);
         for c in &s.plan.mods {
             println!("  {:?} {} {:?} -> {:?} enabled {:?} conflict {}", c.action, c.name, c.local, c.version, c.enabled, c.conflict);
@@ -750,10 +608,10 @@ mod live {
             println!("  {:?} {} ({} settings, conflict {})", f.action, f.path, f.settings.len(), f.conflict);
         }
         let r_new = fetch_remote(&st, &origin, &new).unwrap();
-        let report = apply(&st, &p.id, &r_new, Some(&s.choices), &noop).unwrap();
+        let report = apply(&st, &p.header.id, &r_new, Some(&s.choices), &noop).unwrap();
         println!("applied {new}: problems {:?}", report.problems);
-        let p = profile::load(&st.data_dir, &p.id).unwrap();
-        assert_eq!(p.modpack.as_ref().unwrap().applied, new);
+        let p = profile::load(&st.data_dir, &p.header.id).unwrap();
+        assert_eq!(p.header.modpack.as_ref().unwrap().applied, new);
         let have: HashMap<String, &str> = p.mods.iter().map(|m| (m.full_name.to_lowercase(), m.version.as_str())).collect();
         for m in &r_new.definition.mods {
             let offered = st.index("thunderstore").and_then(|i| i.get(&m.name).map(|pkg| pkg.versions.iter().any(|v| *v.number == m.version))).unwrap_or(false);
@@ -772,7 +630,7 @@ mod live {
                 assert_eq!(now.as_deref(), Some(value.as_str()), "the subscriber's edit is kept");
             }
         }
-        let again = status(&st, &p, p.modpack.as_ref().unwrap());
+        let again = status(&st, &p, p.header.modpack.as_ref().unwrap());
         assert!(again.plan.mods.is_empty() && again.plan.files.is_empty(), "nothing left: {:?}", again.plan);
         fs::write(dir.join("valheim-autotest.txt"), "Test profile made by the Strata modpack live test.\n").unwrap();
         println!("profile folder: {}", dir.display());

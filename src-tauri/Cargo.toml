@@ -33,6 +33,8 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 ammonia = "4"
 serde_yaml_ng = "0.10"
 sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate"] }
+# TypeScript types for the UI, written to src/bindings by `cargo test`.
+ts-rs = { version = "12", features = ["serde-json-impl"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

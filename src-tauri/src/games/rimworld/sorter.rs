@@ -10,7 +10,8 @@
 //! When rules contradict each other, the weakest rule in the loop is dropped and reported
 //! instead of the sort failing.
 
-use crate::games::rimworld::model::{Catalog, ModInfo};
+use crate::common::mods::ModRow;
+use crate::games::rimworld::model::Catalog;
 use crate::games::rimworld::game::OFFICIAL_IDS;
 use crate::games::rimworld::rules::Rules;
 use crate::games::rimworld::settings::SortMethod;
@@ -37,16 +38,7 @@ pub const TIER_ONE: [&str; 13] = [
     "vanillaexpanded.backgrounds",
 ];
 
-/// Where a rule came from. Later variants are stronger and win when rules conflict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Hash)]
-#[serde(rename_all = "camelCase")]
-pub enum RuleSource {
-    Community,
-    Dependency,
-    About,
-    User,
-    Builtin,
-}
+pub use crate::common::mods::RuleSource;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Edge {
@@ -56,9 +48,9 @@ pub struct Edge {
 }
 
 /// The key used for rule lookups: the package id without the game's `_steam` suffix.
-pub fn rule_key<'a>(id: &'a str, m: Option<&'a ModInfo>) -> std::borrow::Cow<'a, str> {
+pub fn rule_key<'a>(id: &'a str, m: Option<&'a ModRow>) -> std::borrow::Cow<'a, str> {
     match m {
-        Some(m) if m.id != m.package_id.to_lowercase() => std::borrow::Cow::Owned(m.package_id.to_lowercase()),
+        Some(m) if m.key != m.package.to_lowercase() => std::borrow::Cow::Owned(m.package.to_lowercase()),
         _ => std::borrow::Cow::Borrowed(id),
     }
 }
@@ -101,7 +93,7 @@ pub fn build_edges(ids: &[String], catalog: &Catalog, rules: &Rules) -> Vec<Edge
         let m = catalog.get(id);
         if let Some(m) = m {
             for d in &m.dependencies {
-                let found = std::iter::once(&d.id).chain(d.alternatives.iter()).find_map(|c| pos.get(c));
+                let found = std::iter::once(&d.key).chain(d.alternatives.iter()).find_map(|c| pos.get(c));
                 add(found, Some(i), RuleSource::Dependency);
             }
             for x in &m.load_after {
@@ -309,38 +301,43 @@ fn longest_increasing_run(seq: &[usize]) -> usize {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::games::rimworld::model::{Dependency, ModSource};
+    use crate::common::mods::{Dependency, InstalledBy};
     use crate::games::rimworld::rules::Rule;
 
-    pub fn m(id: &str, name: &str) -> ModInfo {
-        ModInfo {
-            id: id.into(),
-            package_id: id.into(),
+    pub fn m(id: &str, name: &str) -> ModRow {
+        ModRow {
+            key: id.into(),
+            package: id.into(),
             name: name.into(),
             authors: vec![],
             description: String::new(),
-            url: None,
-            mod_version: None,
-            supported_versions: vec!["1.7".into()],
-            supports_current: true,
-            source: ModSource::Workshop,
-            path: String::new(),
-            folder: String::new(),
-            workshop_id: None,
-            preview: None,
+            website: None,
+            version: None,
+            latest: None,
+            fetch: None,
+            installed_by: InstalledBy::Steam,
+            enabled: true,
+            deprecated: false,
             icon: None,
+            preview: None,
+            folders: vec![],
+            files: vec![],
             dependencies: vec![],
             load_after: vec![],
             load_before: vec![],
             incompatible_with: vec![],
-            time_updated: None,
+            supported_versions: vec!["1.7".into()],
+            supports_current: true,
+            installed_at: None,
+            updated: None,
             size: None,
+            linked_path: None,
             problem: None,
         }
     }
 
     pub fn dep(id: &str) -> Dependency {
-        Dependency { id: id.into(), ..Default::default() }
+        Dependency { key: id.into(), ..Default::default() }
     }
 
     fn ids(v: &[&str]) -> Vec<String> {
@@ -351,11 +348,11 @@ pub(crate) mod tests {
         let mut harmony = m("brrainz.harmony", "Harmony");
         harmony.load_before = vec!["ludeon.rimworld".into()];
         let mut core = m("ludeon.rimworld", "Core");
-        core.source = ModSource::Core;
+        core.installed_by = InstalledBy::Game;
         let mut biotech = m("ludeon.rimworld.biotech", "Biotech");
-        biotech.source = ModSource::Dlc;
+        biotech.installed_by = InstalledBy::Game;
         let mut royalty = m("ludeon.rimworld.royalty", "Royalty");
-        royalty.source = ModSource::Dlc;
+        royalty.installed_by = InstalledBy::Game;
         let hugslib = m("unlimitedhugs.hugslib", "HugsLib");
         let mut alpha = m("a.alpha", "Alpha");
         alpha.dependencies = vec![dep("z.zeta")];
@@ -421,7 +418,7 @@ pub(crate) mod tests {
         let mut cat = catalog();
         let mut zeta = m("z.zeta", "Zeta");
         zeta.load_after = vec!["a.alpha".into()]; // About rule contradicts alpha's dependency
-        cat = Catalog::new(cat.mods.into_iter().filter(|x| x.id != "z.zeta").chain([zeta]).collect());
+        cat = Catalog::new(cat.mods.into_iter().filter(|x| x.key != "z.zeta").chain([zeta]).collect());
         let r = sort(&ids(&["a.alpha", "z.zeta"]), &cat, &rules(), SortMethod::Alphabetical);
         assert_eq!(r.ignored.len(), 1);
         assert_eq!(r.ignored[0].source, RuleSource::Dependency);
@@ -438,8 +435,8 @@ pub(crate) mod tests {
     fn steam_suffix_resolves() {
         let mut cat = catalog().mods;
         let mut dup = m("z.zeta_steam", "Zeta (Workshop)");
-        dup.package_id = "Z.Zeta".into();
-        cat.retain(|x| x.id != "z.zeta");
+        dup.package = "Z.Zeta".into();
+        cat.retain(|x| x.key != "z.zeta");
         cat.push(dup);
         let cat = Catalog::new(cat);
         let r = sort(&ids(&["a.alpha", "z.zeta_steam"]), &cat, &rules(), SortMethod::KeepOrder);

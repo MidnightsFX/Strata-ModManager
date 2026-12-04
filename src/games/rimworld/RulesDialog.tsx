@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { errorText } from "../../api";
-import { rw, type ModInfo, type Rule } from "./api";
+import { rw, type ModRow, type Rule } from "./api";
 import { useRimWorld } from "./store";
 import { useShell } from "../../shell/store";
 import { Modal } from "../../components/ui";
@@ -9,21 +9,21 @@ import { Modal } from "../../components/ui";
 const EMPTY: Rule = { loadAfter: [], loadBefore: [], incompatibleWith: [], loadTop: false, loadBottom: false };
 
 /** Edits the user's own load order rule for one mod (stored in userRules.json). */
-export function RulesDialog({ mod, onClose }: { mod: ModInfo; onClose: () => void }) {
+export function RulesDialog({ mod, onClose }: { mod: ModRow; onClose: () => void }) {
   const mods = useRimWorld((s) => s.mods);
   const byId = useRimWorld((s) => s.byId);
   const setRules = useRimWorld((s) => s.setRules);
   const toast = useShell((s) => s.toast);
   const [rule, setRule] = useState<Rule | null>(null);
-  const key = mod.packageId.toLowerCase();
+  const key = mod.package.toLowerCase();
 
   useEffect(() => {
     rw.getUserRule(key).then(setRule, (e) => toast("error", errorText(e)));
   }, [key, toast]);
 
   const options = useMemo(
-    () => mods.filter((m) => m.id !== mod.id).map((m) => ({ id: m.packageId.toLowerCase(), name: m.name })),
-    [mods, mod.id],
+    () => mods.filter((m) => m.key !== mod.key).map((m) => ({ id: m.package.toLowerCase(), name: m.name })),
+    [mods, mod.key],
   );
 
   if (!rule) return null;

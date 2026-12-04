@@ -3,7 +3,8 @@
 
 use super::game::LaunchOptions;
 use super::server::ServerOptions;
-use crate::common::profiles::{self as store, profile_file};
+use crate::common::mods::{ModRef, NEXUS};
+use crate::common::profiles::{self as store, ProfileFile, ProfileHeader};
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -51,56 +52,41 @@ pub struct InstalledMod {
     pub files: Vec<String>,
 }
 
+impl InstalledMod {
+    /// Where it can be fetched again; none for a local mod.
+    pub fn fetch(&self) -> Option<ModRef> {
+        match self.source.as_str() {
+            "local" => None,
+            NEXUS => self.nexus.as_ref().map(|n| ModRef::new(NEXUS, &n.mod_id.to_string(), Some(n.file_id.to_string()))),
+            source => Some(ModRef::new(source, &self.full_name, Some(self.version.clone()))),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VProfile {
-    pub id: String,
-    pub name: String,
+    #[serde(flatten)]
+    pub header: ProfileHeader,
     pub mods: Vec<InstalledMod>,
     pub launch: LaunchOptions,
     pub server: ServerOptions,
-    pub notes: String,
-    pub created: i64,
-    pub modified: i64,
-    pub last_launched: Option<i64>,
-    /// The Gale or r2modman profile folder it was copied from.
-    pub imported_from: Option<String>,
-    /// The modpack the profile follows or publishes. A copy of the profile is not linked.
-    pub modpack: Option<super::modpack::PackLink>,
+}
+
+impl ProfileFile for VProfile {
+    fn header(&self) -> &ProfileHeader {
+        &self.header
+    }
+    fn header_mut(&mut self) -> &mut ProfileHeader {
+        &mut self.header
+    }
 }
 
 impl VProfile {
     pub fn get(&self, full_name: &str) -> Option<&InstalledMod> {
         self.mods.iter().find(|m| m.full_name.eq_ignore_ascii_case(full_name))
     }
-
-    pub fn summary(&self) -> VProfileSummary {
-        VProfileSummary {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            mod_count: self.mods.len(),
-            modified: self.modified,
-            last_launched: self.last_launched,
-            modpack: self.modpack.as_ref().map(|l| l.origin.clone()),
-            publishes: self.modpack.as_ref().is_some_and(|l| l.author),
-        }
-    }
 }
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VProfileSummary {
-    pub id: String,
-    pub name: String,
-    pub mod_count: usize,
-    pub modified: i64,
-    pub last_launched: Option<i64>,
-    pub modpack: Option<super::modpack::Origin>,
-    /// The profile is the one its modpack is published from.
-    pub publishes: bool,
-}
-
-profile_file!(VProfile);
 
 pub use store::{delete, path};
 
@@ -116,10 +102,6 @@ pub fn save(data: &Path, p: &mut VProfile) -> Res<()> {
     store::save(data, p)
 }
 
-pub fn rename(data: &Path, id: &str, name: &str) -> Res<VProfile> {
-    store::rename(data, id, name)
-}
-
 /// Makes an empty profile folder. The mod loader is installed separately.
 pub fn create(data: &Path, name: &str) -> Res<VProfile> {
     store::create(data, name, |_: &mut VProfile, folder| fs::create_dir_all(folder.join("BepInEx")).ctx(|| "Could not create the profile folder".to_string()))
@@ -129,46 +111,34 @@ pub fn create(data: &Path, name: &str) -> Res<VProfile> {
 pub fn duplicate(data: &Path, from: &str, name: &str) -> Res<VProfile> {
     let src = load(data, from)?;
     let mut p = create(data, name)?;
-    let to = path(data, &p.id)?;
+    let to = path(data, &p.header.id)?;
     let _ = fs::remove_dir_all(&to);
     crate::files::copy_tree(&path(data, from)?, &to)?;
     p.mods = src.mods;
     p.launch = src.launch;
     p.server = src.server;
-    p.notes = src.notes;
+    p.header.notes = src.header.notes;
     save(data, &mut p)?;
     Ok(p)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn create_duplicate_rename_delete() {
+    fn duplicate_copies_the_folder_and_mods() {
         let data = std::env::temp_dir().join(format!("strata-vprofiles-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let mut a = create(&data, "Main Run").unwrap();
-        assert_eq!(a.id, "main-run");
-        assert!(create(&data, "main run").is_err());
-        a.mods.push(InstalledMod {
-            full_name: "Owner-Mod".into(),
-            version: "1.0.0".into(),
-            source: "thunderstore".into(),
-            enabled: true,
-            installed_at: 0,
-            display_name: None,
-            ..Default::default()
-        });
+        a.mods.push(InstalledMod { full_name: "Owner-Mod".into(), version: "1.0.0".into(), source: "thunderstore".into(), enabled: true, ..Default::default() });
         save(&data, &mut a).unwrap();
         fs::write(path(&data, "main-run").unwrap().join("BepInEx").join("x.txt"), "x").unwrap();
         let b = duplicate(&data, "main-run", "Copy").unwrap();
-        assert_eq!(b.mods.len(), 1);
-        assert!(path(&data, &b.id).unwrap().join("BepInEx").join("x.txt").is_file());
-        assert_eq!(load(&data, &b.id).unwrap().name, "Copy");
-        rename(&data, &b.id, "Second").unwrap();
-        assert_eq!(list(&data).iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Main Run", "Second"]);
-        delete(&data, &b.id).unwrap();
-        assert_eq!(list(&data).len(), 1);
+        assert!(path(&data, &b.header.id).unwrap().join("BepInEx").join("x.txt").is_file());
+        let b = load(&data, &b.header.id).unwrap();
+        assert_eq!((b.header.name.as_str(), b.mods.len()), ("Copy", 1));
+        assert_eq!(list(&data).len(), 2);
         fs::remove_dir_all(&data).unwrap();
     }
 }

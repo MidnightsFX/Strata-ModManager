@@ -1,56 +1,23 @@
 //! Checks an active mod list for anything that would break or misbehave in game.
 
+pub use crate::common::mods::{Issue, IssueKind};
 pub use crate::common::Severity;
-use crate::games::rimworld::model::{Catalog, ModSource};
+use crate::common::mods::{InstalledBy, ModRow};
+use crate::games::rimworld::model::Catalog;
 use crate::games::rimworld::game::OFFICIAL_IDS;
 use crate::games::rimworld::rules::Rules;
 use crate::games::rimworld::sorter::{build_edges, rule_key, Positions, RuleSource, TIER_ZERO};
-use serde::Serialize;
 use std::collections::HashSet;
-
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum IssueKind {
-    /// In the list but not installed.
-    NotInstalled,
-    /// A required mod is not active. `other_id` is installed when `installed` is true.
-    MissingDependency,
-    /// Two active mods declare they do not work together.
-    Incompatible,
-    /// A rule says `other_id` loads before `mod_id`, but it is below it.
-    LoadOrder,
-    /// The mod does not list the installed game version.
-    WrongVersion,
-    /// The same id is in the list twice.
-    Duplicate,
-    /// The mod cannot be used (e.g. it shares its package id with another).
-    Unusable,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Issue {
-    pub severity: Severity,
-    pub kind: IssueKind,
-    pub mod_id: String,
-    pub other_id: Option<String>,
-    /// For a missing dependency: whether it is installed and only needs activating.
-    pub installed: bool,
-    pub workshop_id: Option<String>,
-    pub source: Option<RuleSource>,
-    pub message: String,
-}
 
 /// An inactive installed mod whose package id ends the same way as a missing one, e.g.
 /// `carls.interconnectedstory` → `midnightsfx.interconnectedstory` after an author rename.
-fn likely_replacement<'a>(missing: &str, catalog: &'a Catalog, active: &Positions) -> Option<&'a crate::games::rimworld::model::ModInfo> {
+fn likely_replacement<'a>(missing: &str, catalog: &'a Catalog, active: &Positions) -> Option<&'a ModRow> {
     let tail = missing.rsplit('.').next().filter(|t| t.len() >= 4 && *t != missing)?;
     let mut found = catalog
         .mods
         .iter()
-        .filter(|m| m.problem.is_none() && active.get(&m.id).is_none())
-        .filter(|m| m.id.rsplit('.').next() == Some(tail));
+        .filter(|m| m.problem.is_none() && active.get(&m.key).is_none())
+        .filter(|m| m.key.rsplit('.').next() == Some(tail));
     let first = found.next()?;
     found.next().is_none().then_some(first)
 }
@@ -67,16 +34,7 @@ pub fn check(
     let mut out = Vec::new();
     let pos = Positions::new(ids);
     let name = |id: &str| catalog.find(id).map(|m| m.name.clone()).unwrap_or_else(|| id.to_string());
-    let issue = |severity, kind, mod_id: &str, other_id: Option<String>, message: String| Issue {
-        severity,
-        kind,
-        mod_id: mod_id.to_string(),
-        other_id,
-        installed: false,
-        workshop_id: None,
-        source: None,
-        message,
-    };
+    let issue = |severity, kind, mod_id: &str, other: Option<String>, message: String| Issue { other, ..Issue::new(severity, kind, Some(mod_id), message) };
 
     let mut seen = HashSet::new();
     for id in ids {
@@ -89,14 +47,14 @@ pub fn check(
     for id in ids {
         let Some(m) = catalog.get(id) else {
             let message = match likely_replacement(id, catalog, &pos) {
-                Some(r) => format!("Not installed, but {} ({}) looks like the same mod under a new id.", r.name, r.id),
+                Some(r) => format!("Not installed, but {} ({}) looks like the same mod under a new id.", r.name, r.key),
                 None => "Not installed. Subscribe to it or remove it from the list.".into(),
             };
             out.push(issue(
                 Severity::Error,
                 IssueKind::NotInstalled,
                 id,
-                likely_replacement(id, catalog, &pos).map(|r| r.id.clone()),
+                likely_replacement(id, catalog, &pos).map(|r| r.key.clone()),
                 message,
             ));
             continue;
@@ -104,7 +62,7 @@ pub fn check(
         if let Some(p) = &m.problem {
             out.push(issue(Severity::Error, IssueKind::Unusable, id, None, p.clone()));
         }
-        if !m.supports_current && !matches!(m.source, ModSource::Core | ModSource::Dlc) && !version_dismissed(&m.package_id) {
+        if !m.supports_current && m.installed_by != InstalledBy::Game && !version_dismissed(&m.package) {
             let listed = if m.supported_versions.is_empty() {
                 "no versions".to_string()
             } else {
@@ -120,28 +78,21 @@ pub fn check(
         }
 
         for d in &m.dependencies {
-            let candidates: Vec<&String> = std::iter::once(&d.id).chain(d.alternatives.iter()).collect();
+            let candidates: Vec<&String> = std::iter::once(&d.key).chain(d.alternatives.iter()).collect();
             if candidates.iter().any(|c| pos.get(c).is_some()) {
                 continue;
             }
             let installed = candidates.iter().find_map(|c| catalog.find(c));
-            let dep_name = installed.map(|i| i.name.clone()).or_else(|| d.name.clone()).unwrap_or_else(|| d.id.clone());
-            let is_dlc = d.id.starts_with("ludeon.rimworld.");
+            let dep_name = installed.map(|i| i.name.clone()).or_else(|| d.name.clone()).unwrap_or_else(|| d.key.clone());
+            let is_dlc = d.key.starts_with("ludeon.rimworld.");
             let message = match (installed, is_dlc) {
                 (Some(_), _) => format!("Needs {dep_name}, which is installed but not active."),
                 (None, true) => format!("Needs the {dep_name} expansion, which is not installed."),
                 (None, false) => format!("Needs {dep_name}, which is not installed."),
             };
-            out.push(Issue {
-                installed: installed.is_some(),
-                workshop_id: installed.and_then(|i| i.workshop_id.clone()).or_else(|| d.workshop_id.clone()),
-                ..issue(
-                    Severity::Error,
-                    IssueKind::MissingDependency,
-                    id,
-                    Some(installed.map(|i| i.id.clone()).unwrap_or_else(|| d.id.clone())),
-                    message,
-                )
+            out.push(match installed {
+                Some(i) => issue(Severity::Error, IssueKind::DependencyDisabled, id, Some(i.key.clone()), message),
+                None => Issue { fetch: d.fetch.clone(), ..issue(Severity::Error, IssueKind::MissingDependency, id, Some(d.key.clone()), message) },
             });
         }
 
@@ -186,7 +137,7 @@ pub fn check(
         for (i, id) in ids.iter().enumerate().take(core) {
             if !must_precede[i] && !TIER_ZERO.contains(&rule_key(id, catalog.get(id)).as_ref()) {
                 out.push(Issue {
-                    source: Some(RuleSource::Builtin),
+                    rule: Some(RuleSource::Builtin),
                     ..issue(
                         Severity::Warning,
                         IssueKind::LoadOrder,
@@ -212,7 +163,7 @@ pub fn check(
             RuleSource::Community => (Severity::Info, "a community rule says so"),
         };
         out.push(Issue {
-            source: Some(e.source),
+            rule: Some(e.source),
             ..issue(
                 severity,
                 IssueKind::LoadOrder,
@@ -223,7 +174,7 @@ pub fn check(
         });
     }
 
-    out.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| pos.get(&a.mod_id).cmp(&pos.get(&b.mod_id))));
+    out.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.key.as_deref().and_then(|k| pos.get(k)).cmp(&b.key.as_deref().and_then(|k| pos.get(k)))));
     out
 }
 
@@ -250,11 +201,10 @@ mod tests {
         assert!(kinds.contains(&IssueKind::NotInstalled));
         assert!(kinds.contains(&IssueKind::Incompatible));
         assert!(kinds.contains(&IssueKind::WrongVersion));
-        let missing = issues.iter().find(|i| i.kind == IssueKind::MissingDependency).unwrap();
-        assert_eq!(missing.other_id.as_deref(), Some("c.c"));
-        assert!(missing.installed);
+        let off = issues.iter().find(|i| i.kind == IssueKind::DependencyDisabled).unwrap();
+        assert_eq!(off.other.as_deref(), Some("c.c"));
         let order = issues.iter().find(|i| i.kind == IssueKind::LoadOrder).unwrap();
-        assert_eq!((order.mod_id.as_str(), order.other_id.as_deref()), ("a.a", Some("b.b")));
+        assert_eq!((order.key.as_deref(), order.other.as_deref()), (Some("a.a"), Some("b.b")));
         // Errors come first.
         assert_eq!(issues[0].severity, Severity::Error);
     }
@@ -271,14 +221,14 @@ mod tests {
         let ids: Vec<String> =
             ["brrainz.harmony", "x.optionssort", "s.stray", "ludeon.rimworld"].iter().map(|s| s.to_string()).collect();
         let issues = check(&ids, &cat, &Rules::default(), "1.7", |_| false);
-        let above: Vec<&str> = issues.iter().filter(|i| i.kind == IssueKind::LoadOrder).map(|i| i.mod_id.as_str()).collect();
+        let above: Vec<&str> = issues.iter().filter(|i| i.kind == IssueKind::LoadOrder).filter_map(|i| i.key.as_deref()).collect();
         assert_eq!(above, vec!["s.stray"]);
     }
 
     #[test]
     fn a_dismissed_version_warning_stays_dismissed_only_for_that_game_version() {
         let mut old = m("a.old", "Old");
-        old.package_id = "A.Old".into();
+        old.package = "A.Old".into();
         old.supports_current = false;
         old.supported_versions = vec!["1.6".into()];
         let cat = Catalog::new(vec![old]);

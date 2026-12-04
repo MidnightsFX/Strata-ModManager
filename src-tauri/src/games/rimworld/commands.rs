@@ -1,29 +1,30 @@
 //! Commands the UI calls. Each one does its file and network work off the UI thread.
 
 use crate::games::rimworld::issues::{self, Issue};
-use crate::games::rimworld::model::{Catalog, ModSource};
-use crate::games::rimworld::profiles::{self, ExportFile, Profile, ProfileEntry, ProfileSummary, EXPORT_FORMAT};
+use crate::common::game::Launched;
+use crate::common::mods::InstalledBy;
+use crate::games::rimworld::model::Catalog;
+use crate::common::profiles::{NewProfile, ProfileSummary};
+use crate::games::rimworld::profiles::{self, ExportFile, Profile, ProfileEntry, EXPORT_FORMAT, SUMMARY_FIELDS};
 use crate::games::rimworld::game::{self, GameEnv, APP_ID};
 use crate::games::rimworld::saves::{self, SaveFolder, SaveSummary};
 use crate::games::rimworld::{import, modsconfig, scan};
 use crate::games::rimworld::rules::{self, Rule, RulesInfo};
 use crate::games::rimworld::settings::{Settings, SortMethod};
 use crate::games::rimworld::sorter::{self, SortResult};
-use crate::steam::steamcmd::{self, DownloadOutcome, SteamCmdInfo};
+use crate::commands::steamcmd::SteamCmdInfo;
+use crate::steam::steamcmd::{self, DownloadOutcome};
 use crate::steam::webapi;
 use crate::util::{blocking, now, read_json, split_args, workshop_id_from, write_json, Ctx, Res};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_opener::OpenerExt;
+use tauri::{AppHandle, Manager, State};
 
 pub struct AppState {
     /// `<app data>/rimworld`: settings, profiles and rules for this game.
     pub data_dir: PathBuf,
-    /// `<app data>`: things shared by every game, like SteamCMD.
-    pub root_dir: PathBuf,
     pub inner: Mutex<Inner>,
 }
 
@@ -41,7 +42,6 @@ impl AppState {
         let rules = rules::load(&data_dir, settings.use_community_rules);
         AppState {
             data_dir,
-            root_dir,
             inner: Mutex::new(Inner {
                 env: GameEnv::default(),
                 settings,
@@ -58,14 +58,10 @@ impl AppState {
     fn save_settings(&self, s: &Settings) -> Res<()> {
         write_json(&self.data_dir.join("settings.json"), s)
     }
+}
 
-    fn steamcmd_exe(&self, s: &Settings) -> PathBuf {
-        s.steamcmd_path
-            .as_ref()
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.root_dir.join("steamcmd").join(steamcmd::exe_name()))
-    }
+fn steamcmd_exe(app: &AppHandle) -> PathBuf {
+    app.state::<crate::app::Shared>().steamcmd_exe()
 }
 
 fn app_state(app: &AppHandle) -> State<'_, AppState> {
@@ -97,10 +93,8 @@ fn allow_assets(app: &AppHandle, env: &GameEnv) {
 
 fn do_scan(app: &AppHandle) -> scan::ScanResult {
     let state = app_state(app);
-    let (env, exe) = {
-        let g = state.lock();
-        (g.env.clone(), state.steamcmd_exe(&g.settings))
-    };
+    let env = state.lock().env.clone();
+    let exe = steamcmd_exe(app);
     let result = scan::scan(&env, Some(&steamcmd::content_dir(&exe, APP_ID)));
     state.lock().catalog = Arc::new(Catalog::new(result.mods.clone()));
     result
@@ -116,7 +110,7 @@ fn base_entries(catalog: &Catalog) -> Vec<ProfileEntry> {
     game::OFFICIAL_IDS
         .iter()
         .filter_map(|id| catalog.get(id))
-        .map(|m| ProfileEntry { id: m.id.clone(), workshop_id: None, name: Some(m.name.clone()) })
+        .map(|m| ProfileEntry { id: m.key.clone(), workshop_id: None, name: Some(m.name.clone()) })
         .collect()
 }
 
@@ -157,8 +151,8 @@ pub async fn rimworld_init(app: AppHandle) -> Res<InitData> {
         let active_id = settings
             .active_profile
             .clone()
-            .filter(|id| all.iter().any(|p| &p.id == id))
-            .unwrap_or_else(|| all[0].id.clone());
+            .filter(|id| all.iter().any(|p| &p.header.id == id))
+            .unwrap_or_else(|| all[0].header.id.clone());
         let mut profile = profiles::load(data, &active_id)?;
         profiles::enrich(&mut profile.mods, &catalog);
         if settings.active_profile.as_deref() != Some(active_id.as_str()) {
@@ -168,11 +162,11 @@ pub async fn rimworld_init(app: AppHandle) -> Res<InitData> {
         }
 
         Ok(InitData {
-            steamcmd: steamcmd::info(&state.steamcmd_exe(&settings)),
+            steamcmd: crate::commands::steamcmd::info(&app),
             env,
             settings,
             scan,
-            profiles: all.iter().map(Profile::summary).collect(),
+            profiles: summaries(data),
             profile,
             rules: rules_info,
             game_list: gl,
@@ -211,7 +205,7 @@ pub async fn rimworld_dismiss_version_warning(state: State<'_, AppState>, ids: V
     let mut g = state.lock();
     let mut settings = g.settings.clone();
     for id in &ids {
-        let key = g.catalog.get(id).map(|m| m.package_id.to_lowercase()).unwrap_or_else(|| id.to_lowercase());
+        let key = g.catalog.get(id).map(|m| m.package.to_lowercase()).unwrap_or_else(|| id.to_lowercase());
         if dismiss {
             settings.version_warnings_dismissed.insert(key, g.env.version.clone());
         } else {
@@ -270,7 +264,7 @@ pub async fn rimworld_set_user_rule(state: State<'_, AppState>, id: String, rule
 // ---- Profiles -------------------------------------------------------------------------------
 
 fn summaries(data: &Path) -> Vec<ProfileSummary> {
-    profiles::list(data).iter().map(Profile::summary).collect()
+    crate::common::profiles::summaries(data, SUMMARY_FIELDS)
 }
 
 #[derive(Serialize)]
@@ -300,7 +294,7 @@ pub async fn rimworld_save_profile(app: AppHandle, profile: Profile) -> Res<Prof
         };
         profiles::enrich(&mut p.mods, &catalog);
         profiles::save(&state.data_dir, &mut p)?;
-        let applied_to = if settings.apply_on_save && settings.active_profile.as_deref() == Some(p.id.as_str()) {
+        let applied_to = if settings.apply_on_save && settings.active_profile.as_deref() == Some(p.header.id.as_str()) {
             Some(apply(&state, &p)?)
         } else {
             None
@@ -317,7 +311,7 @@ fn apply(state: &AppState, p: &Profile) -> Res<String> {
         (g.env.clone(), g.catalog.clone())
     };
     let save_data = if p.isolated {
-        profiles::save_data_dir(&state.data_dir, &p.id)
+        profiles::save_data_dir(&state.data_dir, &p.header.id)
     } else {
         env.config_dir().ok_or("The game's data folder is unknown. Set it in Settings.")?
     };
@@ -330,7 +324,7 @@ fn apply(state: &AppState, p: &Profile) -> Res<String> {
         .collect();
     // Listing every installed expansion as known stops the game from switching on an
     // expansion the profile leaves off.
-    let known_expansions = catalog.mods.iter().filter(|m| m.source == ModSource::Dlc).map(|m| m.id.clone()).collect();
+    let known_expansions = catalog.mods.iter().filter(|m| m.installed_by == InstalledBy::Game && m.key != game::OFFICIAL_IDS[0]).map(|m| m.key.clone()).collect();
     let existing = modsconfig::read(&path).ok();
     let cfg = modsconfig::ModsConfig {
         version: env.version_full.clone().or_else(|| existing.and_then(|e| e.version)),
@@ -351,25 +345,21 @@ pub async fn rimworld_apply_profile(app: AppHandle, id: String) -> Res<String> {
     .await
 }
 
-#[tauri::command]
-pub async fn rimworld_launch_game(app: AppHandle, id: String) -> Res<String> {
-    blocking(move || {
-        let state = app_state(&app);
-        let mut p = profiles::load(&state.data_dir, &id)?;
-        let written = apply(&state, &p)?;
-        let (env, settings) = {
-            let g = state.lock();
-            (g.env.clone(), g.settings.clone())
-        };
-        let mut args = split_args(&settings.launch_args);
-        args.extend(split_args(&p.launch_args));
-        let save_data = p.isolated.then(|| profiles::save_data_dir(&state.data_dir, &p.id));
-        game::launch(&env, save_data.as_deref(), &args)?;
-        p.last_launched = Some(now());
-        profiles::save(&state.data_dir, &mut p)?;
-        Ok(written)
-    })
-    .await
+/// Writes the profile's list for the game and starts it.
+pub(super) fn launch(state: &AppState, id: &str) -> Res<Launched> {
+    let mut p = profiles::load(&state.data_dir, id)?;
+    apply(state, &p)?;
+    let (env, settings) = {
+        let g = state.lock();
+        (g.env.clone(), g.settings.clone())
+    };
+    let mut args = split_args(&settings.launch_args);
+    args.extend(split_args(&p.launch_args));
+    let save_data = p.isolated.then(|| profiles::save_data_dir(&state.data_dir, &p.header.id));
+    game::launch(&env, save_data.as_deref(), &args)?;
+    p.header.last_launched = Some(now());
+    profiles::save(&state.data_dir, &mut p)?;
+    Ok(Launched::default())
 }
 
 /// Sets a profile's own launch options without touching its mod list.
@@ -382,99 +372,69 @@ pub async fn rimworld_set_profile_launch_args(state: State<'_, AppState>, id: St
     Ok(p)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateRequest {
-    name: String,
-    /// "base" (game and expansions), "game" (the game's current list) or a profile id to copy.
-    /// Ignored when `save` is set.
-    from: String,
-    isolated: bool,
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct CreateOptions {
+    /// "base" (the game and its expansions) or "game" (the game's current list), for a profile
+    /// that copies neither a profile nor a save.
+    start: String,
+    /// Its own data folder. A copy follows the profile it copies; a new profile has one.
+    isolated: Option<bool>,
     /// For isolated profiles: copy mod settings into the new data folder, from the profile
-    /// being copied, the save's own data folder, or else the game's.
-    copy_settings: bool,
+    /// being copied, the save's own data folder, or else the game's. On unless asked otherwise.
+    copy_settings: Option<bool>,
     /// A save (`.rws`) whose mod list the profile starts with.
-    #[serde(default)]
     save: Option<String>,
     /// For isolated profiles made from a save: copy the save into the profile to play on there.
-    #[serde(default)]
     copy_save: bool,
 }
 
-#[tauri::command]
-pub async fn rimworld_create_profile(app: AppHandle, req: CreateRequest) -> Res<ProfileChange> {
-    blocking(move || {
-        let state = app_state(&app);
-        let (env, catalog) = {
-            let g = state.lock();
-            (g.env.clone(), g.catalog.clone())
+pub fn create_profile(state: &AppState, req: &NewProfile) -> Res<String> {
+    let opts: CreateOptions = if req.options.is_null() { CreateOptions::default() } else { serde_json::from_value(req.options.clone()).map_err(|e| e.to_string())? };
+    let (env, catalog) = {
+        let g = state.lock();
+        (g.env.clone(), g.catalog.clone())
+    };
+    let source = req.copy_of.as_deref().map(|id| profiles::load(&state.data_dir, id)).transpose()?;
+    let save = opts.save.as_ref().map(PathBuf::from);
+    let mut mods = match (&save, &source) {
+        (Some(path), _) => saves::mods(path, &catalog)?,
+        (None, Some(src)) => src.mods.clone(),
+        (None, None) if opts.start == "game" => ids_to_entries(&game_list(&env).ok_or("The game's mod list could not be read.")?),
+        (None, None) => base_entries(&catalog),
+    };
+    profiles::enrich(&mut mods, &catalog);
+    let isolated = opts.isolated.unwrap_or(source.as_ref().map_or(true, |s| s.isolated));
+    let p = profiles::create(&state.data_dir, &req.name, mods, isolated)?;
+    let own_data = profiles::save_data_dir(&state.data_dir, &p.header.id);
+    if isolated && opts.copy_settings.unwrap_or(true) {
+        let from = match (&save, &source) {
+            (Some(path), _) => saves::data_dir_of(path).filter(|d| d.join("Config").is_dir()),
+            (None, Some(src)) => src.isolated.then(|| profiles::save_data_dir(&state.data_dir, &src.header.id)),
+            (None, None) => None,
         };
-        let save = req.save.as_ref().map(PathBuf::from);
-        let mut mods = match (&save, req.from.as_str()) {
-            (Some(path), _) => saves::mods(path, &catalog)?,
-            (None, "base") => base_entries(&catalog),
-            (None, "game") => ids_to_entries(&game_list(&env).ok_or("The game's mod list could not be read.")?),
-            (None, other) => profiles::load(&state.data_dir, other)?.mods,
-        };
-        profiles::enrich(&mut mods, &catalog);
-        let mut p = profiles::create(&state.data_dir, &req.name, mods, req.isolated)?;
-        let own_data = profiles::save_data_dir(&state.data_dir, &p.id);
-        if req.isolated && req.copy_settings {
-            let from = match &save {
-                Some(path) => saves::data_dir_of(path).filter(|d| d.join("Config").is_dir()),
-                None => profiles::load(&state.data_dir, &req.from)
-                    .ok()
-                    .filter(|src| src.isolated)
-                    .map(|src| profiles::save_data_dir(&state.data_dir, &src.id)),
-            };
-            if let Some(from) = from.or_else(|| env.config_dir()) {
-                profiles::copy_settings(&from, &own_data)?;
-            }
+        if let Some(from) = from.or_else(|| env.config_dir()) {
+            profiles::copy_settings(&from, &own_data)?;
         }
-        if let (true, true, Some(path)) = (req.isolated, req.copy_save, &save) {
-            let file = path.file_name().ok_or("Bad save path")?;
-            let dir = own_data.join("Saves");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::fs::copy(path, dir.join(file)).ctx(|| format!("Could not copy the save into {}", dir.display()))?;
-        }
-        profiles::save(&state.data_dir, &mut p)?;
-        Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to: None })
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn rimworld_rename_profile(state: State<'_, AppState>, id: String, name: String) -> Res<ProfileChange> {
-    let p = profiles::rename(&state.data_dir, &id, &name)?;
-    Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to: None })
-}
-
-#[tauri::command]
-pub async fn rimworld_delete_profile(state: State<'_, AppState>, id: String) -> Res<Vec<ProfileSummary>> {
-    if profiles::list(&state.data_dir).len() <= 1 {
-        return Err("The last profile cannot be deleted.".into());
     }
-    profiles::delete(&state.data_dir, &id)?;
-    Ok(summaries(&state.data_dir))
+    if let (true, true, Some(path)) = (isolated, opts.copy_save, &save) {
+        let file = path.file_name().ok_or("Bad save path")?;
+        let dir = own_data.join("Saves");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::copy(path, dir.join(file)).ctx(|| format!("Could not copy the save into {}", dir.display()))?;
+    }
+    Ok(p.header.id)
 }
 
-#[tauri::command]
-pub async fn rimworld_set_active_profile(app: AppHandle, id: String) -> Res<ProfileChange> {
-    blocking(move || {
-        let state = app_state(&app);
-        let mut p = profiles::load(&state.data_dir, &id)?;
-        let catalog = state.lock().catalog.clone();
-        profiles::enrich(&mut p.mods, &catalog);
-        let settings = {
-            let mut g = state.lock();
-            g.settings.active_profile = Some(id);
-            g.settings.clone()
-        };
-        state.save_settings(&settings)?;
-        let applied_to = if settings.apply_on_save { Some(apply(&state, &p)?) } else { None };
-        Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to })
-    })
-    .await
+pub fn switch_profile(state: &AppState, id: &str) -> Res<Option<String>> {
+    let p = profiles::load(&state.data_dir, id)?;
+    let settings = {
+        let mut g = state.lock();
+        g.settings.active_profile = Some(id.to_string());
+        g.settings.clone()
+    };
+    state.save_settings(&settings)?;
+    settings.apply_on_save.then(|| apply(state, &p)).transpose()
 }
 
 #[tauri::command]
@@ -497,7 +457,7 @@ pub async fn rimworld_export_profile_file(state: State<'_, AppState>, id: String
         };
         return crate::util::write_atomic(&path, modsconfig::render(&cfg).as_bytes());
     }
-    write_json(&path, &ExportFile { format: EXPORT_FORMAT.into(), game: "rimworld".into(), name: p.name, mods: p.mods })
+    write_json(&path, &ExportFile { format: EXPORT_FORMAT.into(), game: "rimworld".into(), name: p.header.name, mods: p.mods })
 }
 
 #[derive(Deserialize)]
@@ -541,7 +501,7 @@ pub async fn rimworld_import_profile(app: AppHandle, req: ImportRequest) -> Res<
                 let mut mods = base_entries(&catalog);
                 for ws in items {
                     let entry = match catalog.by_workshop_id(&ws) {
-                        Some(m) => ProfileEntry { id: m.id.clone(), workshop_id: Some(ws), name: Some(m.name.clone()) },
+                        Some(m) => ProfileEntry { id: m.key.clone(), workshop_id: Some(ws), name: Some(m.name.clone()) },
                         None => ProfileEntry { id: format!("steam:{ws}"), name: names.get(&ws).cloned(), workshop_id: Some(ws) },
                     };
                     mods.push(entry);
@@ -553,7 +513,7 @@ pub async fn rimworld_import_profile(app: AppHandle, req: ImportRequest) -> Res<
         profiles::enrich(&mut mods, &catalog);
         // Pick a free name.
         let base = req.name.filter(|n| !n.trim().is_empty()).unwrap_or(suggested);
-        let existing: Vec<String> = profiles::list(&state.data_dir).into_iter().map(|p| p.name.to_lowercase()).collect();
+        let existing: Vec<String> = profiles::list(&state.data_dir).into_iter().map(|p| p.header.name.to_lowercase()).collect();
         let mut name = base.clone();
         let mut n = 2;
         while existing.contains(&name.to_lowercase()) {
@@ -564,13 +524,6 @@ pub async fn rimworld_import_profile(app: AppHandle, req: ImportRequest) -> Res<
         Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to: None })
     })
     .await
-}
-
-#[tauri::command]
-pub async fn rimworld_open_profile_folder(app: AppHandle, id: String) -> Res<()> {
-    let state = app_state(&app);
-    let dir = profiles::dir(&state.data_dir).join(&id);
-    app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|e| e.to_string())
 }
 
 // ---- Saves ----------------------------------------------------------------------------------
@@ -617,7 +570,7 @@ pub async fn rimworld_list_saves(app: AppHandle) -> Res<SaveList> {
             folders.push(SaveFolder { data_dir: dir, profile_id: None });
         }
         for p in profiles::list(&state.data_dir).into_iter().filter(|p| p.isolated) {
-            folders.push(SaveFolder { data_dir: profiles::save_data_dir(&state.data_dir, &p.id), profile_id: Some(p.id) });
+            folders.push(SaveFolder { data_dir: profiles::save_data_dir(&state.data_dir, &p.header.id), profile_id: Some(p.header.id) });
         }
         for f in &folders {
             allow_previews(&app, &f.data_dir);
@@ -676,25 +629,6 @@ pub async fn rimworld_detect_paths() -> Res<GameEnv> {
 
 // ---- SteamCMD -------------------------------------------------------------------------------
 
-#[derive(Clone, Serialize)]
-struct LineEvent {
-    line: String,
-}
-
-#[tauri::command]
-pub async fn rimworld_steamcmd_setup(app: AppHandle) -> Res<SteamCmdInfo> {
-    blocking(move || {
-        let state = app_state(&app);
-        let dir = state.root_dir.join("steamcmd");
-        let emitter = app.clone();
-        let exe = steamcmd::install(&dir, |line| {
-            let _ = emitter.emit("steamcmd-line", LineEvent { line: line.to_string() });
-        })?;
-        Ok(steamcmd::info(&exe))
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn rimworld_steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res<Vec<DownloadOutcome>> {
     blocking(move || {
@@ -702,14 +636,9 @@ pub async fn rimworld_steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res
         if ids.is_empty() || ids.iter().any(|id| !id.chars().all(|c| c.is_ascii_digit())) {
             return Err("Bad Workshop ids".into());
         }
-        let (exe, env) = {
-            let g = state.lock();
-            (state.steamcmd_exe(&g.settings), g.env.clone())
-        };
-        let emitter = app.clone();
-        let outcomes = steamcmd::download(&exe, APP_ID, &ids, |dir| dir.join("About").exists(), |line| {
-            let _ = emitter.emit("steamcmd-line", LineEvent { line: line.to_string() });
-        })?;
+        let env = state.lock().env.clone();
+        let exe = steamcmd_exe(&app);
+        let outcomes = steamcmd::download(&exe, APP_ID, &ids, |dir| dir.join("About").exists(), crate::commands::steamcmd::emit_lines(&app))?;
         let mods_dir = env.game_dir().ok_or("The game folder is unknown.")?.join("Mods");
         let content = steamcmd::content_dir(&exe, APP_ID);
         let mut result = Vec::new();
@@ -725,10 +654,4 @@ pub async fn rimworld_steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res
         Ok(result)
     })
     .await
-}
-
-#[tauri::command]
-pub async fn rimworld_steamcmd_info(state: State<'_, AppState>) -> Res<SteamCmdInfo> {
-    let s = state.lock().settings.clone();
-    Ok(steamcmd::info(&state.steamcmd_exe(&s)))
 }

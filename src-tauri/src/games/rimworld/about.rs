@@ -4,7 +4,7 @@
 //! `descriptionsByVersion`, ...) use the entry for the running game version when there is one,
 //! and the plain list otherwise. That is what the game itself does.
 
-use crate::games::rimworld::model::Dependency;
+use crate::common::mods::{Dependency, ModRef};
 use crate::util::workshop_id_from;
 use roxmltree::{Document, Node, ParsingOptions};
 
@@ -98,14 +98,15 @@ fn read(doc: &Document, game_version: &str) -> About {
             let Some(id) = text_of(li, "packageId").map(|s| s.to_lowercase()).filter(|s| !s.is_empty()) else {
                 continue;
             };
-            if about.dependencies.iter().any(|d| d.id == id) {
+            if about.dependencies.iter().any(|d| d.key == id) {
                 continue;
             }
             let steam_url = text_of(li, "steamWorkshopUrl");
             about.dependencies.push(Dependency {
-                id,
+                key: id,
                 name: text_of(li, "displayName").filter(|s| !s.is_empty()),
-                workshop_id: steam_url.as_deref().and_then(workshop_id_from),
+                version: None,
+                fetch: steam_url.as_deref().and_then(workshop_id_from).map(|w| ModRef::workshop(&w)),
                 url: text_of(li, "downloadUrl").filter(|s| !s.is_empty()),
                 alternatives: child(li, "alternativePackageIds")
                     .map(li_texts)
@@ -221,8 +222,8 @@ mod tests {
         assert_eq!(a.mod_version.as_deref(), Some("6.0.11"));
         assert_eq!(a.description, "Base <desc>");
         assert_eq!(a.dependencies.len(), 1);
-        assert_eq!(a.dependencies[0].id, "brrainz.harmony");
-        assert_eq!(a.dependencies[0].workshop_id.as_deref(), Some("2009463077"));
+        assert_eq!(a.dependencies[0].key, "brrainz.harmony");
+        assert_eq!(a.dependencies[0].fetch.as_ref().and_then(ModRef::workshop_id), Some("2009463077"));
         // The 1.7 entry replaces the plain list; forceLoadAfter is added.
         assert_eq!(a.load_after, vec!["ludeon.rimworld.biotech", "brrainz.harmony"]);
         assert_eq!(a.load_before, vec!["some.mod"]);
@@ -233,7 +234,7 @@ mod tests {
     #[test]
     fn uses_versioned_entries_for_old_version() {
         let a = parse(EBF, "1.0").unwrap();
-        assert_eq!(a.dependencies[0].id, "unlimitedhugs.hugslib");
+        assert_eq!(a.dependencies[0].key, "unlimitedhugs.hugslib");
         assert_eq!(a.load_after, vec!["ludeon.rimworld", "brrainz.harmony"]);
         let a = parse(EBF, "1.6").unwrap();
         assert_eq!(a.description, "Old desc");

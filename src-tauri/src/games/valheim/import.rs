@@ -89,7 +89,7 @@ fn copy_profile(src: &Path, dst: &Path) -> Res<()> {
 /// A name for an imported profile that no profile has yet: its own, else with the manager's
 /// name added, else numbered.
 pub fn free_name(data: &Path, name: &str, manager: &str) -> String {
-    let taken: Vec<String> = profile::list(data).into_iter().map(|p| p.name.to_lowercase()).collect();
+    let taken: Vec<String> = profile::list(data).into_iter().map(|p| p.header.name.to_lowercase()).collect();
     let mut candidate = name.trim().to_string();
     if taken.contains(&candidate.to_lowercase()) {
         candidate = format!("{} ({manager})", name.trim());
@@ -105,7 +105,7 @@ pub fn free_name(data: &Path, name: &str, manager: &str) -> String {
 
 /// The profile the app makes on its first start, still unused: worth replacing by imports.
 pub fn is_untouched_starter(data: &Path, p: &VProfile) -> bool {
-    p.mods.is_empty() && p.last_launched.is_none() && p.imported_from.is_none() && profile::path(data, &p.id).is_ok_and(|d| walk(&d).len() <= 1)
+    p.mods.is_empty() && p.header.last_launched.is_none() && p.header.imported_from.is_none() && profile::path(data, &p.header.id).is_ok_and(|d| walk(&d).len() <= 1)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -169,12 +169,12 @@ pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]
         return Err(format!("{} is not a BepInEx profile.", src.display()));
     }
     let mut p = profile::create(data, name)?;
-    let dir = profile::path(data, &p.id)?;
+    let dir = profile::path(data, &p.header.id)?;
     copy_profile(src, &dir).map_err(|e| {
-        let _ = profile::delete(data, &p.id);
+        let _ = profile::delete(data, &p.header.id);
         e
     })?;
-    p.imported_from = Some(src.display().to_string());
+    p.header.imported_from = Some(src.display().to_string());
     let r2: BTreeMap<String, R2Mod> = fs::read_to_string(src.join("mods.yml"))
         .ok()
         .and_then(|t| serde_yaml_ng::from_str::<Vec<R2Mod>>(&t).ok())
@@ -297,7 +297,7 @@ pub fn write_r2z(p: &VProfile, dir: &Path, to: &Path) -> Res<usize> {
         .filter(|m| m.source != "local" && m.source != "nexus")
         .map(|m| R2xMod { name: m.full_name.clone(), version: R2Version::parse(&m.version), enabled: m.enabled })
         .collect();
-    let r2x = R2x { profile_name: p.name.clone(), mods };
+    let r2x = R2x { profile_name: p.header.name.clone(), mods };
     let file = fs::File::create(to).ctx(|| format!("Could not write {}", to.display()))?;
     let mut zip = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -354,11 +354,11 @@ mod tests {
                 ("ValheimModding-Jotunn", "2.9.0", "thunderstore", false),
             ]
         );
-        let dir = profile::path(&data, &p.id).unwrap();
+        let dir = profile::path(&data, &p.header.id).unwrap();
         assert!(dir.join("BepInEx/plugins/MyBuild/MyBuild.dll").is_file(), "unmanaged mods come along");
         assert!(!dir.join("BepInEx/cache").exists() && !dir.join("BepInEx/LogOutput.log").exists(), "caches and logs stay behind");
         assert!(src.join("mods.yml").is_file(), "the original is untouched");
-        assert_eq!(p.imported_from.as_deref(), Some(src.display().to_string().as_str()));
+        assert_eq!(p.header.imported_from.as_deref(), Some(src.display().to_string().as_str()));
         assert_eq!(free_name(&data, "From r2", "r2modman"), "From r2 (r2modman)");
         assert_eq!(free_name(&data, "Other", "Gale"), "Other");
 

@@ -189,10 +189,6 @@ impl Index {
         }
     }
 
-    pub fn dep_strings(&self, v: &Version) -> Vec<String> {
-        v.deps.iter().map(|(id, k)| format!("{}-{}", self.name(*id), key_text(*k))).collect()
-    }
-
     pub fn category_names(&self, p: &Package) -> Vec<String> {
         p.categories.iter().map(|&c| self.categories[c as usize].clone()).collect()
     }
@@ -474,7 +470,6 @@ pub(crate) mod tests {
         assert_eq!(j.downloads, 150);
         assert!(j.versions[0].url.is_none(), "the usual download URL is derived, not stored");
         assert_eq!(i.download_url(j, &j.versions[0]), "https://thunderstore.io/package/download/ValheimModding/Jotunn/2.20.0/");
-        assert_eq!(i.dep_strings(&j.versions[0]), ["denikson-BepInExPack_Valheim-5.4.2202"]);
         let e = i.get("RandyKnapp-EpicLoot").unwrap();
         assert_eq!(i.download_url(e, &e.versions[0]), "https://cdn.example/1/0.10.1.zip");
         assert_eq!(i.category_names(e), ["Items", "Mods"]);

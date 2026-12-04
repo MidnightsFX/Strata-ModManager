@@ -2,11 +2,14 @@
 //! user's personal API key: Premium accounts get links from the API, others through the nxm://
 //! link the site's "Mod Manager Download" button sends to the app.
 
+use super::{Acquire, ModSource, SourceMod, SourceUpdate, SourceVersion};
+use crate::common::mods::{ModRef, NEXUS};
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
-use std::sync::Mutex;
+use ts_rs::TS;
+use std::sync::{Mutex, OnceLock};
 
 const API: &str = "https://api.nexusmods.com";
 const GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
@@ -24,8 +27,9 @@ fn request(method: &str, url: &str, key: Option<&str>) -> ureq::Request {
     r
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "NexusRateLimit")]
 pub struct RateLimit {
     pub daily_remaining: Option<u32>,
     pub hourly_remaining: Option<u32>,
@@ -89,8 +93,9 @@ pub fn save_key(data: &Path, key: Option<&str>) -> Res<()> {
     crate::secrets::save(data, "nexusmods-api-key", "nexus-key", key)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "NexusAccount")]
 pub struct Account {
     pub name: String,
     pub premium: bool,
@@ -247,7 +252,7 @@ pub fn details(game: &str, game_id: u64, mod_id: u64) -> Res<NexusDetails> {
     info.name = fix_mojibake(&info.name);
     info.summary = fix_mojibake(&info.summary);
     Ok(NexusDetails {
-        description: bbcode_to_html(&fix_mojibake(&d.m.description)),
+        description: super::markdown::bbcode_to_html(&fix_mojibake(&d.m.description)),
         page: format!("https://www.nexusmods.com/{game}/mods/{mod_id}"),
         info,
         files,
@@ -348,6 +353,98 @@ pub fn newer_file(api_key: &str, game: &str, mod_id: u64, file_id: u64) -> Res<O
     Ok(Some((current, version)))
 }
 
+/// A game's mods on Nexus Mods. `ModRef` ids are mod ids and versions are file ids.
+pub struct NexusSource {
+    domain: &'static str,
+    game_id: u64,
+    key: Option<String>,
+    premium: OnceLock<bool>,
+}
+
+impl NexusSource {
+    pub fn new(domain: &'static str, game_id: u64, key: Option<String>) -> Self {
+        NexusSource { domain, game_id, key, premium: OnceLock::new() }
+    }
+
+    fn key(&self) -> Res<&str> {
+        self.key.as_deref().ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
+    }
+
+    fn ids(r: &ModRef) -> Res<(u64, Option<u64>)> {
+        let bad = || format!("Not a Nexus Mods file: {}", r.id);
+        let file = r.version.as_deref().map(|f| f.parse().map_err(|_| bad())).transpose()?;
+        Ok((r.id.parse().map_err(|_| bad())?, file))
+    }
+}
+
+impl ModSource for NexusSource {
+    fn id(&self) -> &str {
+        NEXUS
+    }
+
+    fn details(&self, id: &str) -> Res<Option<SourceMod>> {
+        let mod_id: u64 = id.parse().map_err(|_| format!("Not a Nexus Mods mod id: {id}"))?;
+        let d = details(self.domain, self.game_id, mod_id)?;
+        let time = |t: &Option<String>| t.as_deref().map(super::index::parse_time).filter(|t| *t > 0);
+        let i = d.info;
+        Ok(Some(SourceMod {
+            fetch: ModRef::new(NEXUS, id, None),
+            authors: (!i.author.is_empty()).then_some(i.author).into_iter().collect(),
+            summary: i.summary,
+            description: Some(d.description),
+            icon: i.picture_url,
+            page: Some(d.page),
+            categories: i.mod_category.map(|c| c.name).into_iter().collect(),
+            version: (!i.version.is_empty()).then_some(i.version),
+            created: time(&i.created_at),
+            updated: time(&i.updated_at),
+            downloads: Some(i.downloads),
+            rating: Some(i.endorsements as i64),
+            nsfw: i.adult_content,
+            versions: d
+                .files
+                .into_iter()
+                .map(|f| SourceVersion {
+                    id: f.file_id.to_string(),
+                    version: f.version,
+                    name: Some(f.name),
+                    kind: Some(f.category),
+                    date: f.date,
+                    size: f.size_in_bytes.and_then(|s| s.parse().ok()),
+                    ..Default::default()
+                })
+                .collect(),
+            name: i.name,
+            ..Default::default()
+        }))
+    }
+
+    /// Premium accounts download through the API; others start each download on the site,
+    /// which sends an nxm:// link back.
+    fn acquire(&self, r: &ModRef) -> Res<Acquire> {
+        let (mod_id, file_id) = Self::ids(r)?;
+        let file_id = file_id.ok_or("No Nexus Mods file given")?;
+        let key = self.key()?;
+        Ok(match *self.premium.get_or_init(|| validate(key).is_ok_and(|a| a.premium)) {
+            true => Acquire::Download { url: download_url(key, self.domain, mod_id, file_id, None)? },
+            false => Acquire::Pending { page_url: manager_download_page(self.domain, mod_id, file_id) },
+        })
+    }
+
+    /// One API call per mod.
+    fn updates(&self, installed: &[ModRef]) -> Res<Vec<SourceUpdate>> {
+        let key = self.key()?;
+        let mut out = Vec::new();
+        for r in installed.iter().filter(|r| r.source == NEXUS) {
+            let (mod_id, Some(file_id)) = Self::ids(r)? else { continue };
+            if let Some((newer, version)) = newer_file(key, self.domain, mod_id, file_id)? {
+                out.push(SourceUpdate { current: r.clone(), latest: ModRef { version: Some(newer.to_string()), ..r.clone() }, version });
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Nexus often serves text that was UTF-8 read as Windows-1252 ("JÃ¶tunn"). This undoes that
 /// when the whole text maps back cleanly, and otherwise leaves it.
 pub fn fix_mojibake(s: &str) -> String {
@@ -371,98 +468,6 @@ pub fn fix_mojibake(s: &str) -> String {
         bytes.push(b);
     }
     String::from_utf8(bytes).unwrap_or_else(|_| s.to_string())
-}
-
-/// Nexus descriptions mix BBCode and HTML; this turns the BBCode into HTML and sanitizes all of it.
-pub fn bbcode_to_html(src: &str) -> String {
-    let mut out = String::with_capacity(src.len() + src.len() / 4);
-    let mut rest = src;
-    let mut open_heading: Vec<&'static str> = Vec::new();
-    while let Some(start) = rest.find('[') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start..];
-        let Some(end) = after.find(']') else {
-            out.push_str(after);
-            rest = "";
-            break;
-        };
-        let tag = &after[1..end];
-        let (name, arg) = match tag.split_once('=') {
-            Some((n, a)) => (n.trim().to_ascii_lowercase(), Some(a.trim().trim_matches(['"', '\'']))),
-            None => (tag.trim().to_ascii_lowercase(), None),
-        };
-        let mut consumed = end + 1;
-        let html: Option<String> = match (name.as_str(), arg) {
-            ("b", _) => Some("<b>".into()),
-            ("/b", _) => Some("</b>".into()),
-            ("i", _) => Some("<i>".into()),
-            ("/i", _) => Some("</i>".into()),
-            ("u", _) => Some("<u>".into()),
-            ("/u", _) => Some("</u>".into()),
-            ("s", _) => Some("<s>".into()),
-            ("/s", _) => Some("</s>".into()),
-            ("size", Some(n)) => {
-                let h = match n.parse::<u32>().unwrap_or(3) {
-                    6.. => "h2",
-                    5 => "h3",
-                    4 => "h4",
-                    _ => "span",
-                };
-                open_heading.push(h);
-                Some(format!("<{h}>"))
-            }
-            ("/size", _) => Some(format!("</{}>", open_heading.pop().unwrap_or("span"))),
-            ("heading", _) => Some("<h3>".into()),
-            ("/heading", _) => Some("</h3>".into()),
-            ("color" | "font" | "highlight", _) => Some("<span>".into()),
-            ("/color" | "/font" | "/highlight", _) => Some("</span>".into()),
-            ("center" | "left" | "right" | "justify", _) => Some("<div>".into()),
-            ("/center" | "/left" | "/right" | "/justify", _) => Some("</div>".into()),
-            ("quote", _) => Some("<blockquote>".into()),
-            ("/quote", _) => Some("</blockquote>".into()),
-            ("code", _) => Some("<pre><code>".into()),
-            ("/code", _) => Some("</code></pre>".into()),
-            ("spoiler", _) => Some("<details><summary>Spoiler</summary>".into()),
-            ("/spoiler", _) => Some("</details>".into()),
-            ("list", Some("1")) => Some("<ol>".into()),
-            ("list", _) => Some("<ul>".into()),
-            ("/list", _) => Some("</ul>".into()),
-            ("*", _) => Some("<li>".into()),
-            ("line" | "hr", _) => Some("<hr>".into()),
-            ("url", Some(href)) => Some(format!("<a href=\"{}\">", attr(href))),
-            ("/url", _) => Some("</a>".into()),
-            ("url" | "img" | "youtube", None) => {
-                let close = format!("[/{name}]");
-                match after[end + 1..].to_ascii_lowercase().find(&close) {
-                    Some(i) => {
-                        let inner = after[end + 1..end + 1 + i].trim();
-                        consumed = end + 1 + i + close.len();
-                        Some(match name.as_str() {
-                            "img" => format!("<img src=\"{}\">", attr(inner)),
-                            "youtube" => format!("<a href=\"https://www.youtube.com/watch?v={}\">A video on YouTube</a>", attr(inner)),
-                            _ => format!("<a href=\"{0}\">{0}</a>", attr(inner)),
-                        })
-                    }
-                    None => None,
-                }
-            }
-            _ => None,
-        };
-        match html {
-            Some(h) => out.push_str(&h),
-            None => {
-                out.push('[');
-                consumed = 1;
-            }
-        }
-        rest = &after[consumed..];
-    }
-    out.push_str(rest);
-    super::markdown::sanitize(&out)
-}
-
-fn attr(s: &str) -> String {
-    s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
 }
 
 #[cfg(test)]
@@ -493,16 +498,5 @@ mod tests {
         assert_eq!(fix_mojibake("(/ËˆjÉ”Ë\u{90}tÊŠn/"), "(/ˈjɔːtʊn/");
         assert_eq!(fix_mojibake("plain"), "plain");
         assert_eq!(fix_mojibake("Ã and a real ✓"), "Ã and a real ✓");
-    }
-
-    #[test]
-    fn bbcode() {
-        let h = bbcode_to_html("[size=5][b]Title[/b][/size]\n<br />Text [url=https://a.b]link[/url] [img]https://a.b/i.png[/img] [list][*]one[*]two[/list] [color=red]red[/color] [unknown]x [url=javascript:alert(1)]bad[/url]<script>x</script>");
-        assert!(h.contains("<h3><b>Title</b></h3>"), "{h}");
-        assert!(h.contains(r#"<a href="https://a.b""#));
-        assert!(h.contains(r#"<img src="https://a.b/i.png">"#));
-        assert!(h.contains("<li>one</li>"));
-        assert!(h.contains("[unknown]x"));
-        assert!(!h.contains("javascript") && !h.contains("<script"));
     }
 }

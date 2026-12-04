@@ -1,0 +1,204 @@
+import { useEffect, useState } from "react";
+import { Boxes, ChevronLeft, ChevronRight, ExternalLink, Link2, Search, Upload } from "lucide-react";
+import { timeAgo } from "../format";
+import { useShell } from "../shell/store";
+import { prompt } from "../components/ui";
+import { gameUi } from "../games/registry";
+import { packLink, packTitle, plural, usePacks } from "../modpacks/follow";
+import { useAuthor } from "../modpacks/publish";
+import { api, errorText, type PackListing, type PackServer, type PackSummary } from "../api";
+import { switchProfile } from "./Profiles";
+
+export function ModpacksPage() {
+  const ui = gameUi(useShell((s) => s.game));
+  const { profiles, current } = ui.profiles.useProfiles();
+  const setView = useShell((s) => s.setView);
+  const following = profiles.filter((p) => p.modpack);
+  const [servers, setServers] = useState<PackServer[] | null>(null);
+  const [server, setServer] = useState("");
+  const [text, setText] = useState("");
+  const [page, setPage] = useState(1);
+  const [listing, setListing] = useState<PackListing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api.packServers(ui.id)
+      .then((all) => {
+        if (!live) return;
+        const hosts = all.filter((s) => s.total != null);
+        setServers(hosts);
+        setServer((cur) => (hosts.some((h) => h.server === cur) ? cur : (hosts[0]?.server ?? "")));
+      })
+      .catch((e) => live && setError(errorText(e)));
+    return () => {
+      live = false;
+    };
+    // Following a modpack can add mod sources, and with them servers.
+  }, [ui.id, profiles]);
+
+  useEffect(() => {
+    if (!server) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.packBrowse(ui.id, server, text, page)
+        .then((l) => {
+          if (!live) return;
+          setListing(l);
+          setError(null);
+        })
+        .catch((e) => live && setError(errorText(e)));
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // Again when profiles change: publishing or following changes what the list shows.
+  }, [ui.id, server, text, page, profiles]);
+
+  const addByLink = async () => {
+    const link = await prompt("Follow a modpack", "Its Subscribe in Strata link, or the address of its page", "");
+    if (link?.trim()) await usePacks.getState().offerModpack(link.trim());
+  };
+  const open = async (id: string) => {
+    if (id !== current && !(await switchProfile(ui, id))) return;
+    setView(ui.pages[0].id);
+  };
+  const followers = (m: PackSummary) =>
+    following.filter((p) => !p.publishes && p.modpack?.kind === "modhost" && p.modpack.server === server && p.modpack.owner.toLowerCase() === m.owner.toLowerCase() && p.modpack.name.toLowerCase() === m.name.toLowerCase());
+  const pages = listing ? Math.max(1, Math.ceil(listing.total / Math.max(1, listing.perPage))) : 1;
+
+  return (
+    <>
+      <div className="toolbar">
+        <h1>Modpacks</h1>
+        <span className="dim">A profile that follows a modpack gets its mods and settings, and its updates as they come out.</span>
+        <span className="grow" />
+        <button className="btn" onClick={addByLink}>
+          <Link2 size={14} /> Follow by link…
+        </button>
+        <button className="btn" onClick={() => useAuthor.getState().setPublishing(current ?? "")}>
+          <Upload size={14} /> Publish a profile…
+        </button>
+      </div>
+      <div className="page">
+        {following.length > 0 && (
+          <div className="settings-section">
+            <div className="section-title">Your modpack profiles</div>
+            <div className="grid-cards">
+              {following.map((p) => (
+                <div key={p.id} className={`card${p.id === current ? " current" : ""}`}>
+                  <div className="card-head">
+                    {p.publishes ? <Upload size={18} /> : <Boxes size={18} />}
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <h3 className="ellipsis">{p.name}</h3>
+                      <div className="faint ellipsis" style={{ fontSize: 12 }}>
+                        {p.publishes ? "Publishes" : "Follows"} {packTitle(p.modpack!)}
+                      </div>
+                    </div>
+                    <button className="btn small" onClick={() => open(p.id)}>
+                      Open
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="section-title">Find modpacks</div>
+        {servers === null && !error && <div className="faint">Looking for Strata Mod Host servers…</div>}
+        {servers?.length === 0 && (
+          <div className="dim">
+            Modpacks are shared on Strata Mod Host servers. Add one under Settings → Mod sources, or with the Add to Strata Modmanager button on its site. Thunderstore modpacks can be followed
+            from Browse, in the Modpacks category.
+          </div>
+        )}
+        {error && <div className="sev-warning">{error}</div>}
+        {!!servers?.length && (
+          <>
+            <div className="row" style={{ gap: 8, margin: "4px 0 12px" }}>
+              {servers.length > 1 && (
+                <select
+                  className="select"
+                  value={server}
+                  onChange={(e) => {
+                    setServer(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  {servers.map((s) => (
+                    <option key={s.server} value={s.server}>
+                      {s.name} ({s.total})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="search">
+                <Search size={14} />
+                <input
+                  className="input"
+                  placeholder={servers.length > 1 ? "Search modpacks…" : `Search ${servers[0].name}'s modpacks…`}
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setPage(1);
+                  }}
+                />
+              </div>
+              <span className="grow" />
+              {listing && (
+                <span className="faint">
+                  {plural(listing.total, "modpack")}
+                </span>
+              )}
+            </div>
+            {listing?.modpacks.length === 0 && <div className="faint">{text.trim() ? "No modpack matches." : "No modpacks here yet."}</div>}
+            <div className="grid-cards">
+              {listing?.modpacks.map((m) => {
+                const mine = followers(m);
+                return (
+                  <div key={`${m.owner}/${m.name}`} className="card">
+                    <div className="card-head">
+                      <Boxes size={18} />
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <h3 className="ellipsis">{m.name.replace(/_/g, " ")}</h3>
+                        <div className="faint" style={{ fontSize: 12 }}>
+                          by {m.owner} · version {m.latestRevision} · updated {timeAgo(Date.parse(m.dateUpdated) / 1000)}
+                        </div>
+                      </div>
+                      <button className="btn ghost icon" title="Open its page" onClick={() => api.openUrl(m.pageUrl)}>
+                        <ExternalLink size={14} />
+                      </button>
+                    </div>
+                    {m.description && <div className="dim">{m.description}</div>}
+                    {m.latest?.changelog && <div className="faint ellipsis">Latest: {m.latest.changelog}</div>}
+                    <div className="row">
+                      <button className="btn primary" disabled={!m.latestRevision} onClick={() => usePacks.getState().offerModpack(packLink(server, m.owner, m.name))}>
+                        Follow
+                      </button>
+                      {mine.length > 0 && <span className="faint ellipsis">Followed by {mine.map((p) => p.name).join(", ")}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {pages > 1 && (
+              <div className="row" style={{ justifyContent: "center", marginTop: 14 }}>
+                <button className="btn small ghost icon" disabled={page <= 1} onClick={() => setPage(page - 1)} title="Previous page">
+                  <ChevronLeft size={14} />
+                </button>
+                <span className="faint">
+                  Page {page} of {pages}
+                </span>
+                <button className="btn small ghost icon" disabled={page >= pages} onClick={() => setPage(page + 1)} title="Next page">
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  );
+}

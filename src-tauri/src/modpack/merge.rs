@@ -1,13 +1,14 @@
 //! Bringing a subscriber's profile from the revision applied before to a new one.
 
-use super::{is_cfg, ConfigRef, Definition, ModRef};
+use super::{is_cfg, ConfigRef, Definition, PackMod};
 use crate::formats::cfg;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use ts_rs::TS;
 
 /// A mod the profile has, as the merge sees it.
 pub struct LocalMod {
-    /// The same as the [`ModRef::key`] of the mod's entry.
+    /// The same as the [`PackMod::key`] of the mod's entry.
     pub key: String,
     pub name: String,
     pub label: String,
@@ -17,8 +18,9 @@ pub struct LocalMod {
     pub from_source: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum ModAction {
     Install,
     /// The subscriber had the mod already and the modpack now names it.
@@ -30,8 +32,9 @@ pub enum ModAction {
     Toggle,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ModChange {
     /// What the subscriber's choice refers to.
     pub id: String,
@@ -49,8 +52,9 @@ pub struct ModChange {
     pub default_on: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum FileAction {
     /// The profile does not have it yet.
     Create,
@@ -60,8 +64,9 @@ pub enum FileAction {
     Replace,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct SettingChange {
     pub id: String,
     pub section: String,
@@ -71,8 +76,9 @@ pub struct SettingChange {
     pub conflict: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct FileChange {
     /// The choice for Create and Replace; Settings are chosen one by one.
     pub id: String,
@@ -82,8 +88,9 @@ pub struct FileChange {
     pub conflict: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, rename = "PackPlan")]
 pub struct Plan {
     pub mods: Vec<ModChange>,
     pub files: Vec<FileChange>,
@@ -131,8 +138,8 @@ fn closure(start: impl IntoIterator<Item = String>, needs: &HashMap<String, Vec<
 /// switched, and settings they edited. With it the profile is made to match `remote`. Neither
 /// touches the mod loader's presence, local or linked mods, or mods still needed by others.
 pub fn plan(base: &Definition, remote: &Definition, local: &[LocalMod], needs: &HashMap<String, Vec<String>>, texts: &Texts, mirror: bool, is_loader: impl Fn(&str) -> bool) -> Plan {
-    let b: HashMap<String, &ModRef> = base.mods.iter().map(|m| (m.key(), m)).collect();
-    let r: HashMap<String, &ModRef> = remote.mods.iter().map(|m| (m.key(), m)).collect();
+    let b: HashMap<String, &PackMod> = base.mods.iter().map(|m| (m.key(), m)).collect();
+    let r: HashMap<String, &PackMod> = remote.mods.iter().map(|m| (m.key(), m)).collect();
     let l: HashMap<String, &LocalMod> = local.iter().map(|m| (m.key.clone(), m)).collect();
     let stays = r.keys().cloned().chain(local.iter().filter(|m| !m.from_source || (!mirror && !b.contains_key(&m.key))).map(|m| m.key.clone()));
     let needed = closure(stays, needs);

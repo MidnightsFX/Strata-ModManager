@@ -15,9 +15,6 @@ use std::fs;
 use std::path::Path;
 
 pub const CONFIG_DIR: &str = "BepInEx/config/";
-/// The settings files the config editor lists and a modpack can carry.
-pub const CONFIG_EXTENSIONS: [&str; 6] = ["cfg", "yml", "yaml", "json", "txt", "ini"];
-
 pub fn local_key(m: &InstalledMod) -> String {
     match &m.nexus {
         Some(n) => format!("nexus:{}", n.mod_id),
@@ -32,7 +29,7 @@ pub fn from_source(m: &InstalledMod) -> bool {
 
 pub fn is_config_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix(CONFIG_DIR) else { return false };
-    let ext_ok = rest.rsplit_once('.').is_some_and(|(_, e)| CONFIG_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let ext_ok = crate::common::config::is_config(Path::new(rest));
     ext_ok && !rest.contains('\\') && rest.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
 }
 
@@ -105,7 +102,7 @@ pub fn snapshot(dir: &Path, community: &str, mods: &[InstalledMod], sources: &[S
             d.sources.push(PackSource { id: s.id.clone(), name: s.name.clone(), listing_url: s.listing_url.clone(), api_base: s.api_base.clone() });
         }
         let nexus = m.nexus.as_ref();
-        d.mods.push(ModRef {
+        d.mods.push(PackMod {
             source: m.source.clone(),
             name: m.full_name.clone(),
             version: m.version.clone(),
@@ -115,7 +112,7 @@ pub fn snapshot(dir: &Path, community: &str, mods: &[InstalledMod], sources: &[S
             file_id: nexus.map(|n| n.file_id),
         });
     }
-    d.mods.sort_by_key(ModRef::key);
+    d.mods.sort_by_key(PackMod::key);
     d.sources.sort_by(|a, b| a.id.cmp(&b.id));
     let (mut blobs, mut too_big) = (HashMap::new(), Vec::new());
     for f in walk(&dir.join(CONFIG_DIR)) {
@@ -153,7 +150,7 @@ pub fn from_package(dir: &Path, community: &str, source: &SourceConfig, full_nam
     let deps = manifest.dependencies.iter().filter_map(|dep| split_dependency(dep));
     for (name, v) in deps.chain([(full_name, version)]) {
         if seen.insert(name.to_lowercase()) {
-            d.mods.push(ModRef { source: source.id.clone(), name: name.to_string(), version: v.to_string(), enabled: true, display_name: None, mod_id: None, file_id: None });
+            d.mods.push(PackMod { source: source.id.clone(), name: name.to_string(), version: v.to_string(), enabled: true, display_name: None, mod_id: None, file_id: None });
         }
     }
     let mut blobs = Vec::new();
@@ -176,11 +173,11 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn r(name: &str, version: &str, enabled: bool) -> ModRef {
-        ModRef { source: THUNDERSTORE.into(), name: name.into(), version: version.into(), enabled, display_name: None, mod_id: None, file_id: None }
+    fn r(name: &str, version: &str, enabled: bool) -> PackMod {
+        PackMod { source: THUNDERSTORE.into(), name: name.into(), version: version.into(), enabled, display_name: None, mod_id: None, file_id: None }
     }
 
-    fn def(mods: &[ModRef]) -> Definition {
+    fn def(mods: &[PackMod]) -> Definition {
         Definition { format: FORMAT, community: "valheim".into(), mods: mods.to_vec(), ..Default::default() }
     }
 
@@ -191,7 +188,7 @@ mod tests {
     /// (key, action, version, enabled, conflict, default_on)
     type Row = (String, ModAction, Option<String>, Option<bool>, bool, bool);
 
-    fn mod_plan(base: &[ModRef], remote: &[ModRef], local: &[InstalledMod], mirror: bool) -> Vec<Row> {
+    fn mod_plan(base: &[PackMod], remote: &[PackMod], local: &[InstalledMod], mirror: bool) -> Vec<Row> {
         let empty = HashMap::new();
         let texts = Texts { blobs: &empty, local: &empty };
         plan(&def(base), &def(remote), local, &HashMap::new(), &texts, mirror)
@@ -212,7 +209,7 @@ mod tests {
         let a2 = r("O-A", "2.0.0", true);
         let a1_off = r("O-A", "1.0.0", false);
         let la = |v: &str, on: bool| have("O-A", v, on);
-        type Case = (&'static str, Vec<ModRef>, Vec<ModRef>, Vec<InstalledMod>, Vec<Row>);
+        type Case = (&'static str, Vec<PackMod>, Vec<PackMod>, Vec<InstalledMod>, Vec<Row>);
         // (name, base, remote, local, changes)
         let cases: Vec<Case> = vec![
             ("subscriber's own mod", vec![], vec![], vec![la("1.0.0", true)], vec![]),

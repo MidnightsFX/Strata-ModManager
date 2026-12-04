@@ -7,6 +7,7 @@
 
 use crate::files::{is_disabled_name, place, prune_empty, rel, walk};
 use super::profile::InstalledMod;
+use crate::sources::packages::CACHE_MARK;
 use crate::sources::resolve::Loader;
 use crate::util::{Ctx, Res};
 use std::fs;
@@ -21,9 +22,6 @@ pub const SUBDIR_ROUTES: [&str; 5] = ["plugins", "patchers", "core", "monomod", 
 
 /// Files at a package's root that describe it rather than belong to the mod loader.
 const PACKAGE_META: [&str; 4] = ["manifest.json", "icon.png", "readme.md", "changelog.md"];
-
-/// The cache marker written next to a package's unpacked files.
-pub const CACHE_MARK: &str = ".strata-files.json";
 
 pub fn is_loader(full_name: &str) -> bool {
     LOADERS.iter().any(|l| l.eq_ignore_ascii_case(full_name))

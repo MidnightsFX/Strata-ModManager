@@ -1,9 +1,10 @@
 //! Turning an author's profile into the next revision of their modpack.
 
-use super::{is_cfg, same_file, same_value, Definition, ModRef};
+use super::{is_cfg, same_file, same_value, Definition, PackMod};
 use crate::formats::cfg;
 use serde::Serialize;
 use std::collections::HashMap;
+use ts_rs::TS;
 
 /// What an author's profile holds now, to publish.
 pub struct Snapshot {
@@ -15,8 +16,9 @@ pub struct Snapshot {
     pub too_big: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct ModEdit {
     pub key: String,
     pub name: String,
@@ -28,8 +30,9 @@ pub struct ModEdit {
     pub enabled: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct SettingEdit {
     pub section: String,
     pub key: String,
@@ -37,16 +40,18 @@ pub struct SettingEdit {
     pub to: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum FileEditAction {
     Add,
     Remove,
     Change,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct FileEdit {
     pub path: String,
     pub action: FileEditAction,
@@ -55,7 +60,8 @@ pub struct FileEdit {
 }
 
 /// How an author's profile differs from what was published last.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export, rename = "PackEdits")]
 pub struct Edits {
     pub mods: Vec<ModEdit>,
     pub files: Vec<FileEdit>,
@@ -100,7 +106,7 @@ fn cfg_edits(before: Option<&str>, now: &str) -> Vec<SettingEdit> {
 pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -> Option<String>) -> (Definition, Edits) {
     let mut d = snap.definition.clone();
     let mut edits = Edits::default();
-    let old: HashMap<String, &ModRef> = base.mods.iter().map(|m| (m.key(), m)).collect();
+    let old: HashMap<String, &PackMod> = base.mods.iter().map(|m| (m.key(), m)).collect();
     for m in &d.mods {
         let key = m.key();
         let name = m.label().to_string();

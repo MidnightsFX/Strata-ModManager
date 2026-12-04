@@ -22,7 +22,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { api, workshopUrl } from "../../api";
-import { rw, type ModInfo } from "./api";
+import { isOfficial, rw, workshopId, type ModRow } from "./api";
 import type { DragState } from "./drag";
 import { isDirty, useRimWorld, versionWarned, type Filter } from "./store";
 import { fullIndex, ModList } from "./ModList";
@@ -46,7 +46,7 @@ export function ModsView() {
   const s = useRimWorld();
   const dirty = isDirty(s);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [rulesFor, setRulesFor] = useState<ModInfo | null>(null);
+  const [rulesFor, setRulesFor] = useState<ModRow | null>(null);
 
   const activeSet = useMemo(() => new Set(s.active), [s.active]);
   const positions = useMemo(() => new Map(s.active.map((id, i) => [id, i])), [s.active]);
@@ -62,16 +62,16 @@ export function ModsView() {
       const m = s.byId.get(id);
       if (q) {
         const name = m?.name ?? s.entryInfo.get(id)?.name ?? "";
-        const hay = `${name} ${id} ${m?.authors.join(" ") ?? ""} ${m?.workshopId ?? ""}`.toLowerCase();
+        const hay = `${name} ${id} ${m?.authors.join(" ") ?? ""} ${(m && workshopId(m)) ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       switch (filter) {
         case "workshop":
-          return m?.source === "workshop";
+          return m?.installedBy === "steam";
         case "local":
-          return m?.source === "local" || m?.source === "steamCmd";
+          return m?.installedBy === "user" || m?.installedBy === "strata";
         case "official":
-          return m?.source === "core" || m?.source === "dlc";
+          return !!m && isOfficial(m);
         case "issues":
           return !m || !!m.problem || (s.issuesByMod.get(id)?.some((i) => i.severity !== "info") ?? false);
         case "outdated":
@@ -83,7 +83,7 @@ export function ModsView() {
   }, [s.search, s.filter, s.byId, s.entryInfo, s.issuesByMod]);
 
   const inactiveIds = useMemo(
-    () => sortedMods.filter((m) => !activeSet.has(m.id) && matches(m.id)).map((m) => m.id),
+    () => sortedMods.filter((m) => !activeSet.has(m.key) && matches(m.key)).map((m) => m.key),
     [sortedMods, activeSet, matches],
   );
   const activeIds = useMemo(() => s.active.filter(matches), [s.active, matches]);
@@ -125,16 +125,16 @@ export function ModsView() {
       items.push(
         { separator: true },
         { label: "Your load order rules…", icon: <ListOrdered size={14} />, onClick: () => setRulesFor(m) },
-        { label: "Open folder", icon: <FolderOpen size={14} />, onClick: () => api.openFolder(m.path) },
+        { label: "Open folder", icon: <FolderOpen size={14} />, onClick: () => api.openFolder(m.folders[0]) },
       );
-      if (m.workshopId) {
-        items.push({ label: "Open Workshop page", icon: <ExternalLink size={14} />, onClick: () => api.openUrl(workshopUrl(m.workshopId!)) });
+      if (workshopId(m)) {
+        items.push({ label: "Open Workshop page", icon: <ExternalLink size={14} />, onClick: () => api.openUrl(workshopUrl(workshopId(m)!)) });
       }
-      items.push({ label: "Copy package id", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText(m.packageId) });
+      items.push({ label: "Copy package id", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText(m.package) });
     }
     const notMarked = ids
       .map((x) => st.byId.get(x))
-      .filter((x): x is ModInfo => !!x && !x.supportsCurrent && x.source !== "core" && x.source !== "dlc");
+      .filter((x): x is ModRow => !!x && !x.supportsCurrent && !isOfficial(x));
     if (notMarked.length) {
       const warned = notMarked.filter((x) => versionWarned(st, x));
       items.push(
@@ -143,16 +143,16 @@ export function ModsView() {
           ? {
               label: warned.length === 1 ? "Dismiss the version warning" : `Dismiss ${warned.length} version warnings`,
               icon: <BellOff size={14} />,
-              onClick: () => st.dismissVersionWarning(warned.map((x) => x.id), true),
+              onClick: () => st.dismissVersionWarning(warned.map((x) => x.key), true),
             }
           : {
               label: notMarked.length === 1 ? "Warn about the game version again" : `Warn about ${notMarked.length} mods' game version again`,
               icon: <Bell size={14} />,
-              onClick: () => st.dismissVersionWarning(notMarked.map((x) => x.id), false),
+              onClick: () => st.dismissVersionWarning(notMarked.map((x) => x.key), false),
             },
       );
     }
-    const workshop = ids.filter((x) => st.byId.get(x)?.source === "workshop");
+    const workshop = ids.filter((x) => st.byId.get(x)?.installedBy === "steam");
     if (workshop.length) {
       items.push(
         { separator: true },
@@ -340,18 +340,19 @@ function IssuesPanel({ counts }: { counts: { error: number; warning: number; inf
   const [open, setOpen] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const shown = s.issues.filter((i) => showInfo || i.severity !== "info");
-  const fixable = s.issues.filter((i) => i.kind === "missingDependency" && i.installed && i.otherId);
+  const fixable = s.issues.filter((i) => i.kind === "dependencyDisabled" && i.other);
   const downloadable = [
     ...new Set(
       s.issues
-        .filter((i) => (i.kind === "notInstalled" || (i.kind === "missingDependency" && !i.installed)) && i.workshopId)
-        .map((i) => i.workshopId!),
+        .filter((i) => i.kind === "notInstalled" || i.kind === "missingDependency")
+        .map(workshopId)
+        .filter((ws): ws is string => !!ws),
     ),
   ];
   const total = counts.error + counts.warning;
 
   const fixAll = async () => {
-    const ids = [...new Set(fixable.map((i) => i.otherId!))];
+    const ids = [...new Set(fixable.map((i) => i.other!))];
     s.activate(ids);
     await s.autoSort();
   };
@@ -439,12 +440,13 @@ function IssuesPanel({ counts }: { counts: { error: number; warning: number; inf
       {open && (
         <div className="issues-list">
           {shown.map((i, n) => {
-            const name = s.byId.get(i.modId)?.name ?? s.entryInfo.get(i.modId)?.name ?? i.modId;
+            const key = i.key ?? "";
+            const name = s.byId.get(key)?.name ?? s.entryInfo.get(key)?.name ?? key;
             return (
               <div
                 key={n}
                 className="issue"
-                onClick={() => s.setSelection(s.active.includes(i.modId) ? "active" : "inactive", [i.modId])}
+                onClick={() => s.setSelection(s.active.includes(key) ? "active" : "inactive", [key])}
               >
                 <SeverityIcon severity={i.severity} />
                 <div className="issue-text">
