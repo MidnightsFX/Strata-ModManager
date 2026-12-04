@@ -78,15 +78,21 @@ pre-release. The Windows installer is not code-signed, so SmartScreen may warn b
 
 ```
 src/                     UI (React + TypeScript)
-  api.ts                 typed wrappers for the Rust commands
-  store.ts               the game shown, toasts; RimWorld's working list, undo/redo, live checks
-  drag.ts                drag and drop for the virtualized lists
-  components/            RimWorld's pages, the sidebar and shared dialogs
-  valheim/               Valheim's pages and their store
+  api.ts                 typed wrappers for the commands every game shares
+  shell/                 the window: the game shown, the page, toasts and the busy pill (store.ts),
+                         the sidebar, and the start-up import from other mod managers
+  components/            dialogs, menus and settings every page uses
+  games/registry.ts      every game the UI knows: its pages, sidebar, keys, links and close warning
+  games/rimworld/        RimWorld's commands (api.ts), working list, undo/redo and live checks
+                         (store.ts), drag and drop (drag.ts), and its pages
+  games/valheim/         Valheim's commands, store and pages
 src-tauri/src/
-  app.rs                 the active game, the games found, nxm:// and strata:// links, opening web
-                         pages and folders
-  common/                what every game shares: the profile folders (profiles.rs), issue severity
+  lib.rs                 start-up, and the command table: each game's commands start with its id
+  app.rs                 the active game, the games found, which game an nxm:// or strata:// link
+                         is for, imports from other mod managers, opening web pages and folders
+  common/                what every game shares: the game registry (game.rs), the profile folders
+                         (profiles.rs), import types (import.rs), issue severity
+  games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
                          (rules.rs), problem checks (issues.rs), profiles and share codes
@@ -123,7 +129,7 @@ scripts/release.mjs      tags a release (npm run release)
   your personal API key. Nexus collections are not supported.
 - Uploading a profile as a Thunderstore profile code (importing codes works).
 - Other games. The Steam, profile and modpack code is not tied to one game; the game specifics
-  live in `src-tauri/src/games/`.
+  live in `src-tauri/src/games/` and `src/games/`, listed in `games/mod.rs` and `games/registry.ts`.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

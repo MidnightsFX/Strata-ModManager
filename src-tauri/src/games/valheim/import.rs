@@ -1,6 +1,7 @@
 //! Profiles from other mod managers: Gale and r2modman profile folders, r2modman's `.r2z`
 //! exports, and Thunderstore profile codes (an `.r2z` stored on Thunderstore or Hexium).
 
+use crate::common::import::OtherProfile;
 use crate::files::{is_disabled_name, rel, walk};
 use super::install::{is_loader, SUBDIR_ROUTES};
 use super::profile::{self, InstalledMod, VProfile};
@@ -14,19 +15,6 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OtherProfile {
-    pub manager: String,
-    pub name: String,
-    pub path: String,
-    pub plugins: usize,
-    /// Bytes an import copies.
-    pub size: u64,
-    /// Made by ValheimAutoTest for test runs (it leaves `valheim-autotest.txt` in the folder).
-    pub test: bool,
-}
 
 /// Where Gale and r2modman keep their Valheim profiles on this machine.
 pub fn manager_roots() -> Vec<(&'static str, PathBuf)> {

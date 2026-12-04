@@ -1,5 +1,7 @@
 //! What every game uses the same way.
 
+pub mod game;
+pub mod import;
 pub mod profiles;
 
 use serde::Serialize;

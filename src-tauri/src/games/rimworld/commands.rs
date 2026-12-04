@@ -10,7 +10,6 @@ use crate::games::rimworld::rules::{self, Rule, RulesInfo};
 use crate::games::rimworld::settings::{Settings, SortMethod};
 use crate::games::rimworld::sorter::{self, SortResult};
 use crate::steam::steamcmd::{self, DownloadOutcome, SteamCmdInfo};
-use crate::steam::commands::Target;
 use crate::steam::webapi;
 use crate::util::{blocking, now, read_json, split_args, workshop_id_from, write_json, Ctx, Res};
 use serde::{Deserialize, Serialize};
@@ -52,7 +51,7 @@ impl AppState {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -71,11 +70,6 @@ impl AppState {
 
 fn app_state(app: &AppHandle) -> State<'_, AppState> {
     app.state::<AppState>()
-}
-
-/// What the shared Steam commands need to know of RimWorld.
-pub fn steam_target(app: &AppHandle) -> Target {
-    Target { app_id: APP_ID, workshop_dir: app_state(app).lock().env.workshop_dir() }
 }
 
 // ---- Startup and scanning -------------------------------------------------------------------
@@ -131,7 +125,7 @@ fn ids_to_entries(ids: &[String]) -> Vec<ProfileEntry> {
 }
 
 #[tauri::command]
-pub async fn init(app: AppHandle) -> Res<InitData> {
+pub async fn rimworld_init(app: AppHandle) -> Res<InitData> {
     blocking(move || {
         let state = app_state(&app);
         let env = {
@@ -188,12 +182,12 @@ pub async fn init(app: AppHandle) -> Res<InitData> {
 }
 
 #[tauri::command]
-pub async fn rescan(app: AppHandle) -> Res<scan::ScanResult> {
+pub async fn rimworld_rescan(app: AppHandle) -> Res<scan::ScanResult> {
     blocking(move || Ok(do_scan(&app))).await
 }
 
 #[tauri::command]
-pub async fn read_game_list(app: AppHandle) -> Res<Option<Vec<String>>> {
+pub async fn rimworld_read_game_list(app: AppHandle) -> Res<Option<Vec<String>>> {
     let env = app_state(&app).lock().env.clone();
     Ok(game_list(&env))
 }
@@ -201,7 +195,7 @@ pub async fn read_game_list(app: AppHandle) -> Res<Option<Vec<String>>> {
 // ---- Load order -----------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn check_order(state: State<'_, AppState>, ids: Vec<String>) -> Res<Vec<Issue>> {
+pub async fn rimworld_check_order(state: State<'_, AppState>, ids: Vec<String>) -> Res<Vec<Issue>> {
     let (catalog, rules, version, settings) = {
         let g = state.lock();
         (g.catalog.clone(), g.rules.clone(), g.env.version.clone(), g.settings.clone())
@@ -212,7 +206,7 @@ pub async fn check_order(state: State<'_, AppState>, ids: Vec<String>) -> Res<Ve
 /// Dismisses (or brings back) the "not marked for this game version" warning of the given mods,
 /// for the installed game version. Returns the updated settings.
 #[tauri::command]
-pub async fn dismiss_version_warning(state: State<'_, AppState>, ids: Vec<String>, dismiss: bool) -> Res<Settings> {
+pub async fn rimworld_dismiss_version_warning(state: State<'_, AppState>, ids: Vec<String>, dismiss: bool) -> Res<Settings> {
     // Held throughout, so no other settings change lands between reading and writing.
     let mut g = state.lock();
     let mut settings = g.settings.clone();
@@ -230,7 +224,7 @@ pub async fn dismiss_version_warning(state: State<'_, AppState>, ids: Vec<String
 }
 
 #[tauri::command]
-pub async fn auto_sort(state: State<'_, AppState>, ids: Vec<String>, method: Option<SortMethod>) -> Res<SortResult> {
+pub async fn rimworld_auto_sort(state: State<'_, AppState>, ids: Vec<String>, method: Option<SortMethod>) -> Res<SortResult> {
     let (catalog, rules, default_method) = {
         let g = state.lock();
         (g.catalog.clone(), g.rules.clone(), g.settings.sort_method)
@@ -239,12 +233,12 @@ pub async fn auto_sort(state: State<'_, AppState>, ids: Vec<String>, method: Opt
 }
 
 #[tauri::command]
-pub async fn rules_info(state: State<'_, AppState>) -> Res<RulesInfo> {
+pub async fn rimworld_rules_info(state: State<'_, AppState>) -> Res<RulesInfo> {
     Ok(state.lock().rules.info())
 }
 
 #[tauri::command]
-pub async fn update_community_rules(app: AppHandle) -> Res<RulesInfo> {
+pub async fn rimworld_update_community_rules(app: AppHandle) -> Res<RulesInfo> {
     blocking(move || {
         let state = app_state(&app);
         rules::download_community(&state.data_dir)?;
@@ -262,12 +256,12 @@ fn reload_rules(state: &AppState) {
 }
 
 #[tauri::command]
-pub async fn get_user_rule(state: State<'_, AppState>, id: String) -> Res<Rule> {
+pub async fn rimworld_get_user_rule(state: State<'_, AppState>, id: String) -> Res<Rule> {
     Ok(state.lock().rules.user.get(&id.to_lowercase()).cloned().unwrap_or_default())
 }
 
 #[tauri::command]
-pub async fn set_user_rule(state: State<'_, AppState>, id: String, rule: Rule) -> Res<RulesInfo> {
+pub async fn rimworld_set_user_rule(state: State<'_, AppState>, id: String, rule: Rule) -> Res<RulesInfo> {
     rules::save_user_rule(&state.data_dir, &id, &rule)?;
     reload_rules(&state);
     Ok(state.lock().rules.info())
@@ -289,14 +283,14 @@ pub struct ProfileChange {
 }
 
 #[tauri::command]
-pub async fn get_profile(state: State<'_, AppState>, id: String) -> Res<Profile> {
+pub async fn rimworld_get_profile(state: State<'_, AppState>, id: String) -> Res<Profile> {
     let mut p = profiles::load(&state.data_dir, &id)?;
     profiles::enrich(&mut p.mods, &state.lock().catalog);
     Ok(p)
 }
 
 #[tauri::command]
-pub async fn save_profile(app: AppHandle, profile: Profile) -> Res<ProfileChange> {
+pub async fn rimworld_save_profile(app: AppHandle, profile: Profile) -> Res<ProfileChange> {
     blocking(move || {
         let state = app_state(&app);
         let mut p = profile;
@@ -348,7 +342,7 @@ fn apply(state: &AppState, p: &Profile) -> Res<String> {
 }
 
 #[tauri::command]
-pub async fn apply_profile(app: AppHandle, id: String) -> Res<String> {
+pub async fn rimworld_apply_profile(app: AppHandle, id: String) -> Res<String> {
     blocking(move || {
         let state = app_state(&app);
         let p = profiles::load(&state.data_dir, &id)?;
@@ -358,7 +352,7 @@ pub async fn apply_profile(app: AppHandle, id: String) -> Res<String> {
 }
 
 #[tauri::command]
-pub async fn launch_game(app: AppHandle, id: String) -> Res<String> {
+pub async fn rimworld_launch_game(app: AppHandle, id: String) -> Res<String> {
     blocking(move || {
         let state = app_state(&app);
         let mut p = profiles::load(&state.data_dir, &id)?;
@@ -380,7 +374,7 @@ pub async fn launch_game(app: AppHandle, id: String) -> Res<String> {
 
 /// Sets a profile's own launch options without touching its mod list.
 #[tauri::command]
-pub async fn set_profile_launch_args(state: State<'_, AppState>, id: String, args: String) -> Res<Profile> {
+pub async fn rimworld_set_profile_launch_args(state: State<'_, AppState>, id: String, args: String) -> Res<Profile> {
     let mut p = profiles::load(&state.data_dir, &id)?;
     p.launch_args = args.trim().to_string();
     profiles::save(&state.data_dir, &mut p)?;
@@ -408,7 +402,7 @@ pub struct CreateRequest {
 }
 
 #[tauri::command]
-pub async fn create_profile(app: AppHandle, req: CreateRequest) -> Res<ProfileChange> {
+pub async fn rimworld_create_profile(app: AppHandle, req: CreateRequest) -> Res<ProfileChange> {
     blocking(move || {
         let state = app_state(&app);
         let (env, catalog) = {
@@ -450,13 +444,13 @@ pub async fn create_profile(app: AppHandle, req: CreateRequest) -> Res<ProfileCh
 }
 
 #[tauri::command]
-pub async fn rename_profile(state: State<'_, AppState>, id: String, name: String) -> Res<ProfileChange> {
+pub async fn rimworld_rename_profile(state: State<'_, AppState>, id: String, name: String) -> Res<ProfileChange> {
     let p = profiles::rename(&state.data_dir, &id, &name)?;
     Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to: None })
 }
 
 #[tauri::command]
-pub async fn delete_profile(state: State<'_, AppState>, id: String) -> Res<Vec<ProfileSummary>> {
+pub async fn rimworld_delete_profile(state: State<'_, AppState>, id: String) -> Res<Vec<ProfileSummary>> {
     if profiles::list(&state.data_dir).len() <= 1 {
         return Err("The last profile cannot be deleted.".into());
     }
@@ -465,7 +459,7 @@ pub async fn delete_profile(state: State<'_, AppState>, id: String) -> Res<Vec<P
 }
 
 #[tauri::command]
-pub async fn set_active_profile(app: AppHandle, id: String) -> Res<ProfileChange> {
+pub async fn rimworld_set_active_profile(app: AppHandle, id: String) -> Res<ProfileChange> {
     blocking(move || {
         let state = app_state(&app);
         let mut p = profiles::load(&state.data_dir, &id)?;
@@ -484,14 +478,14 @@ pub async fn set_active_profile(app: AppHandle, id: String) -> Res<ProfileChange
 }
 
 #[tauri::command]
-pub async fn export_profile_code(state: State<'_, AppState>, id: String) -> Res<String> {
+pub async fn rimworld_export_profile_code(state: State<'_, AppState>, id: String) -> Res<String> {
     let mut p = profiles::load(&state.data_dir, &id)?;
     profiles::enrich(&mut p.mods, &state.lock().catalog);
     profiles::to_code(&p)
 }
 
 #[tauri::command]
-pub async fn export_profile_file(state: State<'_, AppState>, id: String, path: String) -> Res<()> {
+pub async fn rimworld_export_profile_file(state: State<'_, AppState>, id: String, path: String) -> Res<()> {
     let mut p = profiles::load(&state.data_dir, &id)?;
     profiles::enrich(&mut p.mods, &state.lock().catalog);
     let path = PathBuf::from(path);
@@ -517,7 +511,7 @@ pub struct ImportRequest {
 }
 
 #[tauri::command]
-pub async fn import_profile(app: AppHandle, req: ImportRequest) -> Res<ProfileChange> {
+pub async fn rimworld_import_profile(app: AppHandle, req: ImportRequest) -> Res<ProfileChange> {
     blocking(move || {
         let state = app_state(&app);
         let catalog = state.lock().catalog.clone();
@@ -573,7 +567,7 @@ pub async fn import_profile(app: AppHandle, req: ImportRequest) -> Res<ProfileCh
 }
 
 #[tauri::command]
-pub async fn open_profile_folder(app: AppHandle, id: String) -> Res<()> {
+pub async fn rimworld_open_profile_folder(app: AppHandle, id: String) -> Res<()> {
     let state = app_state(&app);
     let dir = profiles::dir(&state.data_dir).join(&id);
     app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|e| e.to_string())
@@ -614,7 +608,7 @@ fn allow_previews(app: &AppHandle, data_dir: &Path) {
 
 /// Every save in the game's data folder and in each isolated profile's, newest first.
 #[tauri::command]
-pub async fn list_saves(app: AppHandle) -> Res<SaveList> {
+pub async fn rimworld_list_saves(app: AppHandle) -> Res<SaveList> {
     blocking(move || {
         let state = app_state(&app);
         let env = state.lock().env.clone();
@@ -641,7 +635,7 @@ pub async fn list_saves(app: AppHandle) -> Res<SaveList> {
 
 /// One save's details and mod list. Only reads the file.
 #[tauri::command]
-pub async fn read_save(app: AppHandle, path: String) -> Res<SaveDetails> {
+pub async fn rimworld_read_save(app: AppHandle, path: String) -> Res<SaveDetails> {
     blocking(move || {
         let path = PathBuf::from(path);
         if !saves::is_save(&path) {
@@ -661,7 +655,7 @@ pub async fn read_save(app: AppHandle, path: String) -> Res<SaveDetails> {
 // ---- Settings -------------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
+pub async fn rimworld_save_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
     state.save_settings(&settings)?;
     let community_changed = {
         let mut g = state.lock();
@@ -676,7 +670,7 @@ pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Re
 }
 
 #[tauri::command]
-pub async fn detect_paths() -> Res<GameEnv> {
+pub async fn rimworld_detect_paths() -> Res<GameEnv> {
     Ok(game::detect(&Settings::default()))
 }
 
@@ -688,7 +682,7 @@ struct LineEvent {
 }
 
 #[tauri::command]
-pub async fn steamcmd_setup(app: AppHandle) -> Res<SteamCmdInfo> {
+pub async fn rimworld_steamcmd_setup(app: AppHandle) -> Res<SteamCmdInfo> {
     blocking(move || {
         let state = app_state(&app);
         let dir = state.root_dir.join("steamcmd");
@@ -702,7 +696,7 @@ pub async fn steamcmd_setup(app: AppHandle) -> Res<SteamCmdInfo> {
 }
 
 #[tauri::command]
-pub async fn steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res<Vec<DownloadOutcome>> {
+pub async fn rimworld_steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res<Vec<DownloadOutcome>> {
     blocking(move || {
         let state = app_state(&app);
         if ids.is_empty() || ids.iter().any(|id| !id.chars().all(|c| c.is_ascii_digit())) {
@@ -734,7 +728,7 @@ pub async fn steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res<Vec<Down
 }
 
 #[tauri::command]
-pub async fn steamcmd_info(state: State<'_, AppState>) -> Res<SteamCmdInfo> {
+pub async fn rimworld_steamcmd_info(state: State<'_, AppState>) -> Res<SteamCmdInfo> {
     let s = state.lock().settings.clone();
     Ok(steamcmd::info(&state.steamcmd_exe(&s)))
 }

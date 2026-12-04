@@ -14,13 +14,13 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
-pub async fn vh_modhost_accounts(app: AppHandle) -> Res<Vec<Account>> {
+pub async fn valheim_modhost_accounts(app: AppHandle) -> Res<Vec<Account>> {
     blocking(move || Ok(modhost::accounts(&st(&app).data_dir))).await
 }
 
 /// Opens the Strata Mod Host server's approval page in the browser; returns the sign-in's `state`.
 #[tauri::command]
-pub async fn vh_modhost_sign_in(app: AppHandle, server: String) -> Res<String> {
+pub async fn valheim_modhost_sign_in(app: AppHandle, server: String) -> Res<String> {
     let device = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "this computer".into());
     let (url, state) = modhost::start_sign_in(&server, &device)?;
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())?;
@@ -29,7 +29,7 @@ pub async fn vh_modhost_sign_in(app: AppHandle, server: String) -> Res<String> {
 
 /// Finishes a sign-in with the `strata://auth` link the page opened, or the code it showed.
 #[tauri::command]
-pub async fn vh_modhost_finish_sign_in(app: AppHandle, state: Option<String>, code: String) -> Res<Account> {
+pub async fn valheim_modhost_finish_sign_in(app: AppHandle, state: Option<String>, code: String) -> Res<Account> {
     blocking(move || {
         let (code, state) = if code.trim().to_ascii_lowercase().starts_with("strata://") {
             modhost::parse_auth_link(&code)?
@@ -42,12 +42,12 @@ pub async fn vh_modhost_finish_sign_in(app: AppHandle, state: Option<String>, co
 }
 
 #[tauri::command]
-pub async fn vh_modhost_set_token(app: AppHandle, server: String, token: String) -> Res<Account> {
+pub async fn valheim_modhost_set_token(app: AppHandle, server: String, token: String) -> Res<Account> {
     blocking(move || modhost::set_token(&st(&app).data_dir, &server, &token)).await
 }
 
 #[tauri::command]
-pub async fn vh_modhost_sign_out(app: AppHandle, server: String) -> Res<()> {
+pub async fn valheim_modhost_sign_out(app: AppHandle, server: String) -> Res<()> {
     blocking(move || modhost::sign_out(&st(&app).data_dir, &server)).await
 }
 
@@ -80,7 +80,7 @@ pub struct Contents {
 }
 
 #[tauri::command]
-pub async fn vh_pack_contents(app: AppHandle, id: String) -> Res<Contents> {
+pub async fn valheim_pack_contents(app: AppHandle, id: String) -> Res<Contents> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -147,7 +147,7 @@ pub struct AuthorStatus {
 
 /// For the profile a modpack is published from: what is not published yet (None for others).
 #[tauri::command]
-pub async fn vh_pack_author_status(app: AppHandle, id: String) -> Res<Option<AuthorStatus>> {
+pub async fn valheim_pack_author_status(app: AppHandle, id: String) -> Res<Option<AuthorStatus>> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -224,7 +224,7 @@ pub struct PublishRequest {
 
 /// Publishes the profile as a new modpack; the profile is then the one it is published from.
 #[tauri::command]
-pub async fn vh_pack_publish(app: AppHandle, request: PublishRequest) -> Res<PushOutcome> {
+pub async fn valheim_pack_publish(app: AppHandle, request: PublishRequest) -> Res<PushOutcome> {
     blocking(move || {
         let st = st(&app);
         let q = request;
@@ -259,7 +259,7 @@ pub async fn vh_pack_publish(app: AppHandle, request: PublishRequest) -> Res<Pus
 
 /// Publishes what changed since the last revision.
 #[tauri::command]
-pub async fn vh_pack_push(app: AppHandle, id: String, changelog: String, overwrite: bool) -> Res<PushOutcome> {
+pub async fn valheim_pack_push(app: AppHandle, id: String, changelog: String, overwrite: bool) -> Res<PushOutcome> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -281,7 +281,7 @@ pub async fn vh_pack_push(app: AppHandle, id: String, changelog: String, overwri
 }
 
 #[tauri::command]
-pub async fn vh_pack_set_exclusions(app: AppHandle, id: String, exclude_mods: Vec<String>, exclude_files: Vec<String>, exclude_settings: Vec<SettingRef>) -> Res<()> {
+pub async fn valheim_pack_set_exclusions(app: AppHandle, id: String, exclude_mods: Vec<String>, exclude_files: Vec<String>, exclude_settings: Vec<SettingRef>) -> Res<()> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -298,7 +298,7 @@ pub async fn vh_pack_set_exclusions(app: AppHandle, id: String, exclude_mods: Ve
 /// After someone else published a newer revision: this profile follows the modpack from now
 /// on, so that revision is offered as an update, and its own changes stay as local changes.
 #[tauri::command]
-pub async fn vh_pack_follow_instead(app: AppHandle, id: String) -> Res<VProfile> {
+pub async fn valheim_pack_follow_instead(app: AppHandle, id: String) -> Res<VProfile> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();

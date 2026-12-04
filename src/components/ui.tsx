@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
-import { useStore } from "../store";
+import { useShell } from "../shell/store";
 
 // ---- Modal --------------------------------------------------------------------------------------
 
@@ -17,7 +17,7 @@ export function Modal(props: {
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
   useEffect(() => {
-    const { modalOpened, modalClosed } = useStore.getState();
+    const { modalOpened, modalClosed } = useShell.getState();
     modalOpened();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
@@ -265,8 +265,8 @@ export function ContextMenuHost() {
 // ---- Toasts and busy indicator ------------------------------------------------------------------
 
 export function Toasts() {
-  const toasts = useStore((s) => s.toasts);
-  const dismiss = useStore((s) => s.dismissToast);
+  const toasts = useShell((s) => s.toasts);
+  const dismiss = useShell((s) => s.dismissToast);
   return (
     <div className="toasts">
       {toasts.map((t) => (
@@ -286,7 +286,7 @@ export function Toasts() {
 }
 
 export function Busy() {
-  const busy = useStore((s) => s.busy);
+  const busy = useShell((s) => s.busy);
   if (!busy) return null;
   return (
     <div className="busy">

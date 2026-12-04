@@ -382,7 +382,7 @@ fn status(st: &ValheimState, p: &VProfile, link: &PackLink) -> PackStatus {
 
 /// The profile's modpack and what its newest revision would change (None when it follows none).
 #[tauri::command]
-pub async fn vh_pack_check(app: AppHandle, id: String) -> Res<Option<PackStatus>> {
+pub async fn valheim_pack_check(app: AppHandle, id: String) -> Res<Option<PackStatus>> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -407,7 +407,7 @@ fn applied(st: &ValheimState, id: &str, report: Report) -> Res<Applied> {
 
 /// Applies a revision with the subscriber's choices (change id -> take it).
 #[tauri::command]
-pub async fn vh_pack_apply(app: AppHandle, id: String, revision: String, choices: HashMap<String, bool>) -> Res<Applied> {
+pub async fn valheim_pack_apply(app: AppHandle, id: String, revision: String, choices: HashMap<String, bool>) -> Res<Applied> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -432,7 +432,7 @@ fn subscribe(st: &ValheimState, origin: Origin, name: &str, progress: ProgressFn
 }
 
 #[tauri::command]
-pub async fn vh_pack_subscribe(app: AppHandle, origin: Origin, name: String) -> Res<Applied> {
+pub async fn valheim_pack_subscribe(app: AppHandle, origin: Origin, name: String) -> Res<Applied> {
     blocking(move || {
         let st = st(&app);
         if let Origin::Modhost(r) = &origin {
@@ -457,7 +457,7 @@ pub struct PackLinkInfo {
 
 /// What a modpack link or page address points at.
 #[tauri::command]
-pub async fn vh_pack_link_info(app: AppHandle, link: String) -> Res<PackLinkInfo> {
+pub async fn valheim_pack_link_info(app: AppHandle, link: String) -> Res<PackLinkInfo> {
     blocking(move || {
         let st = st(&app);
         let r = modhost::parse_pack_link(&link)?;
@@ -487,7 +487,7 @@ pub struct PackServer {
 
 /// The turned-on mod sources that are Strata Mod Host servers, with how many modpacks each has.
 #[tauri::command]
-pub async fn vh_pack_servers(app: AppHandle) -> Res<Vec<PackServer>> {
+pub async fn valheim_pack_servers(app: AppHandle) -> Res<Vec<PackServer>> {
     blocking(move || {
         let st = st(&app);
         let mut custom: Vec<(String, String)> = Vec::new();
@@ -515,7 +515,7 @@ pub struct BrowseQuery {
 }
 
 #[tauri::command]
-pub async fn vh_pack_browse(query: BrowseQuery) -> Res<modhost::Listing> {
+pub async fn valheim_pack_browse(query: BrowseQuery) -> Res<modhost::Listing> {
     blocking(move || {
         crate::sources::check_url(&query.server)?;
         modhost::list(&query.server, COMMUNITY, &query.text, query.page)
@@ -524,7 +524,7 @@ pub async fn vh_pack_browse(query: BrowseQuery) -> Res<modhost::Listing> {
 }
 
 #[tauri::command]
-pub async fn vh_pack_set_options(app: AppHandle, id: String, auto: bool, mirror: bool) -> Res<()> {
+pub async fn valheim_pack_set_options(app: AppHandle, id: String, auto: bool, mirror: bool) -> Res<()> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -539,7 +539,7 @@ pub async fn vh_pack_set_options(app: AppHandle, id: String, auto: bool, mirror:
 
 /// Stops following the modpack; the profile keeps its mods and settings.
 #[tauri::command]
-pub async fn vh_pack_unlink(app: AppHandle, id: String) -> Res<VProfile> {
+pub async fn valheim_pack_unlink(app: AppHandle, id: String) -> Res<VProfile> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();

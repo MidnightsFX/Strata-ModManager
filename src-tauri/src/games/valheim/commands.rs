@@ -9,6 +9,7 @@ use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
 use super::{deploy, packages, process, SourceStatus, ValheimState};
+use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
 use crate::formats::cfg;
 use crate::sources::{self, index, markdown, nexus, FoundListing, SourceLink};
 use crate::sources::resolve::{self, Plan, PlanItem, Reason, Request};
@@ -103,7 +104,7 @@ fn allow_assets(app: &AppHandle, st: &ValheimState) {
 }
 
 #[tauri::command]
-pub async fn vh_init(app: AppHandle) -> Res<VInit> {
+pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
     let a = app.clone();
     let init = blocking(move || {
         let st = st(&a);
@@ -198,13 +199,13 @@ fn load_indexes(app: AppHandle, force: bool) {
 }
 
 #[tauri::command]
-pub async fn vh_refresh_sources(app: AppHandle, force: bool) -> Res<Vec<SourceStatus>> {
+pub async fn valheim_refresh_sources(app: AppHandle, force: bool) -> Res<Vec<SourceStatus>> {
     load_indexes(app.clone(), force);
     Ok(st(&app).statuses())
 }
 
 #[tauri::command]
-pub async fn vh_save_settings(app: AppHandle, settings: VSettings) -> Res<VEnv> {
+pub async fn valheim_save_settings(app: AppHandle, settings: VSettings) -> Res<VEnv> {
     let a = app.clone();
     let env = blocking(move || {
         let st = st(&a);
@@ -278,7 +279,7 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
 }
 
 #[tauri::command]
-pub async fn vh_create_profile(app: AppHandle, name: String, from: Option<String>) -> Res<ProfileView> {
+pub async fn valheim_create_profile(app: AppHandle, name: String, from: Option<String>) -> Res<ProfileView> {
     blocking(move || {
         let st = st(&app);
         let p = match from {
@@ -296,7 +297,7 @@ pub async fn vh_create_profile(app: AppHandle, name: String, from: Option<String
 }
 
 #[tauri::command]
-pub async fn vh_rename_profile(app: AppHandle, id: String, name: String) -> Res<ProfileView> {
+pub async fn valheim_rename_profile(app: AppHandle, id: String, name: String) -> Res<ProfileView> {
     blocking(move || {
         let st = st(&app);
         let p = profile::rename(&st.data_dir, &id, &name)?;
@@ -306,7 +307,7 @@ pub async fn vh_rename_profile(app: AppHandle, id: String, name: String) -> Res<
 }
 
 #[tauri::command]
-pub async fn vh_delete_profile(app: AppHandle, id: String) -> Res<Vec<VProfileSummary>> {
+pub async fn valheim_delete_profile(app: AppHandle, id: String) -> Res<Vec<VProfileSummary>> {
     blocking(move || {
         let st = st(&app);
         if profile::list(&st.data_dir).len() <= 1 {
@@ -321,7 +322,7 @@ pub async fn vh_delete_profile(app: AppHandle, id: String) -> Res<Vec<VProfileSu
 }
 
 #[tauri::command]
-pub async fn vh_switch_profile(app: AppHandle, id: String) -> Res<ProfileView> {
+pub async fn valheim_switch_profile(app: AppHandle, id: String) -> Res<ProfileView> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -334,7 +335,7 @@ pub async fn vh_switch_profile(app: AppHandle, id: String) -> Res<ProfileView> {
 }
 
 #[tauri::command]
-pub async fn vh_update_profile(app: AppHandle, id: String, launch: LaunchOptions, server: ServerOptions, notes: String) -> Res<VProfile> {
+pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOptions, server: ServerOptions, notes: String) -> Res<VProfile> {
     blocking(move || {
         let st = st(&app);
         let mut p = profile::load(&st.data_dir, &id)?;
@@ -348,13 +349,13 @@ pub async fn vh_update_profile(app: AppHandle, id: String, launch: LaunchOptions
 }
 
 #[tauri::command]
-pub async fn vh_open_profile_folder(app: AppHandle, id: String) -> Res<()> {
+pub async fn valheim_open_profile_folder(app: AppHandle, id: String) -> Res<()> {
     let dir = profile_dir(&st(&app), &id)?;
     app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn vh_scan(app: AppHandle, id: String) -> Res<Scan> {
+pub async fn valheim_scan(app: AppHandle, id: String) -> Res<Scan> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -376,7 +377,7 @@ fn local_files(dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
 }
 
 #[tauri::command]
-pub async fn vh_set_enabled(app: AppHandle, id: String, keys: Vec<String>, enabled: bool) -> Res<Scan> {
+pub async fn valheim_set_enabled(app: AppHandle, id: String, keys: Vec<String>, enabled: bool) -> Res<Scan> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -399,7 +400,7 @@ pub async fn vh_set_enabled(app: AppHandle, id: String, keys: Vec<String>, enabl
 }
 
 #[tauri::command]
-pub async fn vh_remove(app: AppHandle, id: String, keys: Vec<String>) -> Res<Scan> {
+pub async fn valheim_remove(app: AppHandle, id: String, keys: Vec<String>) -> Res<Scan> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -425,7 +426,7 @@ pub async fn vh_remove(app: AppHandle, id: String, keys: Vec<String>) -> Res<Sca
 }
 
 #[tauri::command]
-pub async fn vh_plan(app: AppHandle, id: String, requests: Vec<Request>) -> Res<Plan> {
+pub async fn valheim_plan(app: AppHandle, id: String, requests: Vec<Request>) -> Res<Plan> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -437,7 +438,7 @@ pub async fn vh_plan(app: AppHandle, id: String, requests: Vec<Request>) -> Res<
 
 /// Updates for the given mods (all managed ones when `keys` is None), with what they need.
 #[tauri::command]
-pub async fn vh_plan_updates(app: AppHandle, id: String, keys: Option<Vec<String>>) -> Res<Plan> {
+pub async fn valheim_plan_updates(app: AppHandle, id: String, keys: Option<Vec<String>>) -> Res<Plan> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -564,7 +565,7 @@ fn install_items(app: &AppHandle, id: &str, items: Vec<PlanItem>) -> Res<Vec<Str
 }
 
 #[tauri::command]
-pub async fn vh_install(app: AppHandle, id: String, items: Vec<PlanItem>) -> Res<InstallResult> {
+pub async fn valheim_install(app: AppHandle, id: String, items: Vec<PlanItem>) -> Res<InstallResult> {
     blocking(move || {
         let errors = install_items(&app, &id, items)?;
         let st = st(&app);
@@ -575,7 +576,7 @@ pub async fn vh_install(app: AppHandle, id: String, items: Vec<PlanItem>) -> Res
 }
 
 #[tauri::command]
-pub async fn vh_install_loader(app: AppHandle, id: String) -> Res<InstallResult> {
+pub async fn valheim_install_loader(app: AppHandle, id: String) -> Res<InstallResult> {
     blocking(move || {
         let item = loader_item(&st(&app))?;
         let errors = install_items(&app, &id, vec![item])?;
@@ -587,7 +588,7 @@ pub async fn vh_install_loader(app: AppHandle, id: String) -> Res<InstallResult>
 }
 
 #[tauri::command]
-pub async fn vh_search(app: AppHandle, id: String, query: Query) -> Res<Page> {
+pub async fn valheim_search(app: AppHandle, id: String, query: Query) -> Res<Page> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -597,13 +598,13 @@ pub async fn vh_search(app: AppHandle, id: String, query: Query) -> Res<Page> {
 }
 
 #[tauri::command]
-pub async fn vh_package(app: AppHandle, source: String, full_name: String) -> Res<Option<Details>> {
+pub async fn valheim_package(app: AppHandle, source: String, full_name: String) -> Res<Option<Details>> {
     Ok(search::details(&st(&app).indexes(), &source, &full_name))
 }
 
 /// A package version's README or changelog as safe HTML; None when it has none.
 #[tauri::command]
-pub async fn vh_readme(app: AppHandle, source: String, full_name: String, version: String, kind: String) -> Res<Option<String>> {
+pub async fn valheim_readme(app: AppHandle, source: String, full_name: String, version: String, kind: String) -> Res<Option<String>> {
     blocking(move || {
         let st = st(&app);
         let file = if kind == "changelog" { "CHANGELOG.md" } else { "README.md" };
@@ -630,7 +631,7 @@ pub async fn vh_readme(app: AppHandle, source: String, full_name: String, versio
 
 /// The README or changelog inside an installed mod's folder.
 #[tauri::command]
-pub async fn vh_local_readme(app: AppHandle, id: String, key: String, kind: String) -> Res<Option<String>> {
+pub async fn valheim_local_readme(app: AppHandle, id: String, key: String, kind: String) -> Res<Option<String>> {
     blocking(move || {
         let st = st(&app);
         let dir = profile_dir(&st, &id)?;
@@ -655,7 +656,7 @@ pub async fn vh_local_readme(app: AppHandle, id: String, key: String, kind: Stri
 }
 
 #[tauri::command]
-pub async fn vh_clean_cache(app: AppHandle) -> Res<(usize, u64)> {
+pub async fn valheim_clean_cache(app: AppHandle) -> Res<(usize, u64)> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -695,12 +696,12 @@ fn launch_plan(st: &ValheimState, id: &str, vanilla: bool, own: Option<&LaunchOp
 }
 
 #[tauri::command]
-pub async fn vh_launch_command(app: AppHandle, id: String, vanilla: bool, own: Option<LaunchOptions>, defaults: Option<LaunchOptions>) -> Res<String> {
+pub async fn valheim_launch_command(app: AppHandle, id: String, vanilla: bool, own: Option<LaunchOptions>, defaults: Option<LaunchOptions>) -> Res<String> {
     blocking(move || Ok(launch_plan(&st(&app), &id, vanilla, own.as_ref(), defaults.as_ref(), false)?.0.command_line())).await
 }
 
 #[tauri::command]
-pub async fn vh_get_profile(app: AppHandle, id: String) -> Res<VProfile> {
+pub async fn valheim_get_profile(app: AppHandle, id: String) -> Res<VProfile> {
     profile::load(&st(&app).data_dir, &id)
 }
 
@@ -712,7 +713,7 @@ pub struct Launched {
 }
 
 #[tauri::command]
-pub async fn vh_launch(app: AppHandle, id: String, vanilla: bool, replace_foreign: bool, join: Option<bool>) -> Res<Launched> {
+pub async fn valheim_launch(app: AppHandle, id: String, vanilla: bool, replace_foreign: bool, join: Option<bool>) -> Res<Launched> {
     blocking(move || {
         let st = st(&app);
         let (plan, dir, game_dir, mode) = launch_plan(&st, &id, vanilla, None, None, join.unwrap_or(false))?;
@@ -746,7 +747,7 @@ pub async fn vh_launch(app: AppHandle, id: String, vanilla: bool, replace_foreig
 }
 
 #[tauri::command]
-pub async fn vh_restore_vanilla(app: AppHandle) -> Res<Vec<String>> {
+pub async fn valheim_restore_vanilla(app: AppHandle) -> Res<Vec<String>> {
     blocking(move || {
         if process::game_running() || process::server_running() {
             return Err("Close Valheim and its server first.".into());
@@ -763,14 +764,14 @@ fn bepinex_cfg(dir: &Path) -> PathBuf {
 /// Whether BepInEx opens its console window with this profile (None: BepInEx has not written
 /// its settings yet).
 #[tauri::command]
-pub async fn vh_bepinex_console(app: AppHandle, id: String) -> Res<Option<bool>> {
+pub async fn valheim_bepinex_console(app: AppHandle, id: String) -> Res<Option<bool>> {
     let dir = profile_dir(&st(&app), &id)?;
     let Ok(text) = fs::read_to_string(bepinex_cfg(&dir)) else { return Ok(None) };
     Ok(cfg::get(&text, "Logging.Console", "Enabled").map(|v| v.eq_ignore_ascii_case("true")))
 }
 
 #[tauri::command]
-pub async fn vh_set_bepinex_console(app: AppHandle, id: String, on: bool) -> Res<()> {
+pub async fn valheim_set_bepinex_console(app: AppHandle, id: String, on: bool) -> Res<()> {
     let dir = profile_dir(&st(&app), &id)?;
     let path = bepinex_cfg(&dir);
     let text = fs::read_to_string(&path).ctx(|| "BepInEx has not written its settings yet; start the game once first".to_string())?;
@@ -787,7 +788,7 @@ pub struct LocalFolder {
 }
 
 #[tauri::command]
-pub async fn vh_local_packages(app: AppHandle) -> Res<Vec<LocalFolder>> {
+pub async fn valheim_local_packages(app: AppHandle) -> Res<Vec<LocalFolder>> {
     blocking(move || {
         let folders = st(&app).settings().local_folders.clone();
         Ok(folders
@@ -855,7 +856,7 @@ fn install_linked(st: &ValheimState, dir: &Path, p: &mut VProfile, req: &LocalRe
 }
 
 #[tauri::command]
-pub async fn vh_link_local(app: AppHandle, id: String, req: LocalRequest) -> Res<InstallResult> {
+pub async fn valheim_link_local(app: AppHandle, id: String, req: LocalRequest) -> Res<InstallResult> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -908,7 +909,7 @@ pub struct Synced {
 }
 
 #[tauri::command]
-pub async fn vh_sync_linked(app: AppHandle, id: String) -> Res<Synced> {
+pub async fn valheim_sync_linked(app: AppHandle, id: String) -> Res<Synced> {
     blocking(move || {
         let st = st(&app);
         let synced = sync_linked(&st, &id)?;
@@ -919,7 +920,7 @@ pub async fn vh_sync_linked(app: AppHandle, id: String) -> Res<Synced> {
 }
 
 #[tauri::command]
-pub async fn vh_inspect_file(app: AppHandle, path: String) -> Res<local::Inspection> {
+pub async fn valheim_inspect_file(app: AppHandle, path: String) -> Res<local::Inspection> {
     blocking(move || {
         let st = st(&app);
         let src = PathBuf::from(&path);
@@ -935,7 +936,7 @@ pub async fn vh_inspect_file(app: AppHandle, path: String) -> Res<local::Inspect
 
 /// Installs an archive or folder once, as a local mod.
 #[tauri::command]
-pub async fn vh_install_file(app: AppHandle, id: String, path: String) -> Res<InstallResult> {
+pub async fn valheim_install_file(app: AppHandle, id: String, path: String) -> Res<InstallResult> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -974,7 +975,7 @@ pub async fn vh_install_file(app: AppHandle, id: String, path: String) -> Res<In
 
 /// Takes an unmanaged folder named like a source package under the app's care, so it updates.
 #[tauri::command]
-pub async fn vh_adopt(app: AppHandle, id: String, key: String) -> Res<Scan> {
+pub async fn valheim_adopt(app: AppHandle, id: String, key: String) -> Res<Scan> {
     blocking(move || {
         let st = st(&app);
         let _ops = st.lock_ops();
@@ -1005,7 +1006,7 @@ pub async fn vh_adopt(app: AppHandle, id: String, key: String) -> Res<Scan> {
 }
 
 #[tauri::command]
-pub async fn vh_test_source(base: String, community: String) -> Res<FoundListing> {
+pub async fn valheim_test_source(base: String, community: String) -> Res<FoundListing> {
     blocking(move || sources::find_listing(&base, community.trim())).await
 }
 
@@ -1030,7 +1031,7 @@ pub struct SourceLinkInfo {
 /// Reads a strata://add-source link and checks the server it names, unless a source already
 /// serves that listing.
 #[tauri::command]
-pub async fn vh_source_link_info(app: AppHandle, link: String) -> Res<SourceLinkInfo> {
+pub async fn valheim_source_link_info(app: AppHandle, link: String) -> Res<SourceLinkInfo> {
     blocking(move || {
         let link = sources::parse_source_link(&link)?;
         let existing = st(&app)
@@ -1048,7 +1049,7 @@ pub async fn vh_source_link_info(app: AppHandle, link: String) -> Res<SourceLink
 }
 
 #[tauri::command]
-pub async fn vh_other_profiles() -> Res<Vec<import::OtherProfile>> {
+pub async fn valheim_other_profiles() -> Res<Vec<OtherProfile>> {
     blocking(|| Ok(import::other_profiles())).await
 }
 
@@ -1066,43 +1067,23 @@ pub(super) fn ensure_indexes(st: &ValheimState) {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportedProfile {
-    id: String,
-    name: String,
-    /// Mods that update from a source.
-    managed: usize,
-}
-
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportReport {
-    imported: Vec<ImportedProfile>,
-    /// (name, why)
-    failed: Vec<(String, String)>,
-    /// The app's own first profile, never used, was put away in favour of the imports.
-    replaced_starter: bool,
-}
-
 /// Gale and r2modman profiles that have not been imported yet.
-pub fn import_candidates(st: &ValheimState) -> Vec<import::OtherProfile> {
+pub fn import_candidates(st: &ValheimState) -> Vec<OtherProfile> {
     let done: Vec<String> = profile::list(&st.data_dir).into_iter().filter_map(|p| p.imported_from).map(|p| p.to_lowercase()).collect();
     import::other_profiles().into_iter().filter(|o| !done.contains(&o.path.to_lowercase())).collect()
 }
 
-/// Imports other managers' profiles (path, name, manager) one after another; `progress` hears
-/// each one's position and name before it starts. When the only profile so far is the app's
-/// own first one, never used, it makes way for the imports.
-pub fn import_many(st: &ValheimState, items: &[(String, String, String)], progress: &dyn Fn(usize, &str)) -> ImportReport {
+/// Imports other managers' profiles one after another. When the only profile so far is the
+/// app's own first one, never used, it makes way for the imports.
+pub fn import_many(st: &ValheimState, items: &[ImportItem], progress: &dyn Fn(usize, &str)) -> ImportReport {
     ensure_indexes(st);
     let before = profile::list(&st.data_dir);
     let mut report = ImportReport::default();
-    for (i, (path, name, manager)) in items.iter().enumerate() {
-        progress(i, name);
+    for (i, item) in items.iter().enumerate() {
+        progress(i, &item.name);
         let _ops = st.lock_ops();
-        let name = import::free_name(&st.data_dir, name, manager);
-        match import::import_folder(&st.data_dir, Path::new(path), &name, &st.indexes()) {
+        let name = import::free_name(&st.data_dir, &item.name, &item.manager);
+        match import::import_folder(&st.data_dir, Path::new(&item.path), &name, &st.indexes()) {
             Ok(p) => report.imported.push(ImportedProfile { managed: p.mods.len(), id: p.id, name: p.name }),
             Err(e) => report.failed.push((name, e)),
         }
@@ -1125,7 +1106,7 @@ pub fn import_many(st: &ValheimState, items: &[(String, String, String)], progre
 }
 
 #[tauri::command]
-pub async fn vh_import_folder(app: AppHandle, path: String, name: String) -> Res<ProfileView> {
+pub async fn valheim_import_folder(app: AppHandle, path: String, name: String) -> Res<ProfileView> {
     blocking(move || {
         let st = st(&app);
         ensure_indexes(&st);
@@ -1189,7 +1170,7 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
 }
 
 #[tauri::command]
-pub async fn vh_import_r2z(app: AppHandle, path: String, name: String) -> Res<Imported> {
+pub async fn valheim_import_r2z(app: AppHandle, path: String, name: String) -> Res<Imported> {
     blocking(move || {
         let bytes = fs::read(&path).ctx(|| format!("Could not read {path}"))?;
         import_r2z(&app, &bytes, &name)
@@ -1198,7 +1179,7 @@ pub async fn vh_import_r2z(app: AppHandle, path: String, name: String) -> Res<Im
 }
 
 #[tauri::command]
-pub async fn vh_import_code(app: AppHandle, code: String, name: String) -> Res<Imported> {
+pub async fn valheim_import_code(app: AppHandle, code: String, name: String) -> Res<Imported> {
     blocking(move || {
         let bases: Vec<String> = st(&app).sources().into_iter().map(|s| s.api_base).collect();
         let bytes = import::fetch_code(&code, &bases)?;
@@ -1208,7 +1189,7 @@ pub async fn vh_import_code(app: AppHandle, code: String, name: String) -> Res<I
 }
 
 #[tauri::command]
-pub async fn vh_export_r2z(app: AppHandle, id: String, path: String) -> Res<usize> {
+pub async fn valheim_export_r2z(app: AppHandle, id: String, path: String) -> Res<usize> {
     blocking(move || {
         let st = st(&app);
         let p = profile::load(&st.data_dir, &id)?;
@@ -1237,7 +1218,7 @@ fn config_path(st: &ValheimState, id: &str, rel: &str) -> Res<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn vh_config_files(app: AppHandle, id: String) -> Res<Vec<ConfigFile>> {
+pub async fn valheim_config_files(app: AppHandle, id: String) -> Res<Vec<ConfigFile>> {
     blocking(move || {
         let st = st(&app);
         let dir = config_dir(&st, &id)?;
@@ -1279,7 +1260,7 @@ pub struct ConfigContent {
 }
 
 #[tauri::command]
-pub async fn vh_config_read(app: AppHandle, id: String, path: String) -> Res<ConfigContent> {
+pub async fn valheim_config_read(app: AppHandle, id: String, path: String) -> Res<ConfigContent> {
     let file = config_path(&st(&app), &id, &path)?;
     let text = fs::read_to_string(&file).ctx(|| format!("Could not read {path}"))?;
     let sections = if path.to_ascii_lowercase().ends_with(".cfg") { cfg::parse(&text) } else { vec![] };
@@ -1288,7 +1269,7 @@ pub async fn vh_config_read(app: AppHandle, id: String, path: String) -> Res<Con
 
 /// Saves new values of settings (section, key, value), or the whole text when `text` is given.
 #[tauri::command]
-pub async fn vh_config_write(app: AppHandle, id: String, path: String, changes: Vec<(String, String, String)>, text: Option<String>) -> Res<ConfigContent> {
+pub async fn valheim_config_write(app: AppHandle, id: String, path: String, changes: Vec<(String, String, String)>, text: Option<String>) -> Res<ConfigContent> {
     let file = config_path(&st(&app), &id, &path)?;
     let new = match text {
         Some(t) => t,
@@ -1366,17 +1347,17 @@ fn server_plan(st: &ValheimState, id: &str) -> Res<(LaunchPlan, PathBuf, PathBuf
 }
 
 #[tauri::command]
-pub async fn vh_server_status(app: AppHandle) -> Res<ServerStatus> {
+pub async fn valheim_server_status(app: AppHandle) -> Res<ServerStatus> {
     blocking(move || Ok(server_status(&st(&app)))).await
 }
 
 #[tauri::command]
-pub async fn vh_server_command(app: AppHandle, id: String) -> Res<String> {
+pub async fn valheim_server_command(app: AppHandle, id: String) -> Res<String> {
     blocking(move || Ok(server_plan(&st(&app), &id)?.0.command_line())).await
 }
 
 #[tauri::command]
-pub async fn vh_server_start(app: AppHandle, id: String, replace_foreign: bool) -> Res<ServerStatus> {
+pub async fn valheim_server_start(app: AppHandle, id: String, replace_foreign: bool) -> Res<ServerStatus> {
     blocking(move || {
         let st = st(&app);
         if server_record(&st).is_some() || process::server_running() {
@@ -1408,7 +1389,7 @@ pub async fn vh_server_start(app: AppHandle, id: String, replace_foreign: bool) 
 
 /// Stops the server: Ctrl+C first, so it saves the world, then (with `force`) by killing it.
 #[tauri::command]
-pub async fn vh_server_stop(app: AppHandle, force: bool) -> Res<ServerStatus> {
+pub async fn valheim_server_stop(app: AppHandle, force: bool) -> Res<ServerStatus> {
     blocking(move || {
         let st = st(&app);
         let Some(r) = server_record(&st) else { return Ok(server_status(&st)) };
@@ -1450,7 +1431,7 @@ pub struct LogChunk {
 
 /// The server log from byte `from` on (from the start when the log was replaced).
 #[tauri::command]
-pub async fn vh_server_log(app: AppHandle, from: u64) -> Res<LogChunk> {
+pub async fn valheim_server_log(app: AppHandle, from: u64) -> Res<LogChunk> {
     blocking(move || {
         use std::io::{Read, Seek, SeekFrom};
         let st = st(&app);
@@ -1487,7 +1468,7 @@ fn nexus_status(app: &AppHandle, account: Option<nexus::Account>) -> NexusStatus
 }
 
 #[tauri::command]
-pub async fn vh_nexus_status(app: AppHandle, check: bool) -> Res<NexusStatus> {
+pub async fn valheim_nexus_status(app: AppHandle, check: bool) -> Res<NexusStatus> {
     blocking(move || {
         let account = if check {
             match nexus::load_key(&st(&app).data_dir) {
@@ -1504,7 +1485,7 @@ pub async fn vh_nexus_status(app: AppHandle, check: bool) -> Res<NexusStatus> {
 
 /// Saves the API key after Nexus accepts it (or forgets it, with None).
 #[tauri::command]
-pub async fn vh_nexus_set_key(app: AppHandle, key: Option<String>) -> Res<NexusStatus> {
+pub async fn valheim_nexus_set_key(app: AppHandle, key: Option<String>) -> Res<NexusStatus> {
     blocking(move || {
         let st = st(&app);
         let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
@@ -1519,7 +1500,7 @@ pub async fn vh_nexus_set_key(app: AppHandle, key: Option<String>) -> Res<NexusS
 }
 
 #[tauri::command]
-pub async fn vh_nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
+pub async fn valheim_nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
     blocking(move || {
         crate::app::set_nxm_handler(&app, on)?;
         Ok(nexus_status(&app, None))
@@ -1528,18 +1509,18 @@ pub async fn vh_nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
 }
 
 #[tauri::command]
-pub async fn vh_nexus_search(text: String, sort: String, offset: usize, adult: bool) -> Res<nexus::NexusPage> {
+pub async fn valheim_nexus_search(text: String, sort: String, offset: usize, adult: bool) -> Res<nexus::NexusPage> {
     blocking(move || nexus::search(game::NEXUS_DOMAIN, &text, &sort, offset, 50, adult)).await
 }
 
 #[tauri::command]
-pub async fn vh_nexus_details(mod_id: u64) -> Res<nexus::NexusDetails> {
+pub async fn valheim_nexus_details(mod_id: u64) -> Res<nexus::NexusDetails> {
     blocking(move || nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)).await
 }
 
 /// Opens the page whose "Mod Manager Download" button sends this file to the app.
 #[tauri::command]
-pub async fn vh_nexus_open_download(app: AppHandle, mod_id: u64, file_id: u64) -> Res<()> {
+pub async fn valheim_nexus_open_download(app: AppHandle, mod_id: u64, file_id: u64) -> Res<()> {
     app.opener().open_url(nexus::manager_download_page(game::NEXUS_DOMAIN, mod_id, file_id), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -1554,7 +1535,7 @@ pub struct LinkInfo {
 }
 
 #[tauri::command]
-pub async fn vh_nexus_link_info(link: String) -> Res<LinkInfo> {
+pub async fn valheim_nexus_link_info(link: String) -> Res<LinkInfo> {
     blocking(move || {
         let l = nexus::parse_nxm(&link)?;
         if l.game != game::NEXUS_DOMAIN {
@@ -1629,7 +1610,7 @@ pub(super) fn nexus_key(st: &ValheimState) -> Res<String> {
 }
 
 #[tauri::command]
-pub async fn vh_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
+pub async fn valheim_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
     blocking(move || {
         let st = st(&app);
         let key = nexus_key(&st)?;
@@ -1660,7 +1641,7 @@ pub struct NexusUpdate {
 
 /// Newer files of the profile's Nexus mods (one API call per mod).
 #[tauri::command]
-pub async fn vh_nexus_updates(app: AppHandle, id: String) -> Res<Vec<NexusUpdate>> {
+pub async fn valheim_nexus_updates(app: AppHandle, id: String) -> Res<Vec<NexusUpdate>> {
     blocking(move || {
         let st = st(&app);
         let key = nexus_key(&st)?;
@@ -1696,9 +1677,9 @@ mod tests {
             fs::create_dir_all(dll.parent().unwrap()).unwrap();
             fs::write(dll, "x").unwrap();
         }
-        let path = |m: &str| root.join(m).join("Modtest").display().to_string();
+        let item = |m: &str, manager: &str| ImportItem { game: "valheim".into(), path: root.join(m).join("Modtest").display().to_string(), name: "Modtest".into(), manager: manager.into() };
         let seen = std::sync::Mutex::new(Vec::new());
-        let report = import_many(&st, &[(path("gale"), "Modtest".into(), "Gale".into()), (path("r2"), "Modtest".into(), "r2modman".into())], &|i, n| seen.lock().unwrap().push(format!("{i} {n}")));
+        let report = import_many(&st, &[item("gale", "Gale"), item("r2", "r2modman")], &|i, n| seen.lock().unwrap().push(format!("{i} {n}")));
         assert_eq!(*seen.lock().unwrap(), ["0 Modtest", "1 Modtest"]);
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         assert!(report.replaced_starter);

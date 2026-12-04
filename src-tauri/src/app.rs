@@ -1,19 +1,15 @@
 //! What belongs to the app rather than to one game: which game is active, the games found on
-//! this machine, and links handed to the app (nxm:// from Nexus Mods, strata:// from mod servers).
+//! this machine, links handed to the app (nxm:// from Nexus Mods, strata:// from mod servers),
+//! and imports from other mod managers.
 
+use crate::common::game::{GameDef, GameId, Games};
+use crate::common::import::{ImportItem, ImportReport, OtherProfile};
 use crate::util::{blocking, read_json, write_json, Res};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum GameId {
-    Rimworld,
-    Valheim,
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -32,8 +28,8 @@ pub struct AppSettings {
 pub struct Shared {
     pub root_dir: PathBuf,
     app: Mutex<AppSettings>,
-    /// Links received before the UI asked for them.
-    pending_links: Mutex<Vec<String>>,
+    /// Links received before the UI asked for them, with the game each one is for.
+    pending_links: Mutex<Vec<(GameId, String)>>,
 }
 
 impl Shared {
@@ -53,22 +49,46 @@ impl Shared {
     }
 }
 
-/// Queues the links among a command line's arguments (nxm:// from Nexus Mods, strata:// from mod
-/// servers), makes Valheim, which both are for, the active game, and tells the UI.
+fn is_nxm(link: &str) -> bool {
+    link.trim().to_ascii_lowercase().starts_with("nxm://")
+}
+
+/// The game a link is for: an nxm:// link by its Nexus domain, a strata:// link by the community
+/// it names. A link that names neither (a Mod Host sign-in), or names a game Strata does not
+/// manage, goes to the active game if it takes links, else to the first game that does; that
+/// game says what it cannot use.
+fn game_for_link(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Option<GameId> {
+    let named = if is_nxm(link) {
+        let domain = crate::sources::nexus::parse_nxm(link).ok().map(|l| l.game);
+        games.iter().find(|g| domain.is_some() && g.nexus_domain == domain.as_deref())
+    } else {
+        let community = tauri::Url::parse(link.trim()).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "community").map(|(_, v)| v.into_owned()));
+        games.iter().find(|g| community.is_some() && g.community == community.as_deref())
+    };
+    named
+        .or_else(|| games.iter().find(|g| active.is_some_and(|a| a.as_str() == g.id) && g.takes_links()))
+        .or_else(|| games.iter().find(|g| g.takes_links()))
+        .map(|g| GameId::from(g.id))
+}
+
+/// Queues the links among a command line's arguments for the games they are for, makes the last
+/// one's game active, and tells the UI which game that is.
 pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
-    let is_link = |a: &&String| a.trim().to_ascii_lowercase().starts_with("nxm://") || crate::sources::is_source_link(a);
-    let links: Vec<String> = args.iter().filter(is_link).cloned().collect();
-    if links.is_empty() {
-        return;
-    }
     let shared = app.state::<Shared>();
-    shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).extend(links);
+    let games: Vec<&GameDef> = app.state::<Games>().iter().map(|g| g.def()).collect();
     let mut s = shared.settings().clone();
-    if s.active_game != Some(GameId::Valheim) {
-        s.active_game = Some(GameId::Valheim);
+    let mut last = None;
+    for link in args.iter().filter(|a| is_nxm(a) || crate::sources::is_source_link(a)) {
+        let Some(game) = game_for_link(&games, link, s.active_game.as_ref()) else { continue };
+        shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).push((game.clone(), link.clone()));
+        last = Some(game);
+    }
+    let Some(game) = last else { return };
+    if s.active_game.as_ref() != Some(&game) {
+        s.active_game = Some(game.clone());
         let _ = shared.save(s);
     }
-    let _ = app.emit("app-link", ());
+    let _ = app.emit("app-link", game);
 }
 
 /// Makes strata:// links open this copy of the app, for this Windows user.
@@ -113,32 +133,37 @@ pub struct AppInfo {
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
     blocking(move || {
-        let rim_settings = app.state::<crate::games::rimworld::commands::AppState>().inner.lock().unwrap_or_else(|e| e.into_inner()).settings.clone();
-        let rim = crate::games::rimworld::game::detect(&rim_settings);
-        let vh = crate::games::valheim::game::detect(&app.state::<crate::games::valheim::ValheimState>().settings());
-        let games = vec![
-            GameInfo { id: GameId::Rimworld, name: "RimWorld", installed: rim.exe.is_some(), dir: rim.game_dir.clone() },
-            GameInfo { id: GameId::Valheim, name: "Valheim", installed: vh.exe.is_some(), dir: vh.game_dir.clone() },
-        ];
-        let shared = app.state::<Shared>();
-        let active = shared.settings().active_game.unwrap_or_else(|| {
-            games.iter().find(|g| g.installed).map_or(GameId::Rimworld, |g| g.id)
-        });
+        let games: Vec<GameInfo> = app
+            .state::<Games>()
+            .iter()
+            .map(|g| {
+                let found = g.detect(&app);
+                GameInfo { id: g.def().id.into(), name: g.def().name, installed: found.installed, dir: found.dir }
+            })
+            .collect();
+        let chosen = app.state::<Shared>().settings().active_game.clone().filter(|id| games.iter().any(|g| g.id == *id));
+        let active = chosen.or_else(|| games.iter().find(|g| g.installed).or(games.first()).map(|g| g.id.clone())).ok_or("Strata knows no games.")?;
         Ok(AppInfo { active, games, version: app.package_info().version.to_string() })
     })
     .await
 }
 
 #[tauri::command]
-pub async fn set_active_game(shared: State<'_, Shared>, game: GameId) -> Res<()> {
+pub async fn set_active_game(app: AppHandle, game: GameId) -> Res<()> {
+    app.state::<Games>().get(game.as_str())?;
+    let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
     s.active_game = Some(game);
     shared.save(s)
 }
 
+/// The links waiting for `game`; links for other games stay queued.
 #[tauri::command]
-pub async fn take_pending_links(shared: State<'_, Shared>) -> Res<Vec<String>> {
-    Ok(std::mem::take(&mut *shared.pending_links.lock().unwrap_or_else(|e| e.into_inner())))
+pub async fn take_pending_links(shared: State<'_, Shared>, game: GameId) -> Res<Vec<String>> {
+    let mut pending = shared.pending_links.lock().unwrap_or_else(|e| e.into_inner());
+    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *pending).into_iter().partition(|(g, _)| *g == game);
+    *pending = rest;
+    Ok(mine.into_iter().map(|(_, link)| link).collect())
 }
 
 #[tauri::command]
@@ -225,7 +250,7 @@ pub struct ImportCandidate {
     game: GameId,
     game_name: &'static str,
     #[serde(flatten)]
-    profile: crate::games::valheim::import::OtherProfile,
+    profile: OtherProfile,
 }
 
 /// Other mod managers' profiles that have not been imported, for every game that has any.
@@ -238,23 +263,15 @@ pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<Im
         if new_only && s.import_prompt_off {
             return Ok(vec![]);
         }
-        let valheim = crate::games::valheim::commands::import_candidates(&app.state::<crate::games::valheim::ValheimState>());
-        Ok(valheim
-            .into_iter()
-            .filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()))
-            .map(|profile| ImportCandidate { game: GameId::Valheim, game_name: "Valheim", profile })
-            .collect())
+        let mut out = Vec::new();
+        for g in app.state::<Games>().iter() {
+            let Some(importer) = g.importer() else { continue };
+            let new = importer.candidates(&app).into_iter().filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()));
+            out.extend(new.map(|profile| ImportCandidate { game: g.def().id.into(), game_name: g.def().name, profile }));
+        }
+        Ok(out)
     })
     .await
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportItem {
-    game: GameId,
-    path: String,
-    name: String,
-    manager: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -270,7 +287,7 @@ struct ImportProgress {
 pub struct GameImport {
     game: GameId,
     #[serde(flatten)]
-    report: crate::games::valheim::commands::ImportReport,
+    report: ImportReport,
 }
 
 /// Imports the chosen profiles. Every profile the dialog showed (`offered`) counts as offered,
@@ -287,13 +304,21 @@ pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered
         }
         shared.save(s)?;
         let total = items.len();
-        let valheim: Vec<(String, String, String)> = items.into_iter().filter(|i| i.game == GameId::Valheim).map(|i| (i.path, i.name, i.manager)).collect();
         let progress = |done: usize, name: &str| {
             let _ = app.emit("app-import", ImportProgress { done, total, name: name.to_string() });
         };
-        let report = crate::games::valheim::commands::import_many(&app.state::<crate::games::valheim::ValheimState>(), &valheim, &progress);
-        let _ = app.emit("app-import", ImportProgress { done: total, total, name: String::new() });
-        Ok(vec![GameImport { game: GameId::Valheim, report }])
+        let mut reports = Vec::new();
+        let mut done = 0;
+        for g in app.state::<Games>().iter() {
+            let game = GameId::from(g.def().id);
+            let mine: Vec<ImportItem> = items.iter().filter(|i| i.game == game).cloned().collect();
+            let Some(importer) = g.importer().filter(|_| !mine.is_empty()) else { continue };
+            let report = importer.import(&app, &mine, &|i, name| progress(done + i, name));
+            done += mine.len();
+            reports.push(GameImport { game, report });
+        }
+        progress(total, "");
+        Ok(reports)
     })
     .await
 }
@@ -304,4 +329,21 @@ pub async fn app_import_never(shared: State<'_, Shared>) -> Res<()> {
     let mut s = shared.settings().clone();
     s.import_prompt_off = true;
     shared.save(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_go_to_the_game_they_name_or_one_that_takes_links() {
+        let games = [&crate::games::rimworld::DEF, &crate::games::valheim::DEF];
+        let rim = GameId::from("rimworld");
+        let at = |link: &str, active: Option<&GameId>| game_for_link(&games, link, active).map(|g| g.to_string());
+        assert_eq!(at("nxm://valheim/mods/1/files/2", Some(&rim)).as_deref(), Some("valheim"));
+        assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=valheim&owner=T&name=P", Some(&rim)).as_deref(), Some("valheim"));
+        assert_eq!(at("strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b", Some(&rim)).as_deref(), Some("valheim"));
+        assert_eq!(at("strata://add-source?url=https%3A%2F%2Fmods.example&community=lethal-company", None).as_deref(), Some("valheim"));
+        assert_eq!(at("nxm://skyrim/mods/1/files/2", Some(&"valheim".into())).as_deref(), Some("valheim"));
+    }
 }

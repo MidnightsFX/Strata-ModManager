@@ -19,6 +19,8 @@ pub mod scan;
 pub mod server;
 pub mod settings;
 
+use crate::common::game::{Commands, Detected, Game, GameDef};
+use crate::common::import::{ImportItem, ImportReport, Importer, OtherProfile};
 use crate::sources::index::Index;
 use crate::sources::{builtin, SourceConfig};
 use crate::util::{read_json, write_json, Res};
@@ -27,8 +29,123 @@ use settings::VSettings;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use tauri::{AppHandle, Manager};
 
 pub const COMMUNITY: &str = "valheim";
+
+pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus_domain: Some(game::NEXUS_DOMAIN) };
+
+pub struct Valheim;
+
+impl Game for Valheim {
+    fn def(&self) -> &'static GameDef {
+        &DEF
+    }
+
+    fn manage(&self, app: &AppHandle, root: &Path) {
+        app.manage(ValheimState::new(root));
+    }
+
+    fn commands(&self) -> Commands {
+        Box::new(tauri::generate_handler![
+            commands::valheim_init,
+            commands::valheim_refresh_sources,
+            commands::valheim_save_settings,
+            commands::valheim_create_profile,
+            commands::valheim_rename_profile,
+            commands::valheim_delete_profile,
+            commands::valheim_switch_profile,
+            commands::valheim_update_profile,
+            commands::valheim_open_profile_folder,
+            commands::valheim_scan,
+            commands::valheim_set_enabled,
+            commands::valheim_remove,
+            commands::valheim_plan,
+            commands::valheim_plan_updates,
+            commands::valheim_install,
+            commands::valheim_install_loader,
+            commands::valheim_search,
+            commands::valheim_package,
+            commands::valheim_readme,
+            commands::valheim_local_readme,
+            commands::valheim_clean_cache,
+            commands::valheim_launch_command,
+            commands::valheim_get_profile,
+            commands::valheim_launch,
+            commands::valheim_restore_vanilla,
+            commands::valheim_bepinex_console,
+            commands::valheim_set_bepinex_console,
+            commands::valheim_local_packages,
+            commands::valheim_link_local,
+            commands::valheim_sync_linked,
+            commands::valheim_inspect_file,
+            commands::valheim_install_file,
+            commands::valheim_adopt,
+            commands::valheim_test_source,
+            commands::valheim_source_link_info,
+            commands::valheim_other_profiles,
+            commands::valheim_import_folder,
+            commands::valheim_import_r2z,
+            commands::valheim_import_code,
+            commands::valheim_export_r2z,
+            commands::valheim_config_files,
+            commands::valheim_config_read,
+            commands::valheim_config_write,
+            commands::valheim_server_status,
+            commands::valheim_server_command,
+            commands::valheim_server_start,
+            commands::valheim_server_stop,
+            commands::valheim_server_log,
+            commands::valheim_nexus_status,
+            commands::valheim_nexus_set_key,
+            commands::valheim_nexus_set_links,
+            commands::valheim_nexus_search,
+            commands::valheim_nexus_details,
+            commands::valheim_nexus_open_download,
+            commands::valheim_nexus_link_info,
+            commands::valheim_nexus_install,
+            commands::valheim_nexus_updates,
+            pack_commands::valheim_pack_check,
+            pack_commands::valheim_pack_apply,
+            pack_commands::valheim_pack_subscribe,
+            pack_commands::valheim_pack_link_info,
+            pack_commands::valheim_pack_servers,
+            pack_commands::valheim_pack_browse,
+            pack_commands::valheim_pack_set_options,
+            pack_commands::valheim_pack_unlink,
+            pack_publish::valheim_modhost_accounts,
+            pack_publish::valheim_modhost_sign_in,
+            pack_publish::valheim_modhost_finish_sign_in,
+            pack_publish::valheim_modhost_set_token,
+            pack_publish::valheim_modhost_sign_out,
+            pack_publish::valheim_pack_contents,
+            pack_publish::valheim_pack_author_status,
+            pack_publish::valheim_pack_publish,
+            pack_publish::valheim_pack_push,
+            pack_publish::valheim_pack_set_exclusions,
+            pack_publish::valheim_pack_follow_instead,
+        ])
+    }
+
+    fn detect(&self, app: &AppHandle) -> Detected {
+        let env = game::detect(&app.state::<ValheimState>().settings());
+        Detected { installed: env.exe.is_some(), dir: env.game_dir }
+    }
+
+    fn importer(&self) -> Option<&dyn Importer> {
+        Some(self)
+    }
+}
+
+impl Importer for Valheim {
+    fn candidates(&self, app: &AppHandle) -> Vec<OtherProfile> {
+        commands::import_candidates(&app.state::<ValheimState>())
+    }
+
+    fn import(&self, app: &AppHandle, items: &[ImportItem], progress: &dyn Fn(usize, &str)) -> ImportReport {
+        commands::import_many(&app.state::<ValheimState>(), items, progress)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
