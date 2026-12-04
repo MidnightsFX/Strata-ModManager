@@ -75,7 +75,7 @@ pub fn find_listing(base: &str, community: &str) -> Res<FoundListing> {
     Err(format!("No Thunderstore-style package listing found there ({last})."))
 }
 
-/// What a mod server's "Add to Strata" button asks for.
+/// What a Strata Mod Host server's "Add to Strata Modmanager" button asks for.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceLink {

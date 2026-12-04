@@ -24,9 +24,10 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Safety and 
 ## Add a custom mod source
 
 Strata can read Valheim mods from any server with Thunderstore's package API, such as a
-[ModHost](https://github.com/MidnightsFX/PrivateModHost) server.
+[Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host) server. To run your own, follow its
+[install steps](https://github.com/MidnightsFX/Strata-Mod-Host#install).
 
-- **From the server's site:** click **Add to Strata**, then confirm in Strata.
+- **From the server's site:** click **Add to Strata Modmanager**, then confirm in Strata.
 - **By hand:** in **Settings → Mod sources**, click **Add a source…**, enter a name, the address
   (`https://mods.example.com`) and the community (`valheim`), click **Check and add**, then **Save settings**.
 

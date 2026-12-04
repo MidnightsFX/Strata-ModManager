@@ -11,7 +11,7 @@ import { packTitle, vh, type AuthorStatus, type FileEdit, type ModEdit, type Pac
 const CONFIG_DIR = "BepInEx/config/";
 const shortPath = (p: string) => (p.startsWith(CONFIG_DIR) ? p.slice(CONFIG_DIR.length) : p);
 
-/** Modpack and team names on a mod host. */
+/** Modpack and team names on a Strata Mod Host server. */
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 const packName = (s: string) => s.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
 
@@ -455,7 +455,7 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
             </option>
           ))}
         </select>
-        <label>Mod host</label>
+        <label>Strata Mod Host</label>
         {a.accounts.length ? (
           <select
             className="select"
@@ -470,10 +470,10 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
                 {x.server} · signed in as {x.name}
               </option>
             ))}
-            <option value="+">Sign in to another mod host…</option>
+            <option value="+">Sign in to another Strata Mod Host server…</option>
           </select>
         ) : (
-          <span className="faint">To publish, sign in to a Strata mod host.</span>
+          <span className="faint">To publish, sign in to a Strata Mod Host server.</span>
         )}
         {!account && (
           <>

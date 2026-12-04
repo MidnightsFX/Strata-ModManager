@@ -92,7 +92,7 @@ src-tauri/src/
                          modpacks: the merge (modpack.rs), following (pack_commands.rs), publishing
                          (pack_publish.rs)
   sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs,
-                         Strata mod host modpacks and sign-in (modhost.rs)
+                         Strata Mod Host modpacks and sign-in (modhost.rs)
   secrets.rs             API keys and tokens in the system keyring
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs)

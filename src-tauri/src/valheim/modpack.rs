@@ -23,7 +23,7 @@ pub const CONFIG_DIR: &str = "BepInEx/config/";
 pub const CONFIG_EXTENSIONS: [&str; 6] = ["cfg", "yml", "yaml", "json", "txt", "ini"];
 const MAX_FILE: u64 = 8 << 20;
 
-/// The format the Strata mod host stores; documented in its `docs/api.md`.
+/// The format Strata Mod Host stores; documented in its `docs/api.md`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Definition {
     pub format: u32,
@@ -145,7 +145,7 @@ pub fn local_source(d: &Definition, id: &str, sources: &[SourceConfig]) -> Optio
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Origin {
-    /// A modpack on a Strata mod host.
+    /// A modpack on a Strata Mod Host server.
     Modhost(PackRef),
     /// A Thunderstore-style modpack package: its dependencies and its config files.
     #[serde(rename_all = "camelCase")]

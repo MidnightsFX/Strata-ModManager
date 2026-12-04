@@ -31,13 +31,16 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   - **Thunderstore** and **Hexium** (hexium.gg, which uses Thunderstore's API). Their listings
     are kept on disk, so browsing works offline and starts instantly; they are refreshed when
     older than an hour, or on demand.
-  - **Your own servers**: any server with Thunderstore's package API (*Settings → Mod sources →
-    Add a source*). The app reads `/c/<community>/api/v1/package-listing-index/` (or
+  - **Your own servers**: any server with Thunderstore's package API, such as a
+    [Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host) server (*Settings → Mod
+    sources → Add a source*). The app reads `/c/<community>/api/v1/package-listing-index/` (or
     `/c/<community>/api/v1/package/`), the packages' `download_url` and `icon`, and
     `/api/experimental/package/<owner>/<name>/<version>/readme/` and `/changelog/` when there.
-    Plain http is allowed only for a server on this machine. A server's *Add to Strata*
-    button opens a `strata://add-source?url=<server>&community=<id>&name=<name>` link:
-    the app checks the server, says how many packages it has and adds it once you agree.
+    Plain http is allowed only for a server on this machine. A Strata Mod Host server's *Add to
+    Strata Modmanager* button opens a `strata://add-source?url=<server>&community=<id>&name=<name>`
+    link: the app checks the server, says how many packages it has and adds it once you agree.
+    Strata Mod Host's [mod manager docs](https://github.com/MidnightsFX/Strata-Mod-Host/blob/master/docs/mod-managers.md)
+    give the addresses to enter by hand.
   - **Nexus Mods**: search and read mods without an account. Downloads need your personal API key
     (*Settings → Nexus Mods*, kept in Windows' Credential Manager). Premium members install
     straight from the app; others click *Mod Manager Download* on the site, which sends an nxm://
@@ -65,9 +68,9 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
   its other files and subfolders are listed under it.
 - **Modpacks**: a modpack names mods at exact versions (from Thunderstore, Hexium, Nexus Mods or
-  a Strata mod host) and carries settings files. Following one makes a new profile from it.
-  - *Following*: the *Modpacks* page finds modpacks on your Strata mod hosts and follows one by
-    its *Subscribe in Strata* link or page address, adding the mod host as a source if needed.
+  a Strata Mod Host server) and carries settings files. Following one makes a new profile from it.
+  - *Following*: the *Modpacks* page finds modpacks on your Strata Mod Host servers and follows one
+    by its *Subscribe in Strata* link or page address, adding the server as a source if needed.
     Thunderstore modpack packages are followed from *Browse*. An update applies only what the
     modpack changed since the version the profile has: mods it added are installed, mods it
     dropped are removed, and changes you made yourself stay. Where you and the modpack changed
@@ -76,13 +79,13 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
     an update waiting asks whether to update first. A modpack never puts an older BepInExPack in
     place than the newest: old ones stop starting the game after a game update.
   - *Publishing* (*Profiles → Publish as a modpack*, or the *Modpacks* page) needs a sign-in to the
-    mod host, through the browser or with an API token. The profile's later changes are published
-    by themselves 10 seconds after they settle, or after *Review*; settings files shared for the
-    first time always wait for your OK, since they can hold passwords. What BepInEx rewrites on
-    every start (comments, order, new settings at their default) is not a change. *Choose what is
-    shared* keeps mods and settings files out, and the button beside a setting on the *Config*
-    page keeps that one setting out. If the modpack was published from somewhere else in the
-    meantime, you replace that version or follow it from then on.
+    Strata Mod Host server, through the browser or with an API token. The profile's later changes
+    are published by themselves 10 seconds after they settle, or after *Review*; settings files
+    shared for the first time always wait for your OK, since they can hold passwords. What BepInEx
+    rewrites on every start (comments, order, new settings at their default) is not a change.
+    *Choose what is shared* keeps mods and settings files out, and the button beside a setting on
+    the *Config* page keeps that one setting out. If the modpack was published from somewhere else
+    in the meantime, you replace that version or follow it from then on.
 - **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
   password, public and crossplay, world preset and modifiers, save interval and backups, with the
   live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*

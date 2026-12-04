@@ -18,8 +18,9 @@
 - The Nexus Mods key stays on this machine. The nxm:// link handler is only registered when you
   turn it on, and turning it off gives the links back to whichever program had them. The installed
   app registers strata:// links for your Windows user when it starts; such a link only ever
-  offers to add a mod source or follow a modpack, or finishes a mod host sign-in you started, and
-  nothing is added until you agree. Mod host sign-ins are kept in Windows' Credential Manager.
+  offers to add a mod source or follow a modpack, or finishes a Strata Mod Host sign-in you started,
+  and nothing is added until you agree. Strata Mod Host sign-ins are kept in Windows' Credential
+  Manager.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 
@@ -39,7 +40,7 @@ valheim\cache\index\<source>\           the sources' package listings, as downlo
 valheim\cache\packages\<source>\        downloaded packages (Settings → Clean the package cache)
 valheim\deployed.json                   the loader files copied into game and server folders
 valheim\server.json                     the dedicated server the app started
-valheim\modhost-accounts.json           the mod hosts you signed in to (the tokens are in Credential Manager)
+valheim\modhost-accounts.json           the Strata Mod Host servers you signed in to (the tokens are in Credential Manager)
 valheim\modpacks\                       modpack versions and their settings files, as downloaded or published
 steamcmd\                               SteamCMD, when set up by the app
 ```

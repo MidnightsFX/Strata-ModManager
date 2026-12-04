@@ -1,5 +1,5 @@
-//! Modpacks on Strata mod hosts, read through the server's `/api/v2` (documented in the mod
-//! host's `docs/api.md`).
+//! Modpacks on Strata Mod Host servers, read through the server's `/api/v2` (documented in
+//! Strata Mod Host's `docs/api.md`).
 
 use super::check_url;
 use crate::util::{Ctx, Res};
@@ -128,7 +128,7 @@ pub fn blob(server: &str, sha: &str) -> Res<Vec<u8>> {
     Ok(bytes)
 }
 
-/// A mod host Strata holds a token for, and what the token may publish.
+/// A Strata Mod Host server Strata holds a token for, and what the token may publish.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {

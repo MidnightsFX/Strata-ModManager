@@ -40,7 +40,7 @@ fn latest(st: &ValheimState, origin: &Origin) -> Res<String> {
     }
 }
 
-/// A mod host revision's definition, from the server once and from disk after that (revisions
+/// A Strata Mod Host revision's definition, from the server once and from disk after that (revisions
 /// never change), with its settings files in the blob store.
 fn modhost_revision(st: &ValheimState, r: &PackRef, revision: &str) -> Res<Definition> {
     let n: i64 = revision.parse().map_err(|_| format!("{revision} is not a revision number."))?;
@@ -480,11 +480,11 @@ pub async fn vh_pack_link_info(app: AppHandle, link: String) -> Res<PackLinkInfo
 pub struct PackServer {
     server: String,
     name: String,
-    /// How many modpacks it has; None when it is not a Strata mod host or did not answer.
+    /// How many modpacks it has; None when it is not a Strata Mod Host server or did not answer.
     total: Option<usize>,
 }
 
-/// The turned-on mod sources that are Strata mod hosts, with how many modpacks each has.
+/// The turned-on mod sources that are Strata Mod Host servers, with how many modpacks each has.
 #[tauri::command]
 pub async fn vh_pack_servers(app: AppHandle) -> Res<Vec<PackServer>> {
     blocking(move || {

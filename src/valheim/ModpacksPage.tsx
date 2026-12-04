@@ -104,10 +104,10 @@ export function ModpacksPage() {
         )}
 
         <div className="section-title">Find modpacks</div>
-        {servers === null && !error && <div className="faint">Looking for mod hosts…</div>}
+        {servers === null && !error && <div className="faint">Looking for Strata Mod Host servers…</div>}
         {servers?.length === 0 && (
           <div className="dim">
-            Modpacks are shared on Strata mod hosts. Add one under Settings → Mod sources, or with the Add to Strata button on its site. Thunderstore modpacks can be followed
+            Modpacks are shared on Strata Mod Host servers. Add one under Settings → Mod sources, or with the Add to Strata Modmanager button on its site. Thunderstore modpacks can be followed
             from Browse, in the Modpacks category.
           </div>
         )}

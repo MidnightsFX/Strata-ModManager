@@ -1,4 +1,4 @@
-//! Publishing a profile as a modpack on a Strata mod host, and keeping the modpack in step with
+//! Publishing a profile as a modpack on a Strata Mod Host server, and keeping the modpack in step with
 //! the profile.
 
 use super::commands::{blocking, profile_dir, st, view, ProfileView};
@@ -18,7 +18,7 @@ pub async fn vh_modhost_accounts(app: AppHandle) -> Res<Vec<Account>> {
     blocking(move || Ok(modhost::accounts(&st(&app).data_dir))).await
 }
 
-/// Opens the mod host's approval page in the browser; returns the sign-in's `state`.
+/// Opens the Strata Mod Host server's approval page in the browser; returns the sign-in's `state`.
 #[tauri::command]
 pub async fn vh_modhost_sign_in(app: AppHandle, server: String) -> Res<String> {
     let device = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "this computer".into());

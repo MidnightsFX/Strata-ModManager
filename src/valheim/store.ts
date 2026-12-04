@@ -68,7 +68,7 @@ interface VActions {
   /** Installs a Nexus file; without Premium, sends the user to the file's page for an nxm:// link. */
   installNexus: (modId: number, fileId: number, link?: string) => Promise<boolean>;
   /** Links handed to the app, after asking: nxm:// from Nexus Mods' "Mod Manager Download" button,
-   * strata:// from a mod server's "Add to Strata" and modpack "Subscribe in Strata" buttons. */
+   * strata:// from a Strata Mod Host server's "Add to Strata Modmanager" and modpack "Subscribe in Strata" buttons. */
   handleLinks: () => Promise<void>;
   checkNexusUpdates: () => Promise<void>;
 }

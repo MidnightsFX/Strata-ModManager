@@ -187,7 +187,7 @@ export function SettingsPage() {
                 <label>Community</label>
                 <input className="input mono" placeholder="valheim" value={adding.community} onChange={(e) => setAdding({ ...adding, community: e.target.value })} />
               </div>
-              <div className="field-help">Any server with Thunderstore's package API, such as a self-hosted mod server. Plain http works only for one on this machine.</div>
+              <div className="field-help">Any server with Thunderstore's package API, such as a Strata Mod Host server. Plain http works only for one on this machine.</div>
               {adding.result && <div className={adding.ok ? "sev-ok" : "sev-warning"}>{adding.result}</div>}
               <div className="row">
                 <button className="btn primary" disabled={!adding.base.trim() || adding.testing} onClick={testAndAdd}>
