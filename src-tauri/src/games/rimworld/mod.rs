@@ -18,13 +18,15 @@ pub mod settings;
 pub mod sorter;
 
 use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched};
+use crate::common::mods::Issue;
+use crate::common::order::{LoadOrder, SortResult};
 use crate::common::profiles::NewProfile;
 use crate::util::Res;
 use commands::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", workshop: Some(game::APP_ID), community: None, nexus: None };
+pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", workshop: Some(game::APP_ID), community: None, nexus: None, curseforge: None };
 
 pub struct RimWorld;
 
@@ -42,9 +44,7 @@ impl Game for RimWorld {
             commands::rimworld_init,
             commands::rimworld_rescan,
             commands::rimworld_read_game_list,
-            commands::rimworld_check_order,
             commands::rimworld_dismiss_version_warning,
-            commands::rimworld_auto_sort,
             commands::rimworld_rules_info,
             commands::rimworld_update_community_rules,
             commands::rimworld_get_user_rule,
@@ -92,5 +92,19 @@ impl Game for RimWorld {
 
     fn workshop_dir(&self, app: &AppHandle) -> Option<PathBuf> {
         app.state::<AppState>().lock().env.workshop_dir()
+    }
+
+    fn load_order(&self) -> Option<&dyn LoadOrder> {
+        Some(self)
+    }
+}
+
+impl LoadOrder for RimWorld {
+    fn check(&self, app: &AppHandle, keys: &[String]) -> Res<Vec<Issue>> {
+        Ok(commands::check_order(&app.state::<AppState>(), keys))
+    }
+
+    fn sort(&self, app: &AppHandle, keys: &[String], method: Option<&str>) -> Res<SortResult> {
+        commands::auto_sort(&app.state::<AppState>(), keys, method)
     }
 }

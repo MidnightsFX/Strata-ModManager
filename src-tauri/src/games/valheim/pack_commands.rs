@@ -4,13 +4,14 @@
 use super::commands::{ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_install_into, nexus_source, profile_dir, NexusFile};
 use crate::common::mods::{emitter, InstalledBy, ModRef, ProgressFn};
 use super::install::{self, is_loader, loader_present};
-use super::modpack::{self, Definition, FileAction, ModAction, NexusPending, Origin, PackApplied, PackLink, PackLinkInfo, PackMod, PackServer, PackSource, PackStatus, Plan, Texts, NEXUS};
+use super::modpack::{self, Definition, FileAction, ModAction, Origin, PackApplied, PackLink, PackLinkInfo, PackMod, PackServer, PackSource, PackStatus, Plan, Texts, NEXUS};
 use super::profile::{self, VProfile};
 use super::{process, scan, ValheimState, COMMUNITY};
 use crate::sources::packages;
-use crate::formats::cfg;
+use crate::formats::ini::{self, Dialect};
 use crate::sources::modhost::{self, PackRef};
-use crate::sources::{Acquire, ModSource};
+use crate::sources::pending::Pending;
+use crate::sources::{nexus, Acquire, ModSource};
 use crate::sources::resolve::{self, Request};
 use crate::util::{Ctx, Res};
 use std::collections::{HashMap, HashSet};
@@ -123,7 +124,7 @@ fn plan_for(st: &ValheimState, p: &VProfile, link: &PackLink, remote: &Definitio
 #[derive(Default)]
 struct Report {
     problems: Vec<String>,
-    nexus: Vec<NexusPending>,
+    pending: Vec<Pending>,
 }
 
 /// Applies a revision: the changes `choices` takes (by id; None takes the defaults), after
@@ -208,13 +209,17 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
     let nexus_src = nexus_source(st);
     for m in from_nexus {
         let (Some(mod_id), Some(file_id)) = (m.mod_id, m.file_id) else { continue };
-        match nexus_src.acquire(&ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string()))) {
-            Ok(Acquire::Download { url }) => nexus_files.push((m.key(), nexus_fetch(st, mod_id, file_id, &url, progress))),
-            _ => {
-                report.nexus.push(NexusPending { name: m.label().to_string(), mod_id, file_id });
-                failed_mods.insert(m.key());
+        let file = ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string()));
+        let pending = match nexus_src.acquire(&file) {
+            Ok(Acquire::Download { url }) => {
+                nexus_files.push((m.key(), nexus_fetch(st, mod_id, file_id, &url, progress)));
+                continue;
             }
-        }
+            Ok(Acquire::Pending(p)) => p,
+            _ => Pending { mod_ref: file, name: String::new(), page_url: nexus::manager_download_page(super::game::NEXUS_DOMAIN, mod_id, file_id), file_name: None, hash: None },
+        };
+        report.pending.push(Pending { name: m.label().to_string(), ..pending });
+        failed_mods.insert(m.key());
     }
     progress("", "done", 0, None);
 
@@ -265,7 +270,7 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
                 if changes.is_empty() {
                     continue;
                 }
-                fs::read_to_string(&path).or_else(|_| Ok(String::new())).and_then(|text| crate::util::write_atomic(&path, cfg::upsert(&text, &changes).as_bytes()))
+                fs::read_to_string(&path).or_else(|_| Ok(String::new())).and_then(|text| crate::util::write_atomic(&path, ini::upsert(Dialect::of(&f.path).unwrap_or(Dialect::Cfg), &text, &changes).as_bytes()))
             }
             _ if !take(&f.id) => continue,
             _ => {
@@ -349,7 +354,7 @@ pub(super) fn pack_check(st: &ValheimState, id: &str) -> Res<Option<PackStatus>>
 }
 
 fn applied(id: &str, report: Report) -> PackApplied {
-    PackApplied { profile: id.to_string(), problems: report.problems, nexus: report.nexus }
+    PackApplied { profile: id.to_string(), problems: report.problems, pending: report.pending }
 }
 
 pub(super) fn pack_apply(app: &AppHandle, st: &ValheimState, id: &str, revision: &str, choices: &HashMap<String, bool>) -> Res<PackApplied> {
@@ -496,7 +501,7 @@ mod tests {
         install::set_enabled(&dir, a, false).unwrap();
         a.enabled = false;
         profile::save(&st.data_dir, &mut p).unwrap();
-        fs::write(&cfg_path, cfg::set(r1.2, &[("G".into(), "B".into(), "9".into())])).unwrap();
+        fs::write(&cfg_path, ini::set(Dialect::Cfg, r1.2, &[("G".into(), "B".into(), "9".into())])).unwrap();
         let mine = resolve::plan(&st.indexes(), &haves(&p), install::loader(true), &[Request { source: "test".into(), full_name: "Me-Mine".into(), version: None }]);
         assert!(super::super::commands::install_into(&st, &id, &mine.items, &noop).unwrap().is_empty());
 
@@ -518,7 +523,7 @@ mod tests {
         assert!(dir.join("BepInEx/plugins/O-A/Mod.dll.old").is_file(), "O-A stays off");
         assert!(!dir.join("BepInEx/plugins/O-B").exists());
         let text = fs::read_to_string(&cfg_path).unwrap();
-        assert_eq!((cfg::get(&text, "G", "A").as_deref(), cfg::get(&text, "G", "B").as_deref()), (Some("2"), Some("9")));
+        assert_eq!((ini::get(Dialect::Cfg, &text, "G", "A").as_deref(), ini::get(Dialect::Cfg, &text, "G", "B").as_deref()), (Some("2"), Some("9")));
 
         let p = profile::load(&st.data_dir, &id).unwrap();
         assert_eq!(p.header.modpack.as_ref().unwrap().applied, "2.0.0");
@@ -590,10 +595,10 @@ mod live {
         let edited = r_old.definition.config.iter().filter(|f| f.path.ends_with(".cfg")).find_map(|f| {
             let path = crate::archive::safe_join(&dir, &f.path)?;
             let text = fs::read_to_string(&path).ok()?;
-            let s = cfg::parse(&text).into_iter().find(|s| !s.entries.is_empty())?;
+            let s = ini::parse(Dialect::Cfg, &text).into_iter().find(|s| !s.entries.is_empty())?;
             let e = &s.entries[0];
             let value = if e.value.eq_ignore_ascii_case("true") { "false".to_string() } else if e.value.eq_ignore_ascii_case("false") { "true".to_string() } else { format!("{}1", e.value) };
-            fs::write(&path, cfg::set(&text, &[(s.name.clone(), e.key.clone(), value.clone())])).ok()?;
+            fs::write(&path, ini::set(Dialect::Cfg, &text, &[(s.name.clone(), e.key.clone(), value.clone())])).ok()?;
             Some((path, s.name.clone(), e.key.clone(), value))
         });
         println!("edited setting: {edited:?}");
@@ -624,7 +629,7 @@ mod live {
         }
         if let Some((path, section, key, value)) = edited {
             let changed_by_pack = s.plan.files.iter().flat_map(|f| &f.settings).any(|x| x.section == section && x.key == key);
-            let now = cfg::get(&fs::read_to_string(path).unwrap(), &section, &key);
+            let now = ini::get(Dialect::Cfg, &fs::read_to_string(path).unwrap(), &section, &key);
             println!("edited setting after the update: {now:?} (pack changed it too: {changed_by_pack})");
             if !changed_by_pack {
                 assert_eq!(now.as_deref(), Some(value.as_str()), "the subscriber's edit is kept");

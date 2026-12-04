@@ -1,11 +1,14 @@
 //! What a game's mod sources say about their mods.
 
 use super::with_game;
-use crate::common::game::GameId;
+use crate::app::Shared;
+use crate::common::game::{Game, GameId};
 use crate::common::mods::ModRef;
+use crate::sources::curseforge::{self, Class, Page, Query};
+use crate::sources::pending::{self, Pending};
 use crate::sources::{self, Doc, SourceMod, SourceUpdate};
-use crate::util::Res;
-use tauri::AppHandle;
+use crate::util::{blocking, Res};
+use tauri::{AppHandle, Manager};
 
 #[tauri::command]
 pub async fn source_details(app: AppHandle, game: GameId, fetch: ModRef) -> Res<Option<SourceMod>> {
@@ -29,6 +32,40 @@ pub async fn source_updates(app: AppHandle, game: GameId, installed: Vec<ModRef>
             }
         }
         Ok(out)
+    })
+    .await
+}
+
+/// For each item, the file in the Downloads folder that is it, if the user downloaded it yet.
+#[tauri::command]
+pub async fn source_pending_find(items: Vec<Pending>) -> Res<Vec<Option<String>>> {
+    blocking(move || {
+        let Some(dir) = pending::downloads_dir() else { return Ok(vec![None; items.len()]) };
+        Ok(pending::find(&dir, &items).into_iter().map(|p| p.map(|p| p.display().to_string())).collect())
+    })
+    .await
+}
+
+fn curseforge(app: &AppHandle, g: &dyn Game) -> Res<(String, u32)> {
+    let game = g.def().curseforge.ok_or_else(|| format!("{} has no mods on CurseForge.", g.def().name))?;
+    let key = curseforge::load_key(&app.state::<Shared>().root_dir).ok_or("Add your CurseForge API key in Settings to browse CurseForge.")?;
+    Ok((key, game))
+}
+
+#[tauri::command]
+pub async fn curseforge_search(app: AppHandle, game: GameId, query: Query) -> Res<Page> {
+    with_game(app, game, move |app, g| {
+        let (key, game) = curseforge(app, g)?;
+        curseforge::search(&key, game, &query)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn curseforge_classes(app: AppHandle, game: GameId) -> Res<Vec<Class>> {
+    with_game(app, game, move |app, g| {
+        let (key, game) = curseforge(app, g)?;
+        curseforge::classes(&key, game)
     })
     .await
 }

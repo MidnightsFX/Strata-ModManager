@@ -5,6 +5,7 @@ use super::config::ConfigOps;
 use super::mods::ModsOps;
 use crate::modpack::ModpackOps;
 use super::import::Importer;
+use super::order::LoadOrder;
 use super::server::ServerOps;
 use super::profiles::{self, NewProfile};
 use crate::sources::ModSource;
@@ -48,6 +49,8 @@ pub struct GameDef {
     /// The Thunderstore and Mod Host community whose packages are this game's mods.
     pub community: Option<&'static str>,
     pub nexus: Option<NexusGame>,
+    /// The game's id on CurseForge.
+    pub curseforge: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -132,6 +135,10 @@ pub trait Game: Send + Sync {
     }
     /// A game whose profiles hold their own copy of each mod.
     fn mods(&self) -> Option<&dyn ModsOps> {
+        None
+    }
+    /// A game whose mods load in the order of the profile's list.
+    fn load_order(&self) -> Option<&dyn LoadOrder> {
         None
     }
     /// A game whose profiles can follow and publish modpacks on Strata Mod Host.

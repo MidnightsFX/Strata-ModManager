@@ -8,4 +8,12 @@ log: string | null,
 /**
  * Where the server is installed, if it is.
  */
-serverDir: string | null, };
+serverDir: string | null, 
+/**
+ * It is the copy Strata installed with SteamCMD, which Strata also updates.
+ */
+ownCopy: boolean, 
+/**
+ * SteamCMD can install it.
+ */
+installable: boolean, };

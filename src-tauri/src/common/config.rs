@@ -1,6 +1,6 @@
 //! A profile's settings files, as the Config page lists, shows and edits them.
 
-use crate::formats::cfg;
+use crate::formats::ini::{self, Dialect};
 use crate::util::{Ctx, Res};
 use serde::Serialize;
 use std::fs;
@@ -45,7 +45,7 @@ pub struct ConfigList {
 pub struct ConfigContent {
     pub text: String,
     /// The settings, for formats Strata understands; empty for the rest.
-    pub sections: Vec<cfg::Section>,
+    pub sections: Vec<ini::Section>,
 }
 
 pub fn is_config(path: &Path) -> bool {
@@ -73,7 +73,7 @@ pub fn list(dir: &Path, owners: &[String]) -> ConfigList {
 }
 
 fn content(path: &str, text: String) -> ConfigContent {
-    let sections = if path.to_ascii_lowercase().ends_with(".cfg") { cfg::parse(&text) } else { vec![] };
+    let sections = Dialect::of(path).map(|d| ini::parse(d, &text)).unwrap_or_default();
     ConfigContent { text, sections }
 }
 
@@ -91,7 +91,10 @@ pub fn write(dir: &Path, rel: &str, changes: &[(String, String, String)], text: 
     let path = file(dir, rel)?;
     let new = match text {
         Some(t) => t,
-        None => cfg::set(&fs::read_to_string(&path).ctx(|| format!("Could not read {rel}"))?, changes),
+        None => {
+            let d = Dialect::of(rel).ok_or("Strata cannot change the settings of this file one by one.")?;
+            ini::set(d, &fs::read_to_string(&path).ctx(|| format!("Could not read {rel}"))?, changes)
+        }
     };
     crate::util::write_atomic(&path, new.as_bytes())?;
     Ok(content(rel, new))

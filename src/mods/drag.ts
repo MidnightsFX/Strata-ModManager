@@ -2,8 +2,8 @@
 // drop position comes straight from the pointer's y offset, which works with virtualized lists.
 
 import { create } from "zustand";
-import type { ListName } from "./store";
-import { useAppearance } from "../../appearance";
+import type { ListName } from "./ordered";
+import { useAppearance } from "../appearance";
 
 const ROW = 32;
 

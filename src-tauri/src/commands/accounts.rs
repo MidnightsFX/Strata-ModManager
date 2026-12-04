@@ -1,7 +1,8 @@
-//! The user's Nexus Mods key and Strata Mod Host sign-ins, which every game shares.
+//! The user's Nexus Mods and CurseForge keys and Strata Mod Host sign-ins, which every game
+//! shares.
 
 use crate::app::Shared;
-use crate::sources::{modhost, nexus};
+use crate::sources::{curseforge, modhost, nexus};
 use crate::util::{blocking, Res};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -65,6 +66,30 @@ pub async fn nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
     blocking(move || {
         crate::app::set_nxm_handler(&app, on)?;
         Ok(status(&app, None))
+    })
+    .await
+}
+
+/// Whether a CurseForge key is saved; with `check`, whether CurseForge still takes it.
+#[tauri::command]
+pub async fn curseforge_status(app: AppHandle, check: bool) -> Res<bool> {
+    blocking(move || match curseforge::load_key(&root(&app)) {
+        Some(k) if check => curseforge::validate(&k).map(|_| true),
+        k => Ok(k.is_some()),
+    })
+    .await
+}
+
+/// Saves the API key after CurseForge accepts it (or forgets it, with None).
+#[tauri::command]
+pub async fn curseforge_set_key(app: AppHandle, key: Option<String>) -> Res<bool> {
+    blocking(move || {
+        let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        if let Some(k) = &key {
+            curseforge::validate(k)?;
+        }
+        curseforge::save_key(&root(&app), key.as_deref())?;
+        Ok(key.is_some())
     })
     .await
 }

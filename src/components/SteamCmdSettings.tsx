@@ -4,10 +4,11 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Download, Loader2 } from "lucide-react";
 import { api, errorText, type SteamCmdInfo } from "../api";
 import { useShell } from "../shell/store";
+import { SettingsSection } from "../pages/Settings";
 
 /** SteamCMD, which every game shares. Changes apply at once. `onChange` hears the new state, and
  *  whether another program is now used. */
-export function SteamCmdSettings({ card, purpose, onChange }: { card?: boolean; purpose: string; onChange?: (info: SteamCmdInfo, programChanged: boolean) => void }) {
+export function SteamCmdSettings({ purpose, onChange }: { purpose: string; onChange?: (info: SteamCmdInfo, programChanged: boolean) => void }) {
   const shell = useShell();
   const [info, setInfo] = useState<SteamCmdInfo | null>(null);
   const [path, setPath] = useState("");
@@ -100,17 +101,8 @@ export function SteamCmdSettings({ card, purpose, onChange }: { card?: boolean; 
   );
 
   return (
-    <section className="settings-section">
-      <h2>
-        SteamCMD <span className="faint" style={{ fontWeight: 400 }}>· every game</span>
-      </h2>
-      {card ? (
-        <div className="card" style={{ padding: "4px 16px" }}>
-          {fields}
-        </div>
-      ) : (
-        fields
-      )}
-    </section>
+    <SettingsSection title="SteamCMD" note="every game">
+      {fields}
+    </SettingsSection>
   );
 }

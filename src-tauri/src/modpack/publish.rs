@@ -1,7 +1,7 @@
 //! Turning an author's profile into the next revision of their modpack.
 
-use super::{is_cfg, same_file, same_value, Definition, PackMod};
-use crate::formats::cfg;
+use super::{same_file, same_value, Definition, PackMod};
+use crate::formats::ini::{self, Dialect};
 use serde::Serialize;
 use std::collections::HashMap;
 use ts_rs::TS;
@@ -78,11 +78,11 @@ impl Edits {
     }
 }
 
-/// The settings that differ between two copies of a .cfg file. A setting new in `now` that holds
-/// its declared default is not a difference: BepInEx writes those when a mod adds a setting.
-fn cfg_edits(before: Option<&str>, now: &str) -> Vec<SettingEdit> {
-    let old = before.map(cfg::entries).unwrap_or_default();
-    let new = cfg::entries(now);
+/// The settings that differ between two copies of a settings file. A setting new in `now` that
+/// holds its declared default is not a difference: BepInEx writes those when a mod adds a setting.
+fn setting_edits(d: Dialect, before: Option<&str>, now: &str) -> Vec<SettingEdit> {
+    let old = before.map(|t| ini::entries(d, t)).unwrap_or_default();
+    let new = ini::entries(d, now);
     let edit = |(s, k): &(String, String), from: Option<&str>, to: Option<&str>| SettingEdit { section: s.clone(), key: k.clone(), from: from.map(str::to_string), to: to.map(str::to_string) };
     let mut out = Vec::new();
     for (id, e) in &new {
@@ -131,13 +131,14 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
     let mut config = Vec::new();
     for c in &d.config {
         let file = |action, settings| FileEdit { path: c.path.clone(), action, settings };
+        let dialect = Dialect::of(&c.path);
         match base.config.iter().find(|o| o.path == c.path) {
             Some(o) if o.sha256 == c.sha256 => config.push(c.clone()),
             Some(o) => {
                 let now = text(&c.sha256);
                 let (same, settings) = match base_text(&o.sha256) {
-                    Some(before) if is_cfg(&c.path) => {
-                        let s = cfg_edits(Some(&before), &now);
+                    Some(before) if let Some(d) = dialect => {
+                        let s = setting_edits(d, Some(&before), &now);
                         (s.is_empty(), s)
                     }
                     Some(before) => (same_file(&c.path, &before, &now), vec![]),
@@ -151,8 +152,8 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
                 }
             }
             None => {
-                let settings = if is_cfg(&c.path) { cfg_edits(None, &text(&c.sha256)) } else { vec![] };
-                if is_cfg(&c.path) && settings.is_empty() {
+                let settings = dialect.map(|d| setting_edits(d, None, &text(&c.sha256))).unwrap_or_default();
+                if dialect == Some(Dialect::Cfg) && settings.is_empty() {
                     continue;
                 }
                 config.push(c.clone());

@@ -26,7 +26,7 @@ export interface LaunchOptions {
   extraArgs?: string | null;
 }
 
-export interface ServerOptions {
+export interface ValheimServerOptions {
   name: string;
   port: number;
   world: string;
@@ -86,7 +86,6 @@ export interface VProfile {
   name: string;
   mods: InstalledMod[];
   launch: LaunchOptions;
-  server: ServerOptions;
   notes: string;
   created: number;
   modified: number;
@@ -250,15 +249,11 @@ export interface LinkInfo {
   version: string;
 }
 
-/** Prefix of the launch error listing game-folder files the app did not put there. */
-export const FOREIGN = "FOREIGN_FILES:";
-
 export const vh = {
   init: () => invoke<VInit>("valheim_init"),
   refreshSources: (force: boolean) => invoke<SourceStatus[]>("valheim_refresh_sources", { force }),
   saveSettings: (settings: VSettings) => invoke<VEnv>("valheim_save_settings", { settings }),
-  updateProfile: (id: string, launch: LaunchOptions, server: ServerOptions, notes: string) =>
-    invoke<VProfile>("valheim_update_profile", { id, launch, server, notes }),
+  updateProfile: (id: string, launch: LaunchOptions, notes: string) => invoke<VProfile>("valheim_update_profile", { id, launch, notes }),
   installLoader: (id: string) => invoke<InstallResult>("valheim_install_loader", { id }),
   search: (id: string, query: Query) => invoke<Page>("valheim_search", { id, query }),
   localReadme: (id: string, key: string, kind: "readme" | "changelog") => invoke<string | null>("valheim_local_readme", { id, key, kind }),

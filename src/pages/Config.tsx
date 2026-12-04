@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
-import { api, errorText, type CfgEntry, type ConfigContent, type ConfigFile, type SettingRef } from "../api";
+import { api, errorText, type SettingEntry, type ConfigContent, type ConfigFile, type SettingRef } from "../api";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
 import { gameUi } from "../games/registry";
@@ -103,7 +103,7 @@ export function ConfigPage() {
   const [filter, setFilter] = useState("");
   const author = useAuthor((s) => (s.profileId === id ? s.status : null));
   const packPath = path ? `${ui.config!.packDir}${path}` : "";
-  const fileShared = !!author && path?.toLowerCase().endsWith(".cfg") && !author.excludeFiles.includes(packPath);
+  const fileShared = !!author && /\.(cfg|ini)$/i.test(path ?? "") && !author.excludeFiles.includes(packPath);
 
   const loadFiles = () => {
     if (!id) return;
@@ -234,8 +234,8 @@ export function ConfigPage() {
   };
 
   const keyOf = (section: string, key: string) => JSON.stringify([section, key]);
-  const value = (section: string, e: CfgEntry) => edits[keyOf(section, e.key)] ?? e.value;
-  const set = (section: string, e: CfgEntry, val: string) => {
+  const value = (section: string, e: SettingEntry) => edits[keyOf(section, e.key)] ?? e.value;
+  const set = (section: string, e: SettingEntry, val: string) => {
     const k = keyOf(section, e.key);
     const next = { ...edits };
     if (val === e.value) delete next[k];
@@ -320,14 +320,16 @@ interface ShareSetting {
   toggle: () => void;
 }
 
-function CfgField({ entry: e, value, changed, onChange, share }: { entry: CfgEntry; value: string; changed: boolean; onChange: (v: string) => void; share?: ShareSetting }) {
+function CfgField({ entry: e, value, changed, onChange, share }: { entry: SettingEntry; value: string; changed: boolean; onChange: (v: string) => void; share?: ShareSetting }) {
   const isBool = e.kind === "Boolean" || (["true", "false"].includes(e.value.toLowerCase()) && !e.kind);
   const isNum = NUMBER.test(e.kind);
   const flags = e.flags && e.options.length > 0;
   const chosen = value.split(",").map((x) => x.trim());
   let control;
   if (isBool) {
-    control = <Switch on={value.toLowerCase() === "true"} onChange={(on) => onChange(on ? "true" : "false")} />;
+    // Unreal Engine's .ini files write True and False.
+    const word = (b: boolean) => (/^[A-Z]/.test(e.value) ? (b ? "True" : "False") : b ? "true" : "false");
+    control = <Switch on={value.toLowerCase() === "true"} onChange={(on) => onChange(word(on))} />;
   } else if (flags) {
     control = (
       <div className="cfg-flags">

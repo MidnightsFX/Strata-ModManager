@@ -188,13 +188,12 @@ pub async fn rimworld_read_game_list(app: AppHandle) -> Res<Option<Vec<String>>>
 
 // ---- Load order -----------------------------------------------------------------------------
 
-#[tauri::command]
-pub async fn rimworld_check_order(state: State<'_, AppState>, ids: Vec<String>) -> Res<Vec<Issue>> {
+pub(super) fn check_order(state: &AppState, ids: &[String]) -> Vec<Issue> {
     let (catalog, rules, version, settings) = {
         let g = state.lock();
         (g.catalog.clone(), g.rules.clone(), g.env.version.clone(), g.settings.clone())
     };
-    Ok(issues::check(&ids, &catalog, &rules, &version, |p| settings.version_warning_dismissed(p, &version)))
+    issues::check(ids, &catalog, &rules, &version, |p| settings.version_warning_dismissed(p, &version))
 }
 
 /// Dismisses (or brings back) the "not marked for this game version" warning of the given mods,
@@ -217,13 +216,18 @@ pub async fn rimworld_dismiss_version_warning(state: State<'_, AppState>, ids: V
     Ok(settings)
 }
 
-#[tauri::command]
-pub async fn rimworld_auto_sort(state: State<'_, AppState>, ids: Vec<String>, method: Option<SortMethod>) -> Res<SortResult> {
+pub(super) fn auto_sort(state: &AppState, ids: &[String], method: Option<&str>) -> Res<SortResult> {
     let (catalog, rules, default_method) = {
         let g = state.lock();
         (g.catalog.clone(), g.rules.clone(), g.settings.sort_method)
     };
-    Ok(sorter::sort(&ids, &catalog, &rules, method.unwrap_or(default_method)))
+    let method = match method {
+        None => default_method,
+        Some("alphabetical") => SortMethod::Alphabetical,
+        Some("keepOrder") => SortMethod::KeepOrder,
+        Some(m) => return Err(format!("RimWorld cannot sort by {m}.")),
+    };
+    Ok(sorter::sort(ids, &catalog, &rules, method))
 }
 
 #[tauri::command]

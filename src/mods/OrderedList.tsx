@@ -1,37 +1,20 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Clock, CloudDownload, Crown, Folder, Gem, HardDriveDownload, HelpCircle } from "lucide-react";
-import { sourceOf, type Issue, type ModRow, type ModSource } from "./api";
+import { Package } from "lucide-react";
+import type { Issue, ModRow } from "../api";
 import { beginDrag, registerList, rowHeight, useDrag, visibleOf, type DragState } from "./drag";
-import { useAppearance } from "../../appearance";
-import { useRimWorld, versionWarned, type ListName } from "./store";
-import { SeverityIcon } from "../../components/ui";
+import { useAppearance } from "../appearance";
+import type { ListName, OrderedStore } from "./ordered";
+import { SeverityIcon } from "../components/ui";
 
-export function SourceIcon({ source, size = 14 }: { source?: ModSource; size?: number }) {
-  switch (source) {
-    case "core":
-      return <Crown size={size} />;
-    case "dlc":
-      return <Gem size={size} />;
-    case "local":
-      return <Folder size={size} />;
-    case "workshop":
-      return <CloudDownload size={size} />;
-    case "steamCmd":
-      return <HardDriveDownload size={size} />;
-    default:
-      return <HelpCircle size={size} />;
-  }
+/** What a row shows beyond the generic parts. */
+export interface RowLook {
+  /** The icon of a mod without an image of its own, or of a missing mod. */
+  icon?: (m: ModRow | undefined) => ReactNode;
+  /** Small marks before the problem icon. */
+  flag?: (m: ModRow, list: ListName) => ReactNode;
 }
-
-export const sourceLabel: Record<ModSource, string> = {
-  core: "Base game",
-  dlc: "Expansion",
-  local: "Local mod",
-  workshop: "Steam Workshop",
-  steamCmd: "SteamCMD download",
-};
 
 function worst(issues?: Issue[]): Issue["severity"] | null {
   if (!issues?.length) return null;
@@ -53,8 +36,7 @@ interface RowProps {
   dragging: boolean;
   issues?: Issue[];
   list: ListName;
-  /** Not marked for the installed game version, and the warning isn't dismissed. */
-  outdated: boolean;
+  look: RowLook;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onClick: (e: React.MouseEvent, id: string) => void;
   onDoubleClick: (id: string) => void;
@@ -79,16 +61,12 @@ const Row = memo(function Row(p: RowProps) {
     >
       {p.index !== undefined && <span className="mod-index">{p.index + 1}</span>}
       <span className="mod-icon">
-        {m?.icon ? <img src={convertFileSrc(m.icon)} loading="lazy" draggable={false} alt="" /> : <SourceIcon source={m && sourceOf(m)} />}
+        {m?.icon ? <img src={convertFileSrc(m.icon)} loading="lazy" draggable={false} alt="" /> : (p.look.icon?.(m) ?? <Package size={14} />)}
       </span>
       <span className="mod-name">{m?.name ?? p.fallbackName ?? p.id}</span>
       {m && m.authors.length > 0 && <span className="mod-author">{m.authors.join(", ")}</span>}
       <span className="flags">
-        {m && p.outdated && p.list === "inactive" && (
-          <span title={`Made for ${m.supportedVersions.join(", ") || "unknown versions"}`} className="faint">
-            <Clock size={13} />
-          </span>
-        )}
+        {m && p.look.flag?.(m, p.list)}
         {sev && <SeverityIcon severity={sev} size={14} />}
       </span>
     </div>
@@ -96,30 +74,30 @@ const Row = memo(function Row(p: RowProps) {
 });
 
 export function ModList(props: {
+  store: OrderedStore;
   name: ListName;
   ids: string[];
   /** Position of each id in the full active list (for numbering), if this is the active list. */
   positions?: Map<string, number>;
+  look: RowLook;
   empty: React.ReactNode;
   onDrop: (d: DragState) => void;
   onActivate: (ids: string[]) => void;
   onContextMenu: (e: React.MouseEvent, id: string) => void;
   onKey?: (e: React.KeyboardEvent, ids: string[]) => boolean;
 }) {
-  const { name, ids } = props;
+  const { store, name, ids } = props;
   const ref = useRef<HTMLDivElement>(null);
   const idsRef = useRef(ids);
   idsRef.current = ids;
 
-  const byId = useRimWorld((s) => s.byId);
-  const entryInfo = useRimWorld((s) => s.entryInfo);
-  const issuesByMod = useRimWorld((s) => s.issuesByMod);
-  const settings = useRimWorld((s) => s.settings);
-  const env = useRimWorld((s) => s.env);
-  const selected = useRimWorld((s) => (s.selList === name ? s.selected : null));
-  const focused = useRimWorld((s) => (s.selList === name ? s.focused : null));
-  const select = useRimWorld((s) => s.select);
-  const setSelection = useRimWorld((s) => s.setSelection);
+  const byId = store((s) => s.byId);
+  const entryInfo = store((s) => s.entryInfo);
+  const issuesByMod = store((s) => s.issuesByMod);
+  const selected = store((s) => (s.selList === name ? s.selected : null));
+  const focused = store((s) => (s.selList === name ? s.focused : null));
+  const select = store((s) => s.select);
+  const setSelection = store((s) => s.setSelection);
   const drag = useDrag((s) => s.drag);
   const scale = useAppearance((a) => a.installedScale);
 
@@ -143,14 +121,14 @@ export function ModList(props: {
   }, [focused, virt]);
 
   const selectedIds = () => {
-    const s = useRimWorld.getState();
+    const s = store.getState();
     return idsRef.current.filter((id) => s.selList === name && s.selected.has(id));
   };
 
   const onPointerDown = (e: React.PointerEvent, id: string) => {
     if (e.button !== 0) return;
     ref.current?.focus({ preventScroll: true });
-    const s = useRimWorld.getState();
+    const s = store.getState();
     const inSelection = s.selList === name && s.selected.has(id);
     beginDrag(
       e,
@@ -233,13 +211,11 @@ export function ModList(props: {
       <div style={{ height: virt.getTotalSize(), position: "relative" }}>
         {virt.getVirtualItems().map((v) => {
           const id = ids[v.index];
-          const mod = byId.get(id);
           return (
             <Row
               key={id}
               id={id}
-              mod={mod}
-              outdated={!!mod && versionWarned({ settings, env }, mod)}
+              mod={byId.get(id)}
               fallbackName={entryInfo.get(id)?.name}
               index={props.positions?.get(id)}
               top={v.start}
@@ -249,6 +225,7 @@ export function ModList(props: {
               dragging={!!draggingIds?.has(id)}
               issues={issuesByMod.get(id)}
               list={name}
+              look={props.look}
               onPointerDown={onPointerDown}
               onClick={onClick}
               onDoubleClick={(rowId) => props.onActivate(selected?.has(rowId) ? selectedIds() : [rowId])}

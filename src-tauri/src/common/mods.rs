@@ -270,4 +270,8 @@ pub trait ModsOps: Send + Sync {
     /// Updates for the given mods (all of them when `keys` is None), with what they need.
     fn plan_updates(&self, app: &AppHandle, profile: &str, keys: Option<&[String]>) -> Res<Plan>;
     fn install(&self, app: &AppHandle, profile: &str, items: &[PlanItem]) -> Res<InstallResult>;
+    /// Installs `fetch` from a file the user downloaded on its source's site.
+    fn install_file(&self, _app: &AppHandle, _profile: &str, fetch: &ModRef, _path: &std::path::Path) -> Res<InstallResult> {
+        Err(format!("Strata cannot install {} from a downloaded file.", fetch.id))
+    }
 }

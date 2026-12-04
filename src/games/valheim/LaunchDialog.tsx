@@ -73,7 +73,7 @@ export function LaunchDialog({ profileId, defaults, onClose }: { profileId: stri
       return;
     }
     if (!profile) return;
-    const p = await shell.run("Saving launch options…", () => vh.updateProfile(profile.id, draft, profile.server, profile.notes));
+    const p = await shell.run("Saving launch options…", () => vh.updateProfile(profile.id, draft, profile.notes));
     if (!p) return;
     if (consoleWin !== null && consoleWin !== consoleWas) {
       try {

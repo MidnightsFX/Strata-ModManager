@@ -2,23 +2,8 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, withListedName, type ProfileSummary, type SteamCmdInfo, type SteamEvent, type SteamOutcome } from "../../api";
 import { useShell } from "../../shell/store";
-import {
-  rw,
-  type GameEnv,
-  type Issue,
-  type ModRow,
-  type Profile,
-  type ProfileEntry,
-  type RulesInfo,
-  type ScanResult,
-  type Settings,
-  type SortMethod,
-  isOfficial,
-  workshopId,
-} from "./api";
-
-export type ListName = "active" | "inactive";
-export type Filter = "all" | "workshop" | "local" | "official" | "issues" | "outdated";
+import { isDirty, orderedSlice, type OrderedList } from "../../mods/ordered";
+import { rw, type GameEnv, type ModRow, type Profile, type ProfileEntry, type RulesInfo, type ScanResult, type Settings, isOfficial, workshopId } from "./api";
 
 interface State {
   /** RimWorld's data is loaded. */
@@ -28,27 +13,9 @@ interface State {
   settings: Settings | null;
   rules: RulesInfo | null;
   steamcmd: SteamCmdInfo | null;
-  mods: ModRow[];
-  byId: Map<string, ModRow>;
   scan: Omit<ScanResult, "mods"> | null;
   profiles: ProfileSummary[];
   profile: Profile | null;
-  /** Active mod ids in load order: the working copy being edited. */
-  active: string[];
-  /** The order as last saved to the profile. */
-  saved: string[];
-  /** What the profile remembers about each entry (Workshop id, name), for missing mods. */
-  entryInfo: Map<string, ProfileEntry>;
-  history: string[][];
-  future: string[][];
-  issues: Issue[];
-  issuesByMod: Map<string, Issue[]>;
-  selected: Set<string>;
-  selList: ListName;
-  anchor: string | null;
-  focused: string | null;
-  search: string;
-  filter: Filter;
   gameList: string[] | null;
 }
 
@@ -57,27 +24,11 @@ interface Actions {
   init: () => Promise<void>;
   /** Takes a profile's new launch options without touching the working list. */
   setLaunchArgs: (id: string, args: string) => Promise<boolean>;
-  setSearch: (s: string) => void;
-  setFilter: (f: Filter) => void;
-  setActive: (ids: string[]) => void;
-  activate: (ids: string[], at?: number) => void;
-  deactivate: (ids: string[]) => void;
-  move: (ids: string[], at: number) => void;
-  replace: (oldId: string, newId: string) => void;
-  /** Replaces the whole working list, e.g. with a save's mods. Undoable; not saved yet. */
-  replaceList: (entries: ProfileEntry[]) => void;
-  undo: () => void;
-  redo: () => void;
-  autoSort: (method?: SortMethod) => Promise<void>;
   save: () => Promise<boolean>;
-  revert: () => void;
   switchProfile: (id: string) => Promise<void>;
   loadProfile: (p: Profile, profiles?: ProfileSummary[]) => void;
   launch: () => Promise<void>;
   rescan: (quiet?: boolean) => Promise<void>;
-  select: (list: ListName, id: string, mode: "single" | "toggle" | "range", visible: string[]) => void;
-  setSelection: (list: ListName, ids: string[]) => void;
-  focus: (id: string | null) => void;
   setSettings: (s: Settings) => Promise<void>;
   /** Dismisses (or brings back) the "not marked for this game version" warning of these mods. */
   dismissVersionWarning: (ids: string[], dismiss: boolean) => Promise<void>;
@@ -97,51 +48,24 @@ interface Actions {
   updateItems: (workshopIds: string[]) => Promise<void>;
 }
 
-export type RimWorldStore = State & Actions;
+export type RimWorldStore = State & Actions & OrderedList<ProfileEntry>;
 
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const shell = () => useShell.getState();
 
-let checkTimer: number | undefined;
 let rimInit: Promise<void> | null = null;
 
 export const useRimWorld = create<RimWorldStore>((set, get) => {
-  const scheduleCheck = () => {
-    window.clearTimeout(checkTimer);
-    checkTimer = window.setTimeout(async () => {
-      const ids = get().active;
-      try {
-        const issues = await rw.checkOrder(ids);
-        if (get().active !== ids) return;
-        // The checker only sees ids; the profile knows the Workshop id of mods not installed.
-        const info = get().entryInfo;
-        for (const i of issues) {
-          const key = i.key ?? "";
-          const ws = info.get(key)?.workshopId ?? (key.startsWith("steam:") ? key.slice(6) : null);
-          if (i.kind === "notInstalled" && !i.fetch && ws) i.fetch = { source: "workshop", id: ws };
-        }
-        const byMod = new Map<string, Issue[]>();
-        for (const i of issues) {
-          const key = i.key ?? "";
-          const list = byMod.get(key);
-          if (list) list.push(i);
-          else byMod.set(key, [i]);
-        }
-        set({ issues, issuesByMod: byMod });
-      } catch (e) {
-        console.error(e);
-      }
-    }, 30);
+  // The checker only sees ids; the profile knows the Workshop id of mods not installed.
+  const check = async (ids: string[]) => {
+    const issues = await api.orderCheck("rimworld", ids);
+    const info = get().entryInfo;
+    for (const i of issues) {
+      const key = i.key ?? "";
+      const ws = info.get(key)?.workshopId ?? (key.startsWith("steam:") ? key.slice(6) : null);
+      if (i.kind === "notInstalled" && !i.fetch && ws) i.fetch = { source: "workshop", id: ws };
+    }
+    return issues;
   };
-
-  const commit = (next: string[]) => {
-    const { active, history } = get();
-    if (sameList(active, next)) return;
-    set({ active: next, history: [...history.slice(-99), active], future: [] });
-    scheduleCheck();
-  };
-
-  const entriesFor = (p: Profile) => new Map(p.mods.map((e) => [e.id, e]));
 
   /** A Workshop item's name from the installed mods or the profile, for messages. */
   const nameOfItem = (ws: string, names?: Record<string, string>) => {
@@ -188,33 +112,17 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     }
   };
 
-  const setMods = (mods: ModRow[]) => set({ mods, byId: new Map(mods.map((m) => [m.key, m])) });
-
   return {
+    ...orderedSlice<ProfileEntry>("rimworld", set, get, check),
     ready: false,
     loadError: null,
     env: null,
     settings: null,
     rules: null,
     steamcmd: null,
-    mods: [],
-    byId: new Map(),
     scan: null,
     profiles: [],
     profile: null,
-    active: [],
-    saved: [],
-    entryInfo: new Map(),
-    history: [],
-    future: [],
-    issues: [],
-    issuesByMod: new Map(),
-    selected: new Set(),
-    selList: "inactive",
-    anchor: null,
-    focused: null,
-    search: "",
-    filter: "all",
     gameList: null,
 
     setLaunchArgs: async (id, args) => {
@@ -231,8 +139,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       rimInit = (async () => {
         try {
           const d = await rw.init();
-          setMods(d.scan.mods);
-          const ids = d.profile.mods.map((e) => e.id);
+          get().setMods(d.scan.mods);
           set({
             ready: true,
             loadError: null,
@@ -243,14 +150,9 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
             scan: { problems: d.scan.problems, millis: d.scan.millis },
             profiles: d.profiles,
             profile: d.profile,
-            active: ids,
-            saved: ids,
-            entryInfo: entriesFor(d.profile),
-            history: [],
-            future: [],
             gameList: d.gameList ?? null,
           });
-          scheduleCheck();
+          get().loadList(d.profile.mods);
         } catch (e) {
           set({ loadError: errorText(e) });
         }
@@ -262,115 +164,22 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       }
     },
 
-    setSearch: (search) => set({ search }),
-    setFilter: (filter) => set({ filter }),
-    setActive: (ids) => commit(ids),
-
-    activate: (ids, at) => {
-      const { active } = get();
-      const present = new Set(active);
-      const adding = ids.filter((id) => !present.has(id));
-      if (!adding.length) return;
-      const index = at === undefined ? active.length : Math.max(0, Math.min(at, active.length));
-      commit([...active.slice(0, index), ...adding, ...active.slice(index)]);
-      set({ selList: "active", selected: new Set(adding) });
-    },
-
-    deactivate: (ids) => {
-      const drop = new Set(ids);
-      const { active } = get();
-      commit(active.filter((id) => !drop.has(id)));
-      set({ selList: "inactive", selected: new Set(ids.filter((id) => get().byId.has(id))) });
-    },
-
-    move: (ids, at) => {
-      const { active } = get();
-      const moving = new Set(ids);
-      const ordered = active.filter((id) => moving.has(id));
-      const before = active.slice(0, at).filter((id) => !moving.has(id));
-      const after = active.slice(at).filter((id) => !moving.has(id));
-      commit([...before, ...ordered, ...after]);
-    },
-
-    replace: (oldId, newId) => {
-      const { active } = get();
-      if (active.includes(newId)) commit(active.filter((id) => id !== oldId));
-      else commit(active.map((id) => (id === oldId ? newId : id)));
-    },
-
-    replaceList: (entries) => {
-      // Keep what is known about each entry, so mods that are not installed still have their
-      // Workshop id for Subscribe.
-      const info = new Map(get().entryInfo);
-      for (const e of entries) {
-        const old = info.get(e.id);
-        info.set(e.id, { id: e.id, workshopId: e.workshopId ?? old?.workshopId, name: e.name ?? old?.name });
-      }
-      set({ entryInfo: info, selected: new Set(), focused: null });
-      commit([...new Set(entries.map((e) => e.id))]);
-    },
-
-    undo: () => {
-      const { history, active, future } = get();
-      const prev = history[history.length - 1];
-      if (!prev) return;
-      set({ active: prev, history: history.slice(0, -1), future: [active, ...future] });
-      scheduleCheck();
-    },
-
-    redo: () => {
-      const { history, active, future } = get();
-      const next = future[0];
-      if (!next) return;
-      set({ active: next, history: [...history, active], future: future.slice(1) });
-      scheduleCheck();
-    },
-
-    autoSort: async (method) => {
-      const r = await shell().run("Sorting…", () => rw.autoSort(get().active, method));
-      if (!r) return;
-      commit(r.order);
-      const name = (id: string) => get().byId.get(id)?.name ?? id;
-      if (r.ignored.length) {
-        const first = r.ignored[0];
-        shell().toast(
-          "info",
-          `Sorted. ${r.ignored.length} conflicting rule${r.ignored.length > 1 ? "s were" : " was"} skipped, e.g. "${name(first.before)} before ${name(first.after)}" (${first.source}).`,
-        );
-      } else {
-        shell().toast("success", r.moved ? `Sorted: ${r.moved} mod${r.moved > 1 ? "s" : ""} moved.` : "Already in order.");
-      }
-    },
-
     save: async () => {
       const { profile, active, entryInfo } = get();
       if (!profile) return false;
       const mods = active.map((id) => entryInfo.get(id) ?? { id });
       const r = await shell().run("Saving…", () => rw.saveProfile({ ...profile, mods }));
       if (!r) return false;
-      const ids = r.profile.mods.map((e) => e.id);
-      set({ profile: r.profile, profiles: r.profiles, saved: ids, active: ids, entryInfo: entriesFor(r.profile) });
+      set({ profile: r.profile, profiles: r.profiles });
+      get().markSaved(r.profile.mods);
       shell().toast("success", r.appliedTo ? "Saved and written to the game's mod list." : "Saved.");
-      if (r.appliedTo && !r.profile.isolated) set({ gameList: ids.filter((id) => get().byId.has(id)) });
+      if (r.appliedTo && !r.profile.isolated) set({ gameList: get().saved.filter((id) => get().byId.has(id)) });
       return true;
     },
 
-    revert: () => commit(get().saved),
-
     loadProfile: (p, profiles) => {
-      const ids = p.mods.map((e) => e.id);
-      set({
-        profile: p,
-        profiles: profiles ?? get().profiles,
-        active: ids,
-        saved: ids,
-        entryInfo: entriesFor(p),
-        history: [],
-        future: [],
-        selected: new Set(),
-        focused: null,
-      });
-      scheduleCheck();
+      set({ profile: p, profiles: profiles ?? get().profiles });
+      get().loadList(p.mods);
     },
 
     switchProfile: async (id) => {
@@ -387,9 +196,9 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     },
 
     launch: async () => {
-      const { profile, active, saved } = get();
+      const profile = get().profile;
       if (!profile) return;
-      if (!sameList(active, saved) && !(await get().save())) return;
+      if (isDirty(get()) && !(await get().save())) return;
       const ok = await shell().run("Starting RimWorld…", () => api.launch("rimworld", profile.id));
       if (ok !== undefined) {
         shell().toast("success", `RimWorld is starting with ${profile.name}.`);
@@ -400,21 +209,21 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     rescan: async (quiet) => {
       const r = await shell().run("Scanning mods…", () => rw.rescan());
       if (!r) return;
-      setMods(r.mods);
+      get().setMods(r.mods);
       set({ scan: { problems: r.problems, millis: r.millis } });
       // Entries that were only known by Workshop id resolve once the mod is installed.
       const { active, entryInfo } = get();
       const byWs = new Map(r.mods.filter((m) => workshopId(m)).map((m) => [workshopId(m)!, m.key]));
       const resolved = active.map((id) => (id.startsWith("steam:") ? (byWs.get(id.slice(6)) ?? id) : id));
-      if (!sameList(resolved, active)) {
+      if (resolved.some((id, i) => id !== active[i])) {
         const info = new Map(entryInfo);
         resolved.forEach((id, i) => {
           if (id !== active[i]) info.set(id, { id, workshopId: active[i].slice(6) });
         });
         set({ entryInfo: info });
-        commit([...new Set(resolved)]);
+        get().setActive([...new Set(resolved)]);
       } else {
-        scheduleCheck();
+        get().recheck();
       }
       if (!quiet) shell().toast("info", `Found ${r.mods.length} mods in ${r.millis} ms.`);
     },
@@ -452,7 +261,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       const gone = new Set(r.filter((o) => o.ok).map((o) => o.id));
       const drop = new Set(mods.filter((m) => gone.has(workshopId(m)!)).map((m) => m.key));
       const wasActive = get().active.filter((id) => drop.has(id));
-      if (wasActive.length) commit(get().active.filter((id) => !drop.has(id)));
+      if (wasActive.length) get().setActive(get().active.filter((id) => !drop.has(id)));
       await get().rescan(true);
       const failed = r.filter((o) => !o.ok);
       shell().toast(
@@ -475,52 +284,26 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       shell().toast("success", waiting ? `Steam is updating ${r.length} mods; ${waiting} still downloading.` : `Updated ${r.length} mod${r.length > 1 ? "s" : ""}.`);
     },
 
-    select: (list, id, mode, visible) => {
-      const { selected, selList, anchor } = get();
-      if (mode === "single" || list !== selList) {
-        set({ selList: list, selected: new Set([id]), anchor: id, focused: id });
-        return;
-      }
-      if (mode === "toggle") {
-        const next = new Set(selected);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        set({ selected: next, anchor: id, focused: id });
-        return;
-      }
-      const a = anchor ? visible.indexOf(anchor) : -1;
-      const b = visible.indexOf(id);
-      if (a < 0 || b < 0) {
-        set({ selected: new Set([id]), anchor: id, focused: id });
-        return;
-      }
-      const [lo, hi] = a < b ? [a, b] : [b, a];
-      set({ selected: new Set(visible.slice(lo, hi + 1)), focused: id });
-    },
-
-    setSelection: (list, ids) => set({ selList: list, selected: new Set(ids), focused: ids[ids.length - 1] ?? null }),
-    focus: (id) => set({ focused: id }),
-
     setSettings: async (s) => {
       const ok = await shell().run("Saving settings…", () => rw.saveSettings(s));
       if (ok === undefined) return;
       set({ settings: s });
       const rules = await rw.rulesInfo();
       set({ rules });
-      scheduleCheck();
+      get().recheck();
     },
     dismissVersionWarning: async (ids, dismiss) => {
       if (!ids.length) return;
       try {
         set({ settings: await rw.dismissVersionWarning(ids, dismiss) });
-        scheduleCheck();
+        get().recheck();
       } catch (e) {
         shell().toast("error", errorText(e));
       }
     },
     setRules: (rules) => {
       set({ rules });
-      scheduleCheck();
+      get().recheck();
     },
     setSteamCmd: (steamcmd) => set({ steamcmd }),
     setProfiles: (profiles) => set((s) => ({ profiles, profile: withListedName(s.profile, profiles) })),
@@ -534,8 +317,6 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     },
   };
 });
-
-export const isDirty = (s: RimWorldStore) => !sameList(s.active, s.saved);
 
 /** Whether `m` isn't marked for the installed game version and the user hasn't dismissed that. */
 export function versionWarned(s: Pick<RimWorldStore, "settings" | "env">, m: ModRow): boolean {

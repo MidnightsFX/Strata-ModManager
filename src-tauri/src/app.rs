@@ -136,6 +136,8 @@ pub struct GameInfo {
     name: &'static str,
     installed: bool,
     dir: Option<String>,
+    nexus: bool,
+    curseforge: bool,
 }
 
 #[derive(Serialize)]
@@ -154,7 +156,8 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
             .iter()
             .map(|g| {
                 let found = g.detect(&app);
-                GameInfo { id: g.def().id.into(), name: g.def().name, installed: found.installed, dir: found.dir }
+                let def = g.def();
+                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, nexus: def.nexus.is_some(), curseforge: def.curseforge.is_some() }
             })
             .collect();
         let chosen = app.state::<Shared>().settings().active_game.clone().filter(|id| games.iter().any(|g| g.id == *id));

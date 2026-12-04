@@ -6,7 +6,7 @@ import { formatBytes, formatDate, timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
 import { installedNexus, useValheim, useValheimMods } from "./store";
 import { formatCount, vh, type NexusMod } from "./api";
-import { ModIcon } from "../../components/parts";
+import { Html, ModIcon } from "../../components/parts";
 import { SplitPanes } from "../../components/ui";
 import { useAppearance } from "../../appearance";
 
@@ -228,17 +228,7 @@ function NexusModDetails({ modId }: { modId: number }) {
       </div>
       <div>
         <div className="section-title">Description</div>
-        <div
-          className="markdown"
-          onClick={(e) => {
-            const a = (e.target as HTMLElement).closest("a");
-            if (!a) return;
-            e.preventDefault();
-            const href = a.getAttribute("href");
-            if (href && /^https?:/.test(href)) api.openUrl(href);
-          }}
-          dangerouslySetInnerHTML={{ __html: d.description ?? "" }}
-        />
+        <Html html={d.description ?? ""} />
       </div>
     </div>
   );

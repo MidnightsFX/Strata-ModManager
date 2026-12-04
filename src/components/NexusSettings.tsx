@@ -3,6 +3,7 @@ import { ExternalLink, KeyRound } from "lucide-react";
 import { api, type NexusStatus } from "../api";
 import { useShell } from "../shell/store";
 import { confirmAction } from "./ui";
+import { SettingsSection } from "../pages/Settings";
 
 const KEY_PAGE = "https://www.nexusmods.com/users/myaccount?tab=api%20access";
 
@@ -43,10 +44,7 @@ export function NexusSettings() {
 
   const rate = status.rate;
   return (
-    <div className="settings-section">
-      <h2>
-        Nexus Mods <span className="faint" style={{ fontWeight: 400 }}>· every game</span>
-      </h2>
+    <SettingsSection title="Nexus Mods" note="every game">
       <div className="field">
         <div className="field-label">API key</div>
         <div className="col" style={{ gap: 4 }}>
@@ -102,6 +100,6 @@ export function NexusSettings() {
           </div>
         </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }

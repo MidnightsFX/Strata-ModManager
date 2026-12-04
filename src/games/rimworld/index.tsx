@@ -2,14 +2,16 @@ import { useMemo, useState } from "react";
 import { Globe, Layers, Save, Settings2, SlidersHorizontal, Users } from "lucide-react";
 import type { GameUi, SidebarParts } from "../registry";
 import { useShell } from "../../shell/store";
-import { isDirty, useRimWorld } from "./store";
-import { ModsView } from "./ModsView";
+import { useRimWorld } from "./store";
+import { isDirty } from "../../mods/ordered";
+import { OrderedModsPage } from "../../pages/OrderedMods";
+import { orderedUi, RulesHost } from "./ordered";
 import { SavesView } from "./SavesView";
 import { WorkshopView } from "./WorkshopView";
 import { askToLeave, profilesUi } from "./profiles";
 import { ProfilesPage } from "../../pages/Profiles";
-import { SettingsView } from "./SettingsView";
-import { DragGhost } from "./ModList";
+import { SettingsPage } from "../../pages/Settings";
+import { settingsUi } from "./settings";
 import { LaunchArgsDialog } from "./LaunchArgsDialog";
 
 function useSidebar(): SidebarParts {
@@ -42,7 +44,7 @@ function keys(e: KeyboardEvent) {
   } else if (mod && e.key.toLowerCase() === "f") {
     e.preventDefault();
     useShell.getState().setView("mods");
-    setTimeout(() => document.getElementById("mod-search")?.focus(), 0);
+    setTimeout(() => document.getElementById("page-search")?.focus(), 0);
   } else if (e.key === "F5") {
     e.preventDefault();
     s.rescan();
@@ -59,18 +61,20 @@ function keys(e: KeyboardEvent) {
 export const rimworld: GameUi = {
   id: "rimworld",
   pages: [
-    { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsView },
+    { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: OrderedModsPage },
     { id: "saves", label: "Saves", icon: <Save size={16} />, Component: SavesView },
     { id: "workshop", label: "Workshop", icon: <Globe size={16} />, Component: WorkshopView },
     { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
-    { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsView },
+    { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
   ],
   useLoaded: () => ({ ready: useRimWorld((s) => s.ready), error: useRimWorld((s) => s.loadError) }),
   load: () => useRimWorld.getState().init(),
   loadingText: "Reading your mods…",
   useSidebar,
   profiles: profilesUi,
-  Hosts: DragGhost,
+  ordered: orderedUi,
+  settings: settingsUi,
+  Hosts: RulesHost,
   keys,
   canLeave: askToLeave,
   closeWarning: async () => {

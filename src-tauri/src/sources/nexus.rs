@@ -2,7 +2,8 @@
 //! user's personal API key: Premium accounts get links from the API, others through the nxm://
 //! link the site's "Mod Manager Download" button sends to the app.
 
-use super::{Acquire, ModSource, SourceMod, SourceUpdate, SourceVersion};
+use super::pending::Pending;
+use super::{or_default, Acquire, ModSource, SourceMod, SourceUpdate, SourceVersion};
 use crate::common::mods::{ModRef, NEXUS};
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
@@ -110,12 +111,6 @@ pub fn validate(key: &str) -> Res<Account> {
     }
     let v: V = serde_json::from_str(&call(request("GET", &format!("{API}/v1/users/validate.json"), Some(key)), None)?).ctx(|| "Unexpected answer from Nexus Mods".to_string())?;
     Ok(Account { name: v.name, premium: v.is_premium })
-}
-
-/// The GraphQL API sends `null` for empty fields (older files have no description, for
-/// example), which `#[serde(default)]` alone does not accept.
-fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,15 +415,23 @@ impl ModSource for NexusSource {
     }
 
     /// Premium accounts download through the API; others start each download on the site,
-    /// which sends an nxm:// link back.
+    /// which sends an nxm:// link back, or download the file by hand.
     fn acquire(&self, r: &ModRef) -> Res<Acquire> {
         let (mod_id, file_id) = Self::ids(r)?;
         let file_id = file_id.ok_or("No Nexus Mods file given")?;
         let key = self.key()?;
-        Ok(match *self.premium.get_or_init(|| validate(key).is_ok_and(|a| a.premium)) {
-            true => Acquire::Download { url: download_url(key, self.domain, mod_id, file_id, None)? },
-            false => Acquire::Pending { page_url: manager_download_page(self.domain, mod_id, file_id) },
-        })
+        if *self.premium.get_or_init(|| validate(key).is_ok_and(|a| a.premium)) {
+            return Ok(Acquire::Download { url: download_url(key, self.domain, mod_id, file_id, None)? });
+        }
+        let d = details(self.domain, self.game_id, mod_id).ok();
+        Ok(Acquire::Pending(Pending {
+            mod_ref: r.clone(),
+            name: d.as_ref().map_or_else(|| format!("Nexus mod {mod_id}"), |d| d.info.name.clone()),
+            page_url: manager_download_page(self.domain, mod_id, file_id),
+            // A manual download keeps the file's name on the site.
+            file_name: d.and_then(|d| d.files.into_iter().find(|f| f.file_id == file_id)).map(|f| f.uri).filter(|u| u.contains('.') && !u.contains('/')),
+            hash: None,
+        }))
     }
 
     /// One API call per mod.

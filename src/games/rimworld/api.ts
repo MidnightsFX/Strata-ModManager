@@ -101,19 +101,6 @@ export interface Rule {
   loadBottom: boolean;
 }
 
-export interface IgnoredRule {
-  before: string;
-  after: string;
-  source: RuleSource;
-  cycle: string[];
-}
-
-export interface SortResult {
-  order: string[];
-  moved: number;
-  ignored: IgnoredRule[];
-}
-
 export interface DownloadOutcome {
   id: string;
   ok: boolean;
@@ -172,9 +159,7 @@ export const rw = {
   init: () => invoke<InitData>("rimworld_init"),
   rescan: () => invoke<ScanResult>("rimworld_rescan"),
   readGameList: () => invoke<string[] | null>("rimworld_read_game_list"),
-  checkOrder: (ids: string[]) => invoke<Issue[]>("rimworld_check_order", { ids }),
   dismissVersionWarning: (ids: string[], dismiss: boolean) => invoke<Settings>("rimworld_dismiss_version_warning", { ids, dismiss }),
-  autoSort: (ids: string[], method?: SortMethod) => invoke<SortResult>("rimworld_auto_sort", { ids, method }),
   rulesInfo: () => invoke<RulesInfo>("rimworld_rules_info"),
   updateCommunityRules: () => invoke<RulesInfo>("rimworld_update_community_rules"),
   getUserRule: (id: string) => invoke<Rule>("rimworld_get_user_rule", { id }),

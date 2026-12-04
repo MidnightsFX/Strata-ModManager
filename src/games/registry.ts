@@ -1,7 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
-import type { GameId, Issue, ModRow, PackSource, ProfileSummary } from "../api";
+import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SteamCmdInfo } from "../api";
 import type { MenuItem } from "../components/ui";
 import type { ModsStore } from "../mods/store";
+import type { ListName, OrderedStore } from "../mods/ordered";
+import type { RowLook } from "../mods/OrderedList";
 import type { OpenDialog, Options } from "../pages/Profiles";
 import { useShell } from "../shell/store";
 import { rimworld } from "./rimworld";
@@ -70,8 +72,6 @@ export interface ModpacksUi {
   changed: (profile: string) => Promise<void>;
   /** Adds the custom mod sources a modpack's mods come from; false when they were not added. */
   addSources: (sources: PackSource[]) => Promise<boolean>;
-  /** Opens a Nexus Mods file's page, for a modpack mod that has to be downloaded there. */
-  openNexus: (modId: number, fileId: number) => Promise<void>;
 }
 
 /** What the Mods page needs from a game whose mods are turned on and off, in no order. */
@@ -99,9 +99,75 @@ export interface ModsUi {
   readme?: (profile: string, key: string, doc: "readme" | "changelog") => Promise<string | null>;
 }
 
+export interface ModFilter {
+  value: string;
+  label: string;
+  /** `m` is missing for a list entry that is not installed. */
+  test: (m: ModRow | undefined, issues: Issue[] | undefined) => boolean;
+}
+
+/** What the Mods page needs from a game whose profile is an ordered list of mods. */
+export interface OrderedModsUi {
+  store: OrderedStore;
+  /** Between "All mods" and "With problems". */
+  filters: ModFilter[];
+  /** More text a search finds a mod by, such as its Workshop id. */
+  searchText?: (m: ModRow) => string;
+  save: () => Promise<boolean>;
+  rescan: (quiet?: boolean) => Promise<void>;
+  /** For a game whose load order sorts: the button's tooltip, and the other ways to sort once. */
+  sort?: { title: string; methods: { value: string; label: string }[] };
+  useLook?: () => RowLook;
+  /** Under the toolbar. */
+  Banners?: ComponentType;
+  /** The selected mod. */
+  Details: ComponentType;
+  /** The game's own items in the menu of the mods `ids`. */
+  menu?: (ids: string[], list: ListName) => MenuItem[];
+  /** Buttons in the problem list's head. */
+  IssuesBar?: ComponentType;
+  /** A button for one problem. */
+  IssueActions?: ComponentType<{ issue: Issue }>;
+}
+
+/** What the Server page needs from a game with a dedicated server. */
+export interface ServerUi {
+  /** Such as "Valheim Dedicated Server". */
+  name: string;
+  /** The form of a profile's server options. */
+  Options: ComponentType<{ options: ServerOptions; set: (patch: ServerOptions) => void }>;
+  /** Beside Stop while the server runs. */
+  Running?: ComponentType<{ busy: boolean }>;
+}
+
 export interface ConfigUi {
   /** The settings folder inside a profile, with a trailing "/": a modpack names its files from the profile. */
   packDir: string;
+}
+
+/** The game's part of the Settings page, which edits a draft of its settings. */
+export interface SettingsUi<S> {
+  useSaved: () => S | null;
+  save: (draft: S, saved: S) => Promise<unknown>;
+  Sections: ComponentType<{ draft: S; set: (s: S) => void }>;
+  /** What SteamCMD does for the game, if it uses it. */
+  steamcmd?: { purpose: string; onChange?: (info: SteamCmdInfo, programChanged: boolean) => void };
+}
+
+/** A tab of the Browse page: one place mods come from. */
+export interface BrowseTab {
+  id: string;
+  label: ReactNode;
+  title?: string;
+  /** Shows its toolbar, then `tabs`, then its list. */
+  Panel: ComponentType<{ tab: string; tabs: ReactNode }>;
+}
+
+export interface BrowseUi {
+  /** The game's own tabs, such as its package indexes. */
+  useTabs: () => BrowseTab[];
+  /** Installs a CurseForge file into the profile in use; without it CurseForge is only browsed. */
+  installCurseForge?: (file: ModRef, name: string) => Promise<void>;
 }
 
 export interface GameUi {
@@ -114,8 +180,13 @@ export interface GameUi {
   useSidebar: () => SidebarParts;
   profiles: ProfilesUi;
   mods?: ModsUi;
+  ordered?: OrderedModsUi;
   modpacks?: ModpacksUi;
   config?: ConfigUi;
+  server?: ServerUi;
+  /** Each game has its own settings type. */
+  settings: SettingsUi<any>;
+  browse?: BrowseUi;
   /** Shown with the pages once the game is loaded: dialog hosts, listeners and overlays. */
   Hosts?: ComponentType;
   keys?: (e: KeyboardEvent) => void;

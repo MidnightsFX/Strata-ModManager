@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, withListedName, type ProfileSummary, type Scan } from "../../api";
+import { api, errorText, FOREIGN, withListedName, type ProfileSummary, type Scan } from "../../api";
 import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
-import { FOREIGN, sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
+import { sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
 import { usePacks } from "../../modpacks/follow";
 import { useAuthor } from "../../modpacks/publish";
 import { createModsStore } from "../../mods/store";

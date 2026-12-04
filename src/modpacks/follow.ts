@@ -5,6 +5,7 @@ import { useShell } from "../shell/store";
 import { choose, confirmAction, prompt } from "../components/ui";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
+import { showPending } from "../mods/PendingDialog";
 
 /** The key a modpack knows an installed mod by. */
 export function packKey(m: ModRow): string {
@@ -63,15 +64,7 @@ export function packLink(server: string, owner: string, name: string): string {
 async function afterApply(r: PackApplied, quiet: boolean) {
   await game().modpacks!.changed(r.profile);
   if (r.problems.length) shell().toast("error", `Some changes did not work and will be offered again: ${r.problems.join("; ")}`);
-  if (r.nexus.length && !quiet) {
-    const names = r.nexus.map((n) => n.name).join(", ");
-    const ok = await confirmAction(
-      "Download from Nexus Mods",
-      `Nexus Mods only lets Premium members download directly, so ${names} still need${r.nexus.length === 1 ? "s" : ""} a download. On each page that opens, click Mod Manager Download and it comes back here.`,
-      "Open the pages",
-    );
-    if (ok) for (const n of r.nexus) await game().modpacks!.openNexus(n.modId, n.fileId).catch(() => {});
-  }
+  if (!quiet) showPending(game().id, r.profile, r.pending);
 }
 
 export const usePacks = create<PackState>((set, get) => ({

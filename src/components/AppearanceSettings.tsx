@@ -1,4 +1,5 @@
 import { setAppearance, useAppearance, type Theme } from "../appearance";
+import { SettingsSection } from "../pages/Settings";
 
 const THEMES: [Theme, string][] = [
   ["strata", "Strata"],
@@ -7,7 +8,7 @@ const THEMES: [Theme, string][] = [
 ];
 
 /** The app-wide part of each game's Settings page. Changes apply at once; there is nothing to save. */
-export function AppearanceSettings({ card }: { card?: boolean }) {
+export function AppearanceSettings() {
   const a = useAppearance();
 
   const scaleField = (key: "browseScale" | "installedScale", label: string, help: string) => (
@@ -34,8 +35,8 @@ export function AppearanceSettings({ card }: { card?: boolean }) {
     </div>
   );
 
-  const fields = (
-    <>
+  return (
+    <SettingsSection title="Appearance" note="every game">
       <div className="field">
         <div className="field-label">Colours</div>
         <div className="theme-cards">
@@ -56,21 +57,6 @@ export function AppearanceSettings({ card }: { card?: boolean }) {
       </div>
       {scaleField("browseScale", "Browse list", "How large each mod is when browsing for mods.")}
       {scaleField("installedScale", "Installed list", "How large each mod is in a profile's mod list.")}
-    </>
-  );
-
-  return (
-    <section className="settings-section">
-      <h2>
-        Appearance <span className="faint" style={{ fontWeight: 400 }}>· every game</span>
-      </h2>
-      {card ? (
-        <div className="card" style={{ padding: "4px 16px" }}>
-          {fields}
-        </div>
-      ) : (
-        fields
-      )}
-    </section>
+    </SettingsSection>
   );
 }

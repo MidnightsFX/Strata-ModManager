@@ -15,7 +15,7 @@ export function ModIcon({ src, name, size = 32 }: { src?: string | null; name: s
   );
 }
 
-/** Sanitized HTML from the backend (READMEs). Links open in the system browser. */
+/** A README or changelog, loaded by `load`. */
 export function Markdown({ load, deps }: { load: () => Promise<string | null>; deps: unknown[] }) {
   const [state, setState] = useState<{ html: string | null; error: string | null; loading: boolean }>({ html: null, error: null, loading: true });
   useEffect(() => {
@@ -38,6 +38,11 @@ export function Markdown({ load, deps }: { load: () => Promise<string | null>; d
   }
   if (state.error) return <div className="sev-warning">{state.error}</div>;
   if (!state.html) return <div className="faint">Nothing here.</div>;
+  return <Html html={state.html} />;
+}
+
+/** Sanitized HTML from the backend. Links open in the system browser. */
+export function Html({ html }: { html: string }) {
   return (
     <div
       className="markdown"
@@ -48,7 +53,7 @@ export function Markdown({ load, deps }: { load: () => Promise<string | null>; d
         const href = a.getAttribute("href");
         if (href && /^https?:/.test(href)) api.openUrl(href);
       }}
-      dangerouslySetInnerHTML={{ __html: state.html }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }

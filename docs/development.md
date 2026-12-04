@@ -53,10 +53,13 @@ another build or `npm run dev` has them open. `-SkipInstall` keeps `node_modules
 `cargo test --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
 downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a
-few mods, imports a Gale and an r2modman profile, searches Nexus Mods, and stores a test secret in
-Windows' Credential Manager. The Valheim ones write only into `STRATA_TEST_DIR` (or a temp folder);
-the test profile they build carries a `valheim-autotest.txt`, so ValheimAutoTest can start the game
-or a dedicated server with it.
+few mods, imports a Gale and an r2modman profile, searches Nexus Mods, stores a test secret in
+Windows' Credential Manager, sets up SteamCMD and installs a small Steam app with it, and, when a
+CurseForge key is saved in Settings (or set in `CURSEFORGE_API_KEY`), searches CurseForge, reads a
+mod's files and dependencies, checks a downloaded file's fingerprint and finds a file only the
+user can download. The Valheim and SteamCMD ones write only into `STRATA_TEST_DIR` (or a temp
+folder); the test profile they build carries a `valheim-autotest.txt`, so ValheimAutoTest can start
+the game or a dedicated server with it.
 
 ## Releases
 
@@ -79,19 +82,30 @@ pre-release. The Windows installer is not code-signed, so SmartScreen may warn b
 ```
 src/                     UI (React + TypeScript)
   api.ts                 typed wrappers for the commands every game shares
+  bindings/              types written from the Rust structs by `cargo test` (ts-rs); delete a file
+                         by hand when its type goes away
   shell/                 the window: the game shown, the page, toasts and the busy pill (store.ts),
                          the sidebar, and the start-up import from other mod managers
-  components/            dialogs, menus and settings every page uses
-  games/registry.ts      every game the UI knows: its pages, sidebar, keys, links and close warning
-  games/rimworld/        RimWorld's commands (api.ts), working list, undo/redo and live checks
-                         (store.ts), drag and drop (drag.ts), and its pages
-  games/valheim/         Valheim's commands, store and pages
+  pages/                 the pages games share: Mods, OrderedMods (a list whose order matters),
+                         Browse (each game's tabs, and CurseForge), Profiles, Modpacks, Config,
+                         Server and Settings
+  mods/                  mod list stores (store.ts; ordered.ts with undo and live checks), drag and
+                         drop, the install plan and the dialog for downloads only the user can start
+  modpacks/              following and publishing modpacks
+  components/            dialogs, menus and the settings sections every game shows
+  games/registry.ts      every game the UI knows, and what each shared page needs from it
+  games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
+  games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
 src-tauri/src/
-  lib.rs                 start-up, and the command table: each game's commands start with its id
+  lib.rs                 start-up, and the command table: the shared commands take a game; each
+                         game's own commands start with its id
   app.rs                 the active game, the games found, which game an nxm:// or strata:// link
                          is for, imports from other mod managers, opening web pages and folders
-  common/                what every game shares: the game registry (game.rs), the profile folders
-                         (profiles.rs), import types (import.rs), issue severity
+  commands/              the shared commands, each asking the game for one of its capabilities
+  common/                what every game shares: the Game trait and registry (game.rs), profiles,
+                         mods (mods.rs), load order (order.rs), settings files (config.rs), the
+                         dedicated server (server.rs), processes and launch plans (process.rs),
+                         imports
   games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
@@ -103,9 +117,11 @@ src-tauri/src/
                          publishing (pack_publish.rs)
   modpack/               the modpack definition, the 3-way merge (merge.rs) and what a new revision
                          changes (publish.rs)
-  sources/               package listings (index.rs), search, dependencies, Nexus Mods, READMEs,
+  sources/               where mods come from, each a ModSource (mod.rs): package listings
+                         (index.rs), search, dependencies, Thunderstore, Nexus Mods, CurseForge
+                         (curseforge.rs), downloads only the user can start (pending.rs), READMEs,
                          Strata Mod Host modpacks and sign-in (modhost.rs)
-  formats/               settings file formats (BepInEx .cfg)
+  formats/               settings files: BepInEx .cfg and Unreal-style .ini (ini.rs)
   files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
@@ -119,6 +135,32 @@ scripts/release.mjs      tags a release (npm run release)
 .github/workflows/       the Release workflow
 ```
 
+## Adding a game
+
+A game is a Rust module and a UI module. The shared commands, pages and sources work with any game
+that has the capabilities they need, so a new game writes only what is its own.
+
+1. **Rust:** `src-tauri/src/games/<id>/mod.rs` declares a `static DEF: GameDef` (its name, and where
+   its mods come from: a Steam Workshop app, a Thunderstore community, a Nexus Mods domain, a
+   CurseForge game id) and a type that implements `Game`, added to `games/mod.rs`.
+   - Every game: `manage` (puts its own state in Tauri's care), `commands` (its own `<id>_…`
+     commands), `detect`, `data_dir`, `switch_profile`, `create_profile` and `launch`.
+   - Capabilities, each a trait in `common/` that `Game` hands out with `Some(self)`: `mods()`
+     (`ModsOps`: a profile holds its own copy of each mod), `load_order()` (`LoadOrder`: check and
+     sort a list whose order matters), `config()` (`ConfigOps`: settings files), `server()`
+     (`ServerOps`: the server program, its Steam app for SteamCMD, how it starts with a profile,
+     its options), `modpacks()` and `importer()`.
+   - `sources()` gives the `ModSource`s its mods come from; by default the Workshop, Nexus Mods and
+     CurseForge ones its `GameDef` names. A source's `acquire` answers with a download, a Steam
+     subscription, or a `Pending` download the user starts on the site, which the Pending dialog
+     finds in the Downloads folder and hands to `ModsOps::install_file`.
+2. **UI:** `src/games/<id>/index.tsx` exports a `GameUi`, added to `GAMES` in
+   `games/registry.ts`. It lists the game's pages, shared ones from `src/pages/` and its own, and
+   gives each shared page its part: `profiles`, `mods` or `ordered`, `browse`, `modpacks`,
+   `config`, `server` and `settings`.
+3. **Docs and tests:** `docs/<id>.md`, a line in the README and `docs/data.md`, and live tests
+   (`#[ignore]`) against a real install.
+
 ## Not done yet
 
 - Steam subscriptions on macOS and Linux (the helper is Windows-only for now).
@@ -128,8 +170,8 @@ scripts/release.mjs      tags a release (npm run release)
 - Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
   your personal API key. Nexus collections are not supported.
 - Uploading a profile as a Thunderstore profile code (importing codes works).
-- Other games. The Steam, profile and modpack code is not tied to one game; the game specifics
-  live in `src-tauri/src/games/` and `src/games/`, listed in `games/mod.rs` and `games/registry.ts`.
+- Games beyond RimWorld and Valheim; see *Adding a game*. The CurseForge source and its Browse tab
+  are ready, but no game uses them yet.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

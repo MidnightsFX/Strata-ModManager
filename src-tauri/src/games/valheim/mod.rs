@@ -19,11 +19,12 @@ pub mod server;
 pub mod settings;
 
 use crate::common::config::ConfigOps;
-use crate::common::mods::{InstallResult, ModsOps, Scan};
+use crate::common::mods::{InstallResult, ModRef, ModsOps, Scan};
 use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLinkInfo, PackServer, PackStatus, PublishRequest, PushOutcome};
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame};
-use crate::common::server::{ServerOps, ServerStatus};
+use crate::common::process::LaunchPlan;
+use crate::common::server::ServerOps;
 use crate::common::import::{ImportItem, ImportReport, Importer, OtherProfile};
 use crate::common::profiles::{self, NewProfile};
 use crate::sources::index::Index;
@@ -39,7 +40,7 @@ use tauri::{AppHandle, Manager};
 
 pub const COMMUNITY: &str = "valheim";
 
-pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus: Some(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID }) };
+pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus: Some(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID }), curseforge: None };
 
 pub struct Valheim;
 
@@ -196,6 +197,10 @@ impl ModsOps for Valheim {
     fn install(&self, app: &AppHandle, profile: &str, items: &[PlanItem]) -> Res<InstallResult> {
         commands::mods_install(app, profile, items)
     }
+
+    fn install_file(&self, app: &AppHandle, profile: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
+        commands::install_downloaded(&app.state::<ValheimState>(), profile, fetch, path)
+    }
 }
 
 impl ModpackOps for Valheim {
@@ -251,20 +256,32 @@ impl ConfigOps for Valheim {
 }
 
 impl ServerOps for Valheim {
-    fn status(&self, app: &AppHandle) -> Res<ServerStatus> {
-        Ok(commands::server_status(&app.state::<ValheimState>()))
+    fn exe(&self) -> &'static str {
+        game::SERVER_EXE
     }
 
-    fn command(&self, app: &AppHandle, profile: &str) -> Res<String> {
-        commands::server_command(&app.state::<ValheimState>(), profile)
+    fn steam_app(&self) -> Option<u32> {
+        Some(game::SERVER_APP_ID)
     }
 
-    fn start(&self, app: &AppHandle, profile: &str, replace_foreign: bool) -> Res<ServerStatus> {
-        commands::server_start(&app.state::<ValheimState>(), profile, replace_foreign)
+    fn installed_dir(&self, app: &AppHandle) -> Option<PathBuf> {
+        game::detect(&app.state::<ValheimState>().settings()).server_dir.map(PathBuf::from)
     }
 
-    fn stop(&self, app: &AppHandle, force: bool) -> Res<ServerStatus> {
-        commands::server_stop(&app.state::<ValheimState>(), force)
+    fn plan(&self, app: &AppHandle, profile: &str, server_dir: &Path) -> Res<(LaunchPlan, PathBuf)> {
+        commands::server_plan(&app.state::<ValheimState>(), profile, server_dir)
+    }
+
+    fn prepare(&self, app: &AppHandle, profile: &str, server_dir: &Path, replace_foreign: bool) -> Res<()> {
+        commands::server_prepare(&app.state::<ValheimState>(), profile, server_dir, replace_foreign)
+    }
+
+    fn options(&self, app: &AppHandle, profile: &str) -> Res<serde_json::Value> {
+        commands::server_options(&app.state::<ValheimState>(), profile)
+    }
+
+    fn set_options(&self, app: &AppHandle, profile: &str, options: serde_json::Value) -> Res<()> {
+        commands::set_server_options(&app.state::<ValheimState>(), profile, options)
     }
 }
 

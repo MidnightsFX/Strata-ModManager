@@ -7,7 +7,7 @@ use crate::util::{split_args, Res};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+pub use crate::common::process::LaunchPlan;
 
 pub const APP_ID: u32 = 892970;
 pub const SERVER_APP_ID: u32 = 896660;
@@ -209,14 +209,6 @@ pub fn doorstop_args(major: u32, preloader: Option<&Path>) -> Vec<String> {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LaunchPlan {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-    pub cwd: PathBuf,
-    pub env: Vec<(String, String)>,
-}
-
 impl LaunchPlan {
     /// Starts the game through Steam (`mode` Steam) or directly.
     pub fn client(mode: LaunchMode, steam_root: Option<&Path>, game_dir: &Path, doorstop: Vec<String>, args: Vec<String>) -> Res<LaunchPlan> {
@@ -241,23 +233,6 @@ impl LaunchPlan {
                 })
             }
         }
-    }
-
-    pub fn command_line(&self) -> String {
-        let quote = |s: &str| if s.is_empty() || s.contains(' ') { format!("\"{s}\"") } else { s.to_string() };
-        std::iter::once(quote(&self.program.display().to_string()))
-            .chain(self.args.iter().map(|a| quote(a)))
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
-
-    pub fn command(&self) -> Command {
-        let mut c = Command::new(&self.program);
-        c.args(&self.args).current_dir(&self.cwd);
-        for (k, v) in &self.env {
-            c.env(k, v);
-        }
-        c
     }
 }
 

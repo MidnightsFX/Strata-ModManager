@@ -4,6 +4,8 @@ pub mod config;
 pub mod game;
 pub mod import;
 pub mod mods;
+pub mod order;
+pub mod process;
 pub mod profiles;
 pub mod server;
 

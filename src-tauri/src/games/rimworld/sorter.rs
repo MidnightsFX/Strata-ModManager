@@ -11,11 +11,11 @@
 //! instead of the sort failing.
 
 use crate::common::mods::ModRow;
+pub use crate::common::order::{IgnoredRule, SortResult};
 use crate::games::rimworld::model::Catalog;
 use crate::games::rimworld::game::OFFICIAL_IDS;
 use crate::games::rimworld::rules::Rules;
 use crate::games::rimworld::settings::SortMethod;
-use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -125,25 +125,6 @@ pub fn build_edges(ids: &[String], catalog: &Catalog, rules: &Rules) -> Vec<Edge
     let mut edges: Vec<Edge> = best.into_iter().map(|((before, after), source)| Edge { before, after, source }).collect();
     edges.sort_by_key(|e| (e.before, e.after));
     edges
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IgnoredRule {
-    pub before: String,
-    pub after: String,
-    pub source: RuleSource,
-    /// The loop the rule was part of, in load order.
-    pub cycle: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SortResult {
-    pub order: Vec<String>,
-    /// How many mods ended up in a different position.
-    pub moved: usize,
-    pub ignored: Vec<IgnoredRule>,
 }
 
 fn tiers(ids: &[String], catalog: &Catalog, rules: &Rules, edges: &[Edge]) -> Vec<u8> {

@@ -1,6 +1,6 @@
-//! Downloads Workshop items with SteamCMD, without a subscription, then links them into the
-//! game's mod folder so the game sees them. Only games that allow anonymous Workshop downloads
-//! (RimWorld does) can use it.
+//! SteamCMD: downloads Workshop items without a subscription, then links them into the game's mod
+//! folder so the game sees them, and installs dedicated servers. Only what Steam allows to be
+//! downloaded without signing in (RimWorld's Workshop items do) can be fetched this way.
 
 use crate::util::{Ctx, Res};
 use serde::Serialize;
@@ -128,6 +128,21 @@ pub fn download(exe: &Path, app_id: u32, ids: &[String], complete: impl Fn(&Path
         .collect())
 }
 
+/// Installs or updates a Steam app, such as a dedicated server, in `dir`. The app must allow
+/// downloads without signing in.
+pub fn app_update(exe: &Path, app_id: u32, dir: &Path, mut on_line: impl FnMut(&str)) -> Res<()> {
+    if !exe.is_file() {
+        return Err("SteamCMD is not installed. Set it up in Settings.".into());
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let args = ["+force_install_dir".to_string(), dir.display().to_string(), "+login".into(), "anonymous".into(), "+app_update".into(), app_id.to_string(), "validate".into(), "+quit".into()];
+    let lines = run(exe, &args, &mut on_line)?;
+    if lines.iter().any(|l| l.contains("Success! App") && l.contains("fully installed")) {
+        return Ok(());
+    }
+    Err(lines.iter().rev().find(|l| l.contains("Error!") || l.contains("ERROR!")).cloned().unwrap_or_else(|| "SteamCMD did not finish the install.".into()))
+}
+
 /// Makes a downloaded item visible to the game as `<mods_dir>/<id>`.
 pub fn link_into(mods_dir: &Path, item_dir: &Path, id: &str) -> Res<()> {
     let link = mods_dir.join(id);
@@ -142,5 +157,24 @@ pub fn link_into(mods_dir: &Path, item_dir: &Path, id: &str) -> Res<()> {
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(item_dir, &link).ctx(|| format!("Could not link {} into the Mods folder", item_dir.display()))
+    }
+}
+
+/// Run with `cargo test --release -- --ignored --nocapture`. Sets up SteamCMD and installs the
+/// small Steamworks SDK Redist app into `STRATA_TEST_DIR`.
+#[cfg(test)]
+mod live {
+    #[test]
+    #[ignore]
+    fn app_update_installs_an_app() {
+        let root = std::env::var_os("STRATA_TEST_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("strata-steamcmd-live"));
+        let tool = root.join("steamcmd");
+        let exe = tool.join(super::exe_name());
+        let exe = if exe.is_file() { exe } else { super::install(&tool, |l| println!("{l}")).unwrap() };
+        let dir = root.join("app-1007");
+        super::app_update(&exe, 1007, &dir, |l| println!("{l}")).unwrap();
+        assert!(std::fs::read_dir(&dir).unwrap().count() > 0);
+        let err = super::app_update(&exe, 1, &root.join("app-1"), |_| {}).unwrap_err();
+        println!("an app SteamCMD cannot install: {err}");
     }
 }

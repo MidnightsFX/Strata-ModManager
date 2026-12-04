@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
@@ -13,6 +13,7 @@ import { formatCount, SOURCE_SHORT, vh, type BrowseFilter, type Hit, type Query,
 import { Markdown, ModIcon } from "../../components/parts";
 import { NexusBrowse } from "./NexusBrowse";
 import { useAppearance } from "../../appearance";
+import type { BrowseTab, BrowseUi } from "../registry";
 
 const PAGE = 60;
 const ROW = 66;
@@ -43,7 +44,7 @@ const useBrowse = create<BrowseState>(() => ({
 async function runSearch(append = false) {
   const v = useValheim.getState();
   const b = useBrowse.getState();
-  if (!v.profile || b.query.source === "nexus") return;
+  if (!v.profile) return;
   const seq = append ? b.seq : b.seq + 1;
   const query = { ...b.query, nsfw: b.query.nsfw || !!v.settings?.showNsfw, deprecated: b.query.deprecated || !!v.settings?.showDeprecated, offset: append ? b.hits.length : 0, limit: PAGE };
   useBrowse.setState({ loading: true, seq });
@@ -82,7 +83,36 @@ const FILTERS: [BrowseFilter, string][] = [
   ["updates", "Updates available"],
 ];
 
-export function BrowsePage() {
+const ALL = "index";
+
+function useTabs(): BrowseTab[] {
+  const sources = useValheim((s) => s.sources);
+  const loaded = sources.reduce((n, s) => n + s.packages, 0);
+  const count = (n: number, loading: boolean) => <span className="count">{loading && !n ? <Loader2 size={11} className="spin" /> : formatCount(n)}</span>;
+  return [
+    { id: ALL, label: <>All sources{count(loaded, sources.some((s) => s.loading))}</>, Panel: IndexBrowse },
+    ...sources
+      .filter((s) => s.enabled)
+      .map((s) => ({
+        id: `${ALL}:${s.id}`,
+        title: s.error ?? undefined,
+        label: (
+          <>
+            {s.name}
+            {count(s.packages, s.loading)}
+            {s.error && <AlertTriangle size={12} className="sev-warning" />}
+          </>
+        ),
+        Panel: IndexBrowse,
+      })),
+    { id: "nexus", label: "Nexus Mods", Panel: NexusBrowse },
+  ];
+}
+
+export const browseUi: BrowseUi = { useTabs };
+
+/** The package indexes' mods, one index or all of them. */
+function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
   const v = useValheim();
   const scan = useValheimMods((s) => s.scan);
   const b = useBrowse();
@@ -91,6 +121,10 @@ export function BrowsePage() {
   const [text, setText] = useState(b.query.text);
   const loadedCount = v.sources.reduce((n, s) => n + s.packages, 0);
   const anyLoading = v.sources.some((s) => s.loading);
+  const tabSource = tab === ALL ? null : tab.slice(ALL.length + 1);
+  useEffect(() => {
+    if (useBrowse.getState().query.source !== tabSource) setQuery({ source: tabSource });
+  }, [tabSource]);
 
   // Text waits for typing to pause; everything else searches at once.
   useEffect(() => {
@@ -110,25 +144,7 @@ export function BrowsePage() {
     if (last && last.index >= b.hits.length - 10 && b.hits.length < b.total && !b.loading) runSearch(true);
   }, [last?.index, b.hits.length, b.total, b.loading]);
 
-  const tabs = [{ id: null as string | null, name: "All sources", packages: loadedCount, loading: anyLoading, error: null as string | null | undefined }].concat(
-    v.sources.filter((s) => s.enabled).map((s) => ({ id: s.id, name: s.name, packages: s.packages, loading: s.loading, error: s.error })),
-  );
   const newest = Math.max(0, ...v.sources.filter((s) => s.enabled).map((s) => s.fetched));
-  const tabBar = (
-    <div className="source-tabs">
-      {tabs.map((t) => (
-        <button key={t.id ?? "all"} className={`source-tab${source === t.id ? " active" : ""}`} onClick={() => setQuery({ source: t.id })} title={t.error ?? undefined}>
-          {t.name}
-          <span className="count">{t.loading && !t.packages ? <Loader2 size={11} className="spin" /> : formatCount(t.packages)}</span>
-          {t.error && <AlertTriangle size={12} className="sev-warning" />}
-        </button>
-      ))}
-      <button className={`source-tab${source === "nexus" ? " active" : ""}`} onClick={() => setQuery({ source: "nexus" })}>
-        Nexus Mods
-      </button>
-    </div>
-  );
-  if (source === "nexus") return <NexusBrowse tabs={tabBar} />;
 
   return (
     <>
@@ -160,7 +176,7 @@ export function BrowsePage() {
           {anyLoading ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
         </button>
       </div>
-      {tabBar}
+      {tabs}
       <SplitPanes
         id="browse-list"
         className="split-body"

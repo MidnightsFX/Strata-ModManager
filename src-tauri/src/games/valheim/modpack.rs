@@ -6,7 +6,7 @@ pub use crate::modpack::*;
 use super::install::{is_loader, route, Dest};
 use super::profile::InstalledMod;
 use crate::files::{rel, walk};
-use crate::formats::cfg;
+use crate::formats::ini::{self, Dialect};
 use crate::sources::index::{split_dependency, version_key};
 use crate::sources::{SourceConfig, HEXIUM, THUNDERSTORE};
 use crate::util::{Ctx, Res};
@@ -126,8 +126,8 @@ pub fn snapshot(dir: &Path, community: &str, mods: &[InstalledMod], sources: &[S
         }
         let mut bytes = fs::read(&f).ctx(|| format!("Could not read {}", f.display()))?;
         let keep_out: Vec<(String, String)> = exclude_settings.iter().filter(|s| s.path == path).map(|s| (s.section.clone(), s.key.clone())).collect();
-        if !keep_out.is_empty() && is_cfg(&path) {
-            bytes = cfg::remove(&String::from_utf8_lossy(&bytes), &keep_out).into_bytes();
+        if let (false, Some(d)) = (keep_out.is_empty(), Dialect::of(&path)) {
+            bytes = ini::remove(d, &String::from_utf8_lossy(&bytes), &keep_out).into_bytes();
         }
         let sha = sha256_hex(&bytes);
         d.config.push(ConfigRef { path, sha256: sha.clone(), size: bytes.len() as u64 });
@@ -300,7 +300,7 @@ mod tests {
     const B: &str = "[General]\r\n# Setting type: Int32\r\n# Default value: 5\r\nA = 1\r\n# Default value: 5\r\nB = 1\r\n# Default value: 5\r\nC = 1\r\n# Default value: 5\r\nD = 1\r\n";
 
     fn settings(base: Option<&str>, remote: &str, local: &str) -> Vec<(String, Option<String>, String, bool)> {
-        merge_cfg("BepInEx/config/x.cfg", base, remote, local).into_iter().map(|s| (s.key, s.local, s.value, s.conflict)).collect()
+        merge_settings("BepInEx/config/x.cfg", base, remote, local).into_iter().map(|s| (s.key, s.local, s.value, s.conflict)).collect()
     }
 
     #[test]
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(edits.files[0].settings, [SettingEdit { section: "A".into(), key: "Webhook".into(), from: None, to: Some("https://secret/2".into()) }]);
 
         let local = text("https://mine");
-        assert!(merge_cfg(path, Some(&published), &published.replace("Range = 5", "Range = 6"), &local).iter().all(|c| c.key != "Webhook"), "a follower keeps their own value");
+        assert!(merge_settings(path, Some(&published), &published.replace("Range = 5", "Range = 6"), &local).iter().all(|c| c.key != "Webhook"), "a follower keeps their own value");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

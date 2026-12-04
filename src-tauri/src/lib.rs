@@ -24,7 +24,7 @@ pub fn steam_worker(args: &[String]) -> i32 {
 
 /// Entry point of the `--send-ctrl-c <pid>` process, which stops a dedicated server cleanly.
 pub fn send_ctrl_c(pid: u32) -> i32 {
-    games::valheim::process::send_ctrl_c(pid)
+    common::process::send_ctrl_c(pid)
 }
 
 /// The app's own commands, then each game's, found by the `<game id>_` that starts their names.
@@ -47,14 +47,22 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::sources::source_details,
         commands::sources::source_document,
         commands::sources::source_updates,
+        commands::sources::source_pending_find,
+        commands::sources::curseforge_search,
+        commands::sources::curseforge_classes,
         commands::launch::launch,
         commands::config::config_files,
         commands::config::config_read,
         commands::config::config_write,
+        commands::order::order_check,
+        commands::order::order_sort,
         commands::server::server_status,
         commands::server::server_command,
         commands::server::server_start,
         commands::server::server_stop,
+        commands::server::server_install,
+        commands::server::server_options,
+        commands::server::server_set_options,
         commands::server::server_log,
         commands::mods::mods_scan,
         commands::mods::mods_set_enabled,
@@ -62,6 +70,7 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::mods::mods_plan,
         commands::mods::mods_plan_updates,
         commands::mods::mods_install,
+        commands::mods::mods_install_file,
         commands::packs::pack_check,
         commands::packs::pack_apply,
         commands::packs::pack_subscribe,
@@ -79,6 +88,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::accounts::nexus_status,
         commands::accounts::nexus_set_key,
         commands::accounts::nexus_set_links,
+        commands::accounts::curseforge_status,
+        commands::accounts::curseforge_set_key,
         commands::accounts::modhost_accounts,
         commands::accounts::modhost_sign_in,
         commands::accounts::modhost_finish_sign_in,

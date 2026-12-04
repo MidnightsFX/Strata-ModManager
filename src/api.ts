@@ -6,8 +6,8 @@ import type { FileChange } from "./bindings/FileChange";
 import type { FileEdit } from "./bindings/FileEdit";
 import type { ModChange } from "./bindings/ModChange";
 import type { ModEdit } from "./bindings/ModEdit";
-import type { NexusPending } from "./bindings/NexusPending";
 import type { Origin } from "./bindings/Origin";
+import type { Pending } from "./bindings/Pending";
 import type { PackApplied } from "./bindings/PackApplied";
 import type { PackContents } from "./bindings/PackContents";
 import type { PackLinkInfo } from "./bindings/PackLinkInfo";
@@ -20,11 +20,15 @@ import type { PackSummary } from "./bindings/PackSummary";
 import type { PublishRequest } from "./bindings/PublishRequest";
 import type { PushOutcome } from "./bindings/PushOutcome";
 import type { SettingChange } from "./bindings/SettingChange";
+import type { SettingEntry } from "./bindings/SettingEntry";
 import type { SettingRef } from "./bindings/SettingRef";
-import type { CfgEntry } from "./bindings/CfgEntry";
 import type { ConfigContent } from "./bindings/ConfigContent";
+import type { CurseForgeClass } from "./bindings/CurseForgeClass";
+import type { CurseForgePage } from "./bindings/CurseForgePage";
+import type { CurseForgeQuery } from "./bindings/CurseForgeQuery";
 import type { ConfigFile } from "./bindings/ConfigFile";
 import type { ConfigList } from "./bindings/ConfigList";
+import type { Dependency } from "./bindings/Dependency";
 import type { Doc } from "./bindings/Doc";
 import type { InstallProgress } from "./bindings/InstallProgress";
 import type { InstallRequest } from "./bindings/InstallRequest";
@@ -47,6 +51,7 @@ import type { Scan } from "./bindings/Scan";
 import type { ServerStatus } from "./bindings/ServerStatus";
 import type { SourceMod } from "./bindings/SourceMod";
 import type { SourceUpdate } from "./bindings/SourceUpdate";
+import type { SortResult } from "./bindings/SortResult";
 import type { SourceVersion } from "./bindings/SourceVersion";
 import type { SteamCmdInfo } from "./bindings/SteamCmdInfo";
 
@@ -56,9 +61,9 @@ export type {
   FileEdit,
   ModChange,
   ModEdit,
-  NexusPending,
   Origin,
   PackApplied,
+  Pending,
   PackContents,
   PackLinkInfo,
   PackListing,
@@ -70,11 +75,15 @@ export type {
   PublishRequest,
   PushOutcome,
   SettingChange,
+  SettingEntry,
   SettingRef,
-  CfgEntry,
   ConfigContent,
   ConfigFile,
+  CurseForgeClass,
+  CurseForgePage,
+  CurseForgeQuery,
   ConfigList,
+  Dependency,
   Doc,
   InstallProgress,
   InstallRequest,
@@ -93,6 +102,7 @@ export type {
   ProfileSummary,
   Scan,
   ServerStatus,
+  SortResult,
   SourceMod,
   SourceUpdate,
   SourceVersion,
@@ -106,6 +116,10 @@ export interface GameInfo {
   name: string;
   installed: boolean;
   dir?: string | null;
+  /** It has mods on Nexus Mods. */
+  nexus: boolean;
+  /** It has mods on CurseForge. */
+  curseforge: boolean;
 }
 
 export interface AppInfo {
@@ -199,6 +213,8 @@ export const api = {
   modsPlanUpdates: (game: GameId, profile: string, keys: string[] | null = null) => invoke<Plan>("mods_plan_updates", { game, profile, keys }),
   /** Sends `mods-progress` events while it downloads. */
   modsInstall: (game: GameId, profile: string, items: PlanItem[]) => invoke<InstallResult>("mods_install", { game, profile, items }),
+  /** Installs a mod from a file the user downloaded. */
+  modsInstallFile: (game: GameId, profile: string, fetch: ModRef, path: string) => invoke<InstallResult>("mods_install_file", { game, profile, fetch, path }),
   packCheck: (game: GameId, profile: string) => invoke<PackStatus | null>("pack_check", { game, profile }),
   packApply: (game: GameId, profile: string, revision: string, choices: Record<string, boolean>) =>
     invoke<PackApplied>("pack_apply", { game, profile, revision, choices }),
@@ -220,18 +236,30 @@ export const api = {
   /** Saves `changes` (section, key, value), or the whole `text`. */
   configWrite: (game: GameId, profile: string, path: string, changes: [string, string, string][], text?: string | null) =>
     invoke<ConfigContent>("config_write", { game, profile, path, changes, text }),
+  orderCheck: (game: GameId, keys: string[]) => invoke<Issue[]>("order_check", { game, keys }),
+  /** Without `method`, the way the user chose in the game's settings. */
+  orderSort: (game: GameId, keys: string[], method?: string) => invoke<SortResult>("order_sort", { game, keys, method }),
   serverStatus: (game: GameId) => invoke<ServerStatus>("server_status", { game }),
   serverCommand: (game: GameId, profile: string) => invoke<string>("server_command", { game, profile }),
   serverStart: (game: GameId, profile: string, replaceForeign: boolean) => invoke<ServerStatus>("server_start", { game, profile, replaceForeign }),
   /** Asks the server to save and quit, or with `force` kills it. */
   serverStop: (game: GameId, force: boolean) => invoke<ServerStatus>("server_stop", { game, force }),
   serverLog: (game: GameId, from: number) => invoke<LogChunk>("server_log", { game, from }),
+  /** Installs or updates Strata's own copy; SteamCMD's output comes as `steamcmd-line` events. */
+  serverInstall: (game: GameId) => invoke<ServerStatus>("server_install", { game }),
+  serverOptions: (game: GameId, profile: string) => invoke<ServerOptions>("server_options", { game, profile }),
+  /** Returns the options as saved. */
+  serverSetOptions: (game: GameId, profile: string, options: ServerOptions) => invoke<ServerOptions>("server_set_options", { game, profile, options }),
   /** What `req` leaves out is off. */
   launch: (game: GameId, profile: string, req: Partial<LaunchRequest> = {}) => invoke<Launched>("launch", { game, profile, req }),
   sourceDetails: (game: GameId, fetch: ModRef) => invoke<SourceMod | null>("source_details", { game, fetch }),
   /** A version's README or changelog as safe HTML. */
   sourceDocument: (game: GameId, fetch: ModRef, doc: Doc) => invoke<string | null>("source_document", { game, fetch, doc }),
   sourceUpdates: (game: GameId, installed: ModRef[]) => invoke<SourceUpdate[]>("source_updates", { game, installed }),
+  /** For each item, the file in the Downloads folder that is it, if there is one yet. */
+  sourcePendingFind: (items: Pending[]) => invoke<(string | null)[]>("source_pending_find", { items }),
+  curseforgeSearch: (game: GameId, query: Partial<CurseForgeQuery>) => invoke<CurseForgePage>("curseforge_search", { game, query }),
+  curseforgeClasses: (game: GameId) => invoke<CurseForgeClass[]>("curseforge_classes", { game }),
   workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),
   workshopShow: (game: GameId, x: number, y: number, width: number, height: number, url?: string) =>
     invoke<void>("workshop_show", { game, x, y, width, height, url }),
@@ -247,6 +275,9 @@ export const api = {
   nexusStatus: (check: boolean) => invoke<NexusStatus>("nexus_status", { check }),
   nexusSetKey: (key: string | null) => invoke<NexusStatus>("nexus_set_key", { key }),
   nexusSetLinks: (on: boolean) => invoke<NexusStatus>("nexus_set_links", { on }),
+  /** Whether a CurseForge key is saved; with `check`, fails when CurseForge no longer takes it. */
+  curseforgeStatus: (check: boolean) => invoke<boolean>("curseforge_status", { check }),
+  curseforgeSetKey: (key: string | null) => invoke<boolean>("curseforge_set_key", { key }),
   modhostAccounts: () => invoke<ModhostAccount[]>("modhost_accounts"),
   /** Opens the server's approval page; returns the sign-in's state. */
   modhostSignIn: (server: string) => invoke<string>("modhost_sign_in", { server }),
@@ -268,6 +299,12 @@ export function withListedName<P extends { id: string; name: string }>(p: P | nu
 }
 
 export const workshopUrl =(id: string) => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`;
+
+/** Prefix of the error that lists loader files in a game or server folder that Strata did not put there. */
+export const FOREIGN = "FOREIGN_FILES:";
+
+/** A profile's server options, in the shape its game's form edits. */
+export type ServerOptions = Record<string, unknown>;
 
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;

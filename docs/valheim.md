@@ -44,8 +44,10 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   - **Nexus Mods**: search and read mods without an account. Downloads need your personal API key
     (*Settings → Nexus Mods*, kept in Windows' Credential Manager). Premium members install
     straight from the app; others click *Mod Manager Download* on the site, which sends an nxm://
-    link to the app once *Open the site's Mod Manager Download links with this app* is on. *Nexus
-    updates* on the Mods page checks your Nexus mods for newer files.
+    link to the app once *Open the site's Mod Manager Download links with this app* is on. When a
+    modpack needs Nexus files, a dialog lists their pages; a file you download by hand instead is
+    found in your Downloads folder and installed with one click. *Nexus updates* on the Mods page
+    checks your Nexus mods for newer files.
 - **Your own mods**:
   - Anything in the profile's `BepInEx/plugins` or `patchers` that no source installed shows as a
     local mod you can switch off or remove; one named like a source package can be taken over so
@@ -63,7 +65,7 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   profile if that was never used. *Don't ask again* stops the question; *Profiles → Import* copies
   a Gale or r2modman profile by hand any time, and also imports an `.r2z` export or a Thunderstore
   profile code. A profile exports as `.r2z`.
-- **Config**: every config file of the profile, BepInEx `.cfg` files as forms with each setting's
+- **Config**: every config file of the profile, BepInEx `.cfg` and `.ini` files as forms with each setting's
   description, type, allowed values and default (only the changed values are written back), or as
   text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
   its other files and subfolders are listed under it.
@@ -89,4 +91,6 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
 - **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
   password, public and crossplay, world preset and modifiers, save interval and backups, with the
   live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*
-  starts the game with the same profile and joins it.
+  starts the game with the same profile and joins it. Without a server from Steam, *Install with
+  SteamCMD* installs a copy of the app's own (setting up SteamCMD first), and *Update server*
+  brings that copy up to date.

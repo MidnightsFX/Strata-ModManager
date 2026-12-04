@@ -11,6 +11,7 @@ import { ImportWelcome } from "./ImportWelcome";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "../components/ui";
 import { GAMES, gameUi, switchGame, type GameUi } from "../games/registry";
 import { PlanDialogHost } from "../mods/PlanDialog";
+import { PendingHost } from "../mods/PendingDialog";
 
 export default function App() {
   const booted = useShell((s) => s.booted);
@@ -127,6 +128,7 @@ function GameMain({ ui }: { ui: GameUi }) {
     <>
       <Component />
       {ui.mods && <PlanDialogHost mods={ui.mods} />}
+      {ui.mods && <PendingHost />}
       {Hosts && <Hosts />}
     </>
   );

@@ -3,10 +3,16 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   CheckCircle2,
   Circle,
+  CloudDownload,
   Copy,
+  Crown,
   Download,
   ExternalLink,
+  Folder,
   FolderOpen,
+  Gem,
+  HardDriveDownload,
+  HelpCircle,
   ImageOff,
   ListOrdered,
   Minus,
@@ -14,15 +20,39 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, workshopUrl } from "../../api";
-import { isOfficial, sourceOf, workshopId, type Issue, type ModRow } from "./api";
+import { isOfficial, sourceOf, workshopId, type Issue, type ModRow, type ModSource } from "./api";
 import { formatBytes, formatDate } from "../../format";
 import { plainText, useRimWorld, versionDismissed } from "./store";
-import { SourceIcon, sourceLabel } from "./ModList";
 import { RulesDialog } from "./RulesDialog";
 import { confirmAction, SeverityIcon } from "../../components/ui";
 import { useShell } from "../../shell/store";
 
 const shell = () => useShell.getState();
+
+export function SourceIcon({ source, size = 14 }: { source?: ModSource; size?: number }) {
+  switch (source) {
+    case "core":
+      return <Crown size={size} />;
+    case "dlc":
+      return <Gem size={size} />;
+    case "local":
+      return <Folder size={size} />;
+    case "workshop":
+      return <CloudDownload size={size} />;
+    case "steamCmd":
+      return <HardDriveDownload size={size} />;
+    default:
+      return <HelpCircle size={size} />;
+  }
+}
+
+export const sourceLabel: Record<ModSource, string> = {
+  core: "Base game",
+  dlc: "Expansion",
+  local: "Local mod",
+  workshop: "Steam Workshop",
+  steamCmd: "SteamCMD download",
+};
 
 /** Asks, then unsubscribes from the Workshop mods among `modIds`. */
 export async function confirmUnsubscribe(modIds: string[]) {
@@ -78,7 +108,7 @@ export function IssueActions({ issue }: { issue: Issue }) {
   }
   if (issue.kind === "loadOrder") {
     return (
-      <button className="btn small" onClick={() => s.autoSort()}>
+      <button className="btn small" onClick={() => s.sort()}>
         Auto-sort
       </button>
     );

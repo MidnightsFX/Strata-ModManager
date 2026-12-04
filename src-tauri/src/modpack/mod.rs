@@ -88,10 +88,6 @@ pub struct ConfigRef {
     pub size: u64,
 }
 
-pub fn is_cfg(path: &str) -> bool {
-    path.to_ascii_lowercase().ends_with(".cfg")
-}
-
 pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }

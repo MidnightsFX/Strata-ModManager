@@ -1,7 +1,7 @@
 //! Bringing a subscriber's profile from the revision applied before to a new one.
 
-use super::{is_cfg, ConfigRef, Definition, PackMod};
-use crate::formats::cfg;
+use super::{ConfigRef, Definition, PackMod};
+use crate::formats::ini::{self, Dialect};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
@@ -217,8 +217,8 @@ pub fn plan(base: &Definition, remote: &Definition, local: &[LocalMod], needs: &
             (None, _) => Some(file(FileAction::Create, vec![], false)),
             (Some(lt), _) if mirror => (!same_file(path, lt, rt)).then(|| file(FileAction::Replace, vec![], false)),
             _ if bf.get(path).is_some_and(|f| f.sha256 == rf.sha256) => None,
-            (Some(lt), bt) if is_cfg(path) => {
-                let s = merge_cfg(path, bt.map(String::as_str), rt, lt);
+            (Some(lt), bt) if Dialect::of(path).is_some() => {
+                let s = merge_settings(path, bt.map(String::as_str), rt, lt);
                 (!s.is_empty()).then(|| file(FileAction::Settings, s, false))
             }
             (Some(lt), None) => (!same_file(path, lt, rt)).then(|| file(FileAction::Replace, vec![], false)),
@@ -230,14 +230,15 @@ pub fn plan(base: &Definition, remote: &Definition, local: &[LocalMod], needs: &
     out
 }
 
-/// The settings of a `.cfg` to change, key by key: what the modpack changed since `base`
-/// unless the subscriber changed it too (then a conflict). Without a base (the profile had the
-/// file before the modpack named it), every setting the modpack sets differently.
-pub fn merge_cfg(path: &str, base: Option<&str>, remote: &str, local: &str) -> Vec<SettingChange> {
-    let b = base.map(cfg::entries);
-    let l = cfg::entries(local);
+/// The settings of a `.cfg` or `.ini` to change, key by key: what the modpack changed since
+/// `base` unless the subscriber changed it too (then a conflict). Without a base (the profile had
+/// the file before the modpack named it), every setting the modpack sets differently.
+pub fn merge_settings(path: &str, base: Option<&str>, remote: &str, local: &str) -> Vec<SettingChange> {
+    let Some(d) = Dialect::of(path) else { return vec![] };
+    let b = base.map(|t| ini::entries(d, t));
+    let l = ini::entries(d, local);
     let mut out = Vec::new();
-    for s in cfg::parse(remote) {
+    for s in ini::parse(d, remote) {
         for e in s.entries {
             let id = (s.name.clone(), e.key.clone());
             let bv = b.as_ref().map(|b| b.get(&id).map(|x| x.value.as_str()));
@@ -285,11 +286,11 @@ pub fn same_value(a: &str, b: &str) -> bool {
 
 /// Whether two copies of a settings file hold the same settings, ignoring what the game or
 /// an editor changes without changing a setting: line endings, a BOM, section order and
-/// comments in `.cfg` files, and formatting in JSON and YAML.
+/// comments in `.cfg` and `.ini` files, and formatting in JSON and YAML.
 pub fn same_file(path: &str, a: &str, b: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".cfg") {
-        let (x, y) = (cfg::entries(a), cfg::entries(b));
+    if let Some(d) = Dialect::of(path) {
+        let (x, y) = (ini::entries(d, a), ini::entries(d, b));
         return x.len() == y.len() && x.iter().all(|(k, e)| y.get(k).is_some_and(|f| same_value(&e.value, &f.value)));
     }
     let strip = |s: &str| s.trim_start_matches('\u{feff}').to_string();

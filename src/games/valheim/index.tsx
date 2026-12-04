@@ -8,17 +8,20 @@ import { useShell } from "../../shell/store";
 import { useValheim, useValheimMods } from "./store";
 import { ModsPage } from "../../pages/Mods";
 import { modsUi } from "./mods";
-import { BrowsePage } from "./BrowsePage";
+import { BrowsePage } from "../../pages/Browse";
+import { browseUi } from "./browse";
 import { ProfilesPage } from "../../pages/Profiles";
 import { profilesUi } from "./profiles";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../pages/Settings";
+import { settingsUi } from "./settings";
 import { LaunchDialog } from "./LaunchDialog";
 import { ConfigPage } from "../../pages/Config";
-import { ServerPage } from "./ServerPage";
+import { ServerPage } from "../../pages/Server";
+import { serverUi } from "./server";
 import { ModpacksPage } from "../../pages/Modpacks";
 import { ModpackWatch, PackReviewHost } from "../../modpacks/PackUpdate";
 import { AuthorHost } from "../../modpacks/PublishDialogs";
-import { sourceId, vh } from "./api";
+import { sourceId } from "./api";
 
 function useSidebar(): SidebarParts {
   const v = useValheim();
@@ -106,7 +109,6 @@ const modpacks: ModpacksUi = {
     });
     return v.saveSettings({ ...s, sources: [...s.sources, ...added] });
   },
-  openNexus: (modId, fileId) => vh.nexusOpenDownload(modId, fileId),
 };
 
 export const valheim: GameUi = {
@@ -128,6 +130,9 @@ export const valheim: GameUi = {
   mods: modsUi,
   modpacks,
   config: { packDir: "BepInEx/config/" },
+  server: serverUi,
+  settings: settingsUi,
+  browse: browseUi,
   Hosts,
   keys,
   closeWarning: async () => {

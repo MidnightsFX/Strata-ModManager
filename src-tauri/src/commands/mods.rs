@@ -1,6 +1,6 @@
 use super::with_game;
 use crate::common::game::{Game, GameId};
-use crate::common::mods::{InstallResult, ModsOps, Scan};
+use crate::common::mods::{InstallResult, ModRef, ModsOps, Scan};
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::util::Res;
 use tauri::AppHandle;
@@ -39,4 +39,10 @@ pub async fn mods_plan_updates(app: AppHandle, game: GameId, profile: String, ke
 #[tauri::command]
 pub async fn mods_install(app: AppHandle, game: GameId, profile: String, items: Vec<PlanItem>) -> Res<InstallResult> {
     with_game(app, game, move |app, g| ops(g)?.install(app, &profile, &items)).await
+}
+
+/// Installs a mod from a file the user downloaded, such as one the Pending dialog found.
+#[tauri::command]
+pub async fn mods_install_file(app: AppHandle, game: GameId, profile: String, fetch: ModRef, path: String) -> Res<InstallResult> {
+    with_game(app, game, move |app, g| ops(g)?.install_file(app, &profile, &fetch, std::path::Path::new(&path))).await
 }

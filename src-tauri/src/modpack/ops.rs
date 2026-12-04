@@ -3,6 +3,7 @@
 
 use super::{Edits, Origin, PackSource, Plan, SettingRef};
 use crate::sources::modhost::Summary;
+use crate::sources::pending::Pending;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -58,16 +59,6 @@ pub struct PackStatus {
     pub missing_sources: Vec<PackSource>,
 }
 
-/// A modpack mod that needs a download through the Nexus Mods site.
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct NexusPending {
-    pub name: String,
-    pub mod_id: u64,
-    pub file_id: u64,
-}
-
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -76,8 +67,8 @@ pub struct PackApplied {
     pub profile: String,
     /// Changes that did not work, with why; they are offered again next time.
     pub problems: Vec<String>,
-    /// Nexus Mods files to download through the site (no Premium account).
-    pub nexus: Vec<NexusPending>,
+    /// Files only the user can download, on their sources' sites.
+    pub pending: Vec<Pending>,
 }
 
 #[derive(Debug, Serialize, TS)]

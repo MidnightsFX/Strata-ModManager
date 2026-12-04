@@ -9,4 +9,12 @@ id: string, version: string,
 /**
  * A file's own name and kind (on Nexus: MAIN, OPTIONAL, UPDATE, ...).
  */
-name: string | null, kind: string | null, date: number, size: number | null, downloads: number | null, dependencies: Array<Dependency>, };
+name: string | null, kind: string | null, date: number, size: number | null, downloads: number | null, dependencies: Array<Dependency>, 
+/**
+ * Mods it works with but does not need.
+ */
+optional: Array<Dependency>, 
+/**
+ * Mods it does not work with.
+ */
+incompatible: Array<Dependency>, };

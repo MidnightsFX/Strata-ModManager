@@ -1,11 +1,13 @@
 //! Where mods come from: Thunderstore-style package indexes (Thunderstore, Hexium, custom
-//! servers), Nexus Mods and the Steam Workshop, each a `ModSource`.
+//! servers), Nexus Mods, CurseForge and the Steam Workshop, each a `ModSource`.
 
+pub mod curseforge;
 pub mod index;
 pub mod markdown;
 pub mod modhost;
 pub mod nexus;
 pub mod packages;
+pub mod pending;
 pub mod resolve;
 pub mod search;
 pub mod thunderstore;
@@ -15,6 +17,7 @@ use crate::common::mods::{Dependency, ModRef};
 use crate::steam::commands::SteamState;
 use crate::steam::source::WorkshopSource;
 use crate::util::Res;
+use pending::Pending;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -69,6 +72,10 @@ pub struct SourceVersion {
     pub size: Option<u64>,
     pub downloads: Option<u64>,
     pub dependencies: Vec<Dependency>,
+    /// Mods it works with but does not need.
+    pub optional: Vec<Dependency>,
+    /// Mods it does not work with.
+    pub incompatible: Vec<Dependency>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -86,7 +93,7 @@ pub enum Acquire {
     /// Steam downloads it once the user subscribes.
     Steam { app: u32, item: String },
     /// Only the user can start the download, on the source's site.
-    Pending { page_url: String },
+    Pending(Pending),
 }
 
 /// A newer version of an installed mod.
@@ -114,16 +121,25 @@ pub trait ModSource: Send + Sync {
     fn updates(&self, installed: &[ModRef]) -> Res<Vec<SourceUpdate>>;
 }
 
-/// The Steam Workshop and Nexus Mods sources of a game, as its def names them.
+/// The Steam Workshop, Nexus Mods and CurseForge sources of a game, as its def names them.
 pub fn shared(def: &GameDef, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
+    let root = &app.state::<crate::app::Shared>().root_dir;
     let mut out: Vec<Arc<dyn ModSource>> = Vec::new();
     if let Some(id) = def.workshop {
         out.push(Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())));
     }
     if let Some(n) = def.nexus {
-        out.push(Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(&app.state::<crate::app::Shared>().root_dir))));
+        out.push(Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(root))));
+    }
+    if let Some(id) = def.curseforge {
+        out.push(Arc::new(curseforge::CurseForgeSource::new(id, curseforge::load_key(root))));
     }
     out
+}
+
+/// APIs send `null` for empty fields, which `#[serde(default)]` alone does not accept.
+pub(crate) fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
 /// The source of `fetch`, among a game's sources.

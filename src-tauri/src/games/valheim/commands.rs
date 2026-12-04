@@ -5,15 +5,13 @@ use super::install::{self, is_loader, loader_present, LOADER};
 use super::profile::{self, InstalledMod, VProfile};
 use super::scan::{self, Issue, IssueKind, Scan, Severity};
 use crate::common::game::{LaunchRequest, Launched};
-use crate::common::server::ServerStatus;
-use super::server::ServerOptions;
 use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
 use super::{deploy, process, SourceStatus, ValheimState};
 use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
 use crate::common::profiles::{NewProfile, ProfileSummary};
-use crate::formats::cfg;
+use crate::formats::ini::{self, Dialect};
 use crate::common::mods::{emitter, InstallResult, InstalledBy, ModRef, ProgressFn, NEXUS};
 use crate::sources::nexus::NexusSource;
 use crate::sources::{self, index, markdown, nexus, packages, Acquire, FoundListing, ModSource, SourceLink};
@@ -291,12 +289,11 @@ pub fn switch_profile(st: &ValheimState, id: &str) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOptions, server: ServerOptions, notes: String) -> Res<VProfile> {
+pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOptions, notes: String) -> Res<VProfile> {
     blocking(move || {
         let st = st(&app);
         let mut p = profile::load(&st.data_dir, &id)?;
         p.launch = launch;
-        p.server = server;
         p.header.notes = notes;
         profile::save(&st.data_dir, &mut p)?;
         Ok(p)
@@ -610,7 +607,7 @@ fn bepinex_cfg(dir: &Path) -> PathBuf {
 pub async fn valheim_bepinex_console(app: AppHandle, id: String) -> Res<Option<bool>> {
     let dir = profile_dir(&st(&app), &id)?;
     let Ok(text) = fs::read_to_string(bepinex_cfg(&dir)) else { return Ok(None) };
-    Ok(cfg::get(&text, "Logging.Console", "Enabled").map(|v| v.eq_ignore_ascii_case("true")))
+    Ok(ini::get(Dialect::Cfg, &text, "Logging.Console", "Enabled").map(|v| v.eq_ignore_ascii_case("true")))
 }
 
 #[tauri::command]
@@ -618,7 +615,7 @@ pub async fn valheim_set_bepinex_console(app: AppHandle, id: String, on: bool) -
     let dir = profile_dir(&st(&app), &id)?;
     let path = bepinex_cfg(&dir);
     let text = fs::read_to_string(&path).ctx(|| "BepInEx has not written its settings yet; start the game once first".to_string())?;
-    let new = cfg::set(&text, &[("Logging.Console".into(), "Enabled".into(), on.to_string())]);
+    let new = ini::set(Dialect::Cfg, &text, &[("Logging.Console".into(), "Enabled".into(), on.to_string())]);
     crate::util::write_atomic(&path, new.as_bytes())
 }
 
@@ -1041,42 +1038,8 @@ pub async fn valheim_export_r2z(app: AppHandle, id: String, path: String) -> Res
     .await
 }
 
-/// The server this app started, kept on disk so it is found again after the app restarts.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ServerRecord {
-    pid: u32,
-    profile: String,
-    started: i64,
-    log: String,
-}
-
-fn server_record_path(st: &ValheimState) -> PathBuf {
-    st.data_dir.join("server.json")
-}
-
-fn server_record(st: &ValheimState) -> Option<ServerRecord> {
-    let r: ServerRecord = crate::util::read_json(&server_record_path(st)).ok()?;
-    process::running(&[game::SERVER_EXE]).contains(&r.pid).then_some(r)
-}
-
-pub(super) fn server_status(st: &ValheimState) -> ServerStatus {
-    let r = server_record(st);
-    let last_log = r.as_ref().map(|r| r.log.clone()).or_else(|| crate::util::read_json::<ServerRecord>(&server_record_path(st)).ok().map(|r| r.log));
-    ServerStatus {
-        running: r.is_some(),
-        pid: r.as_ref().map(|r| r.pid),
-        profile: r.as_ref().map(|r| r.profile.clone()),
-        started: r.as_ref().map(|r| r.started),
-        log: last_log,
-        server_dir: game::detect(&st.settings()).server_dir,
-    }
-}
-
-/// The server's program, arguments and folders for a profile.
-fn server_plan(st: &ValheimState, id: &str) -> Res<(LaunchPlan, PathBuf, PathBuf, PathBuf)> {
-    let env = game::detect(&st.settings());
-    let server_dir = PathBuf::from(env.server_dir.ok_or("The Valheim dedicated server was not found. Install it from Steam (Library → Tools), or set its folder in Settings.")?);
+/// How the server starts with a profile's BepInEx, and the log it writes.
+pub(super) fn server_plan(st: &ValheimState, id: &str, server_dir: &Path) -> Res<(LaunchPlan, PathBuf)> {
     let p = profile::load(&st.data_dir, id)?;
     p.server.validate()?;
     let dir = profile_dir(st, id)?;
@@ -1090,69 +1053,27 @@ fn server_plan(st: &ValheimState, id: &str) -> Res<(LaunchPlan, PathBuf, PathBuf
     let plan = LaunchPlan {
         program: server_dir.join(game::SERVER_EXE),
         args,
-        cwd: server_dir.clone(),
+        cwd: server_dir.to_path_buf(),
         env: vec![("SteamAppId".into(), game::APP_ID.to_string())],
     };
-    Ok((plan, dir, server_dir, log))
+    Ok((plan, log))
 }
 
-pub(super) fn server_command(st: &ValheimState, id: &str) -> Res<String> {
-    Ok(server_plan(st, id)?.0.command_line())
-}
-
-pub(super) fn server_start(st: &ValheimState, id: &str, replace_foreign: bool) -> Res<ServerStatus> {
-    if server_record(st).is_some() || process::server_running() {
-        return Err("A Valheim server is already running on this machine.".into());
-    }
-    let (plan, dir, server_dir, log) = server_plan(st, id)?;
+/// Copies in rebuilt linked mods and puts the profile's Doorstop files in the server folder.
+pub(super) fn server_prepare(st: &ValheimState, id: &str, server_dir: &Path, replace_foreign: bool) -> Res<()> {
     sync_linked(st, id)?;
-    {
-        let _ops = st.lock_ops();
-        deploy::deploy(&st.data_dir, &dir, &server_dir, replace_foreign)?;
-    }
-    let _ = fs::remove_file(&log);
-    let mut cmd = plan.command();
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // A hidden console: Ctrl+C can still be sent to it so the world is saved on stop.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let child = cmd.spawn().map_err(|e| format!("Could not start the server: {e}"))?;
-    let record = ServerRecord { pid: child.id(), profile: id.to_string(), started: now(), log: log.display().to_string() };
-    crate::util::write_json(&server_record_path(st), &record)?;
-    Ok(server_status(st))
+    let _ops = st.lock_ops();
+    deploy::deploy(&st.data_dir, &profile_dir(st, id)?, server_dir, replace_foreign)
 }
 
-/// Ctrl+C first, so the server saves the world, or with `force` by killing it.
-pub(super) fn server_stop(st: &ValheimState, force: bool) -> Res<ServerStatus> {
-    let Some(r) = server_record(st) else { return Ok(server_status(st)) };
-    if force {
-        process::kill(r.pid)?;
-    } else {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let mut helper = std::process::Command::new(exe);
-        helper.arg("--send-ctrl-c").arg(r.pid.to_string());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            helper.creation_flags(0x0800_0000);
-        }
-        let status = helper.status().map_err(|e| format!("Could not signal the server: {e}"))?;
-        if !status.success() {
-            return Err("The server could not be asked to stop. Stop it by force?".into());
-        }
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while process::running(&[game::SERVER_EXE]).contains(&r.pid) {
-            if std::time::Instant::now() > until {
-                return Err("The server is still saving or did not stop after a minute. Stop it by force?".into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
-    }
-    Ok(server_status(st))
+pub(super) fn server_options(st: &ValheimState, id: &str) -> Res<serde_json::Value> {
+    serde_json::to_value(profile::load(&st.data_dir, id)?.server).map_err(|e| e.to_string())
+}
+
+pub(super) fn set_server_options(st: &ValheimState, id: &str, options: serde_json::Value) -> Res<()> {
+    let mut p = profile::load(&st.data_dir, id)?;
+    p.server = serde_json::from_value(options).map_err(|e| format!("Those server options are not valid: {e}"))?;
+    profile::save(&st.data_dir, &mut p)
 }
 
 #[tauri::command]
@@ -1211,14 +1132,36 @@ pub(super) fn nexus_source(st: &ValheimState) -> NexusSource {
 /// Downloads a Nexus file from `url`, which the API or an nxm:// link gave.
 pub(super) fn nexus_fetch(st: &ValheimState, mod_id: u64, file_id: u64, url: &str, progress: ProgressFn) -> Res<NexusFile> {
     let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?;
-    let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
     let label = format!("Nexus-{}", d.info.name);
-    let cached = packages::fetch(&st.data_dir, "nexus", &mod_id.to_string(), &file_id.to_string(), url, |done, total| progress(&label, "download", done, total))?;
+    let cached = packages::fetch(&st.data_dir, NEXUS, &mod_id.to_string(), &file_id.to_string(), url, |done, total| progress(&label, "download", done, total))?;
+    Ok(nexus_file(d, mod_id, file_id, cached))
+}
+
+fn nexus_file(d: nexus::NexusDetails, mod_id: u64, file_id: u64, cached: PathBuf) -> NexusFile {
+    let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
     let original = file.as_ref().map(|f| PathBuf::from(&f.uri)).unwrap_or_default();
     let info = local::inspect(&cached, &original);
     let name = if info.thunderstore { info.name } else { local::folder_name(&d.info.name) };
     let version = file.as_ref().map(|f| f.version.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| d.info.version.clone());
-    Ok(NexusFile { cached, name, version, display_name: d.info.name, mod_id, file_id })
+    NexusFile { cached, name, version, display_name: d.info.name, mod_id, file_id }
+}
+
+/// Installs a Nexus file the user downloaded on the site.
+pub(super) fn install_downloaded(st: &ValheimState, id: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
+    let bad = || format!("Strata cannot install {} from a downloaded file.", fetch.id);
+    let (true, Ok(mod_id), Some(Ok(file_id))) = (fetch.source == NEXUS, fetch.id.parse::<u64>(), fetch.version.as_deref().map(str::parse::<u64>)) else { return Err(bad()) };
+    let cached = packages::dir(&st.data_dir, NEXUS, &mod_id.to_string(), &file_id.to_string());
+    if !packages::is_cached(&cached) {
+        packages::unpack_into(path, &cached)?;
+    }
+    let fetched = nexus_file(nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?, mod_id, file_id, cached);
+    let _ops = st.lock_ops();
+    let dir = profile_dir(st, id)?;
+    process::ensure_profile_free(&dir)?;
+    let mut p = profile::load(&st.data_dir, id)?;
+    nexus_install_into(&dir, &mut p, fetched)?;
+    profile::save(&st.data_dir, &mut p)?;
+    Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
 }
 
 /// Installs a downloaded Nexus file, replacing any other file of the same mod and keeping it
