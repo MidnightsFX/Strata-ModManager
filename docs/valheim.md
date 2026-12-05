@@ -27,7 +27,8 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   dependencies and shows the list first when it brings more than the one mod. A mod that is
   installed updates only from the source it came from. The details pane closes and resizes as on
   the Mods page.
-- **Mod sources**:
+- **Mod sources**, each with a switch in *Settings → Mod sources*; one turned off is not browsed,
+  installed from or updated from:
   - **Thunderstore** and **Hexium** (hexium.gg, which uses Thunderstore's API). Their listings
     are kept on disk, so browsing works offline and starts instantly; they are refreshed when
     older than an hour, or on demand.

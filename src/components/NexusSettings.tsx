@@ -8,7 +8,7 @@ import { SettingsSection } from "../pages/Settings";
 const KEY_PAGE = "https://www.nexusmods.com/users/myaccount?tab=api%20access";
 
 /** The Nexus Mods key and link handling, which every game on Nexus Mods shares. */
-export function NexusSettings() {
+export function NexusSettings({ note }: { note?: string }) {
   const shell = useShell();
   const [status, setStatus] = useState<NexusStatus | null>(null);
   const [key, setKey] = useState("");
@@ -44,7 +44,7 @@ export function NexusSettings() {
 
   const rate = status.rate;
   return (
-    <SettingsSection title="Nexus Mods" note="every game">
+    <SettingsSection title="Nexus Mods" note={note}>
       <div className="field">
         <div className="field-label">API key</div>
         <div className="col" style={{ gap: 4 }}>

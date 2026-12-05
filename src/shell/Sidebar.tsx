@@ -4,7 +4,7 @@ import logo from "../assets/logo.png";
 import type { GameId } from "../api";
 import { useShell } from "./store";
 import { Dropdown, type MenuItem } from "../components/ui";
-import { gameUi, switchGame, type GameUi, type Page, type SidebarParts } from "../games/registry";
+import { gameUi, switchGame, usePages, type GameUi, type Page, type SidebarParts } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 
 export function Sidebar() {
@@ -20,11 +20,12 @@ function GameSidebar({ ui }: { ui: GameUi }) {
   const parts = ui.useSidebar();
   const { ready } = ui.useLoaded();
   const { current } = ui.profiles.useProfiles();
+  const pages = usePages(ui);
   return (
     <>
       <GamePicker version={parts.version} />
       <ProfileSwitch ui={ui} meta={parts.profileMeta} disabled={!ready} />
-      <NavList pages={ui.pages} badges={parts.badges} />
+      <NavList pages={pages} badges={parts.badges} />
       <LaunchRow parts={parts} hasProfile={!!current} />
       {parts.dialogs}
     </>

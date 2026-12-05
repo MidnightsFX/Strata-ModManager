@@ -2,12 +2,13 @@
 //! (`Game`), and the registry of every game (`Games`, kept in Tauri's state).
 
 use super::config::ConfigOps;
-use super::mods::ModsOps;
+use super::mods::{ModsOps, NEXUS, WORKSHOP};
 use crate::modpack::ModpackOps;
 use super::import::Importer;
 use super::order::LoadOrder;
 use super::server::ServerOps;
 use super::profiles::{self, NewProfile};
+use crate::sources::curseforge::CURSEFORGE;
 use crate::sources::ModSource;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
@@ -44,13 +45,42 @@ impl fmt::Display for GameId {
 pub struct GameDef {
     pub id: &'static str,
     pub name: &'static str,
-    /// The Steam app whose Workshop items are this game's mods.
-    pub workshop: Option<u32>,
     /// The Thunderstore and Mod Host community whose packages are this game's mods.
     pub community: Option<&'static str>,
-    pub nexus: Option<NexusGame>,
+    /// The sources any game can have that this one uses. A game with sources of its own, such as
+    /// Valheim's package indexes, adds them in `Game::sources`.
+    pub sources: &'static [SourceDef],
+}
+
+#[derive(Clone, Copy)]
+pub enum SourceDef {
+    /// The Steam app whose Workshop items are the game's mods.
+    Workshop(u32),
+    Nexus(NexusGame),
     /// The game's id on CurseForge.
-    pub curseforge: Option<u32>,
+    #[allow(dead_code, reason = "no game uses CurseForge yet")]
+    CurseForge(u32),
+}
+
+impl SourceDef {
+    /// The `source` of the `ModRef`s it serves, which also names it among the sources the user
+    /// turned off.
+    pub fn id(&self) -> &'static str {
+        match self {
+            SourceDef::Workshop(_) => WORKSHOP,
+            SourceDef::Nexus(_) => NEXUS,
+            SourceDef::CurseForge(_) => CURSEFORGE,
+        }
+    }
+}
+
+fn source_name(id: &str) -> &str {
+    match id {
+        WORKSHOP => "Steam Workshop",
+        NEXUS => "Nexus Mods",
+        CURSEFORGE => "CurseForge",
+        other => other,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -62,9 +92,31 @@ pub struct NexusGame {
 }
 
 impl GameDef {
+    pub fn workshop(&self) -> Option<u32> {
+        self.sources.iter().find_map(|s| if let SourceDef::Workshop(app) = s { Some(*app) } else { None })
+    }
+
+    pub fn nexus(&self) -> Option<NexusGame> {
+        self.sources.iter().find_map(|s| if let SourceDef::Nexus(n) = s { Some(*n) } else { None })
+    }
+
     /// Whether nxm:// and strata:// links can be for this game.
     pub fn takes_links(&self) -> bool {
-        self.community.is_some() || self.nexus.is_some()
+        self.community.is_some() || self.nexus().is_some()
+    }
+
+    /// The sources it names, without the ones in `off`.
+    pub fn sources_on<'a>(&'a self, off: &'a [String]) -> impl Iterator<Item = &'a SourceDef> {
+        self.sources.iter().filter(|s| !off.iter().any(|o| o == s.id()))
+    }
+
+    /// The source `id`, or why the game cannot use it.
+    pub fn source(&self, id: &str, off: &[String]) -> Res<SourceDef> {
+        let Some(s) = self.sources.iter().find(|s| s.id() == id) else { return Err(format!("{} has no mods on {}.", self.name, source_name(id))) };
+        if off.iter().any(|o| o == id) {
+            return Err(format!("{} is turned off for {} in Settings → Mod sources.", source_name(id), self.name));
+        }
+        Ok(*s)
     }
 }
 
@@ -126,7 +178,7 @@ pub trait Game: Send + Sync {
     fn summary_fields(&self) -> &'static [&'static str] {
         &[]
     }
-    /// Where Steam keeps the game's Workshop items, for a game with `def().workshop`.
+    /// Where Steam keeps the game's Workshop items, for a game with `def().workshop()`.
     fn workshop_dir(&self, _app: &AppHandle) -> Option<PathBuf> {
         None
     }
@@ -153,11 +205,20 @@ pub trait Game: Send + Sync {
     fn server(&self) -> Option<&dyn ServerOps> {
         None
     }
-    /// Where the game's mods come from. The default is the Steam Workshop and Nexus Mods, as
-    /// `def()` names them; a game with sources of its own puts them first.
-    fn sources(&self, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
-        crate::sources::shared(self.def(), app)
+    /// The ids of the sources the user turned off for this game.
+    fn sources_off(&self, _app: &AppHandle) -> Vec<String> {
+        Vec::new()
     }
+    /// Where the game's mods come from: the sources `def()` names that the user did not turn off.
+    /// A game with sources of its own puts them first.
+    fn sources(&self, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
+        crate::sources::shared(self.def(), app, &self.sources_off(app))
+    }
+}
+
+/// The source `id` of the game, or why it cannot be used.
+pub fn source_on(app: &AppHandle, g: &dyn Game, id: &str) -> Res<SourceDef> {
+    g.def().source(id, &g.sources_off(app))
 }
 
 pub struct Games(Vec<Box<dyn Game>>);
@@ -173,5 +234,34 @@ impl Games {
 
     pub fn get(&self, id: &str) -> Res<&dyn Game> {
         self.iter().find(|g| g.def().id == id).ok_or_else(|| format!("Strata does not know the game {id}."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::games::{rimworld, valheim};
+
+    static ALL: GameDef = GameDef { id: "test", name: "Test", community: None, sources: &[SourceDef::Workshop(1), SourceDef::Nexus(NexusGame { domain: "test", id: 2 }), SourceDef::CurseForge(3)] };
+
+    fn ids<'a>(s: impl Iterator<Item = &'a SourceDef>) -> Vec<&'static str> {
+        s.map(|s| s.id()).collect()
+    }
+
+    #[test]
+    fn each_game_names_the_sources_it_uses() {
+        assert_eq!(ids(rimworld::DEF.sources.iter()), [WORKSHOP]);
+        assert_eq!(ids(valheim::DEF.sources.iter()), [NEXUS]);
+        assert_eq!((rimworld::DEF.workshop(), valheim::DEF.nexus().map(|n| n.domain)), (Some(294100), Some("valheim")));
+    }
+
+    #[test]
+    fn a_source_turned_off_is_left_out_and_refused() {
+        let off = vec![NEXUS.to_string()];
+        assert_eq!(ids(ALL.sources_on(&off)), [WORKSHOP, CURSEFORGE]);
+        assert_eq!(ids(ALL.sources_on(&[])), [WORKSHOP, NEXUS, CURSEFORGE]);
+        assert_eq!(ALL.source(CURSEFORGE, &off).map(|s| s.id()), Ok(CURSEFORGE));
+        assert_eq!(ALL.source(NEXUS, &off).err().as_deref(), Some("Nexus Mods is turned off for Test in Settings → Mod sources."));
+        assert_eq!(valheim::DEF.source(CURSEFORGE, &[]).err().as_deref(), Some("Valheim has no mods on CurseForge."));
     }
 }

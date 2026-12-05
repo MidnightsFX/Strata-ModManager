@@ -4,7 +4,7 @@ import { FileArchive, FolderInput, History, Link2, Plus, RefreshCw, ShieldCheck 
 import type { ModRow } from "../../api";
 import { useShell } from "../../shell/store";
 import { Dropdown } from "../../components/ui";
-import type { ModsUi } from "../registry";
+import { useSourcesOn, type ModsUi } from "../registry";
 import { isManaged } from "../../mods/store";
 import { LocalDialog } from "./LocalDialog";
 import { useVersions, VersionDialog } from "./VersionDialog";
@@ -13,7 +13,8 @@ import { SOURCE_SHORT, vh } from "./api";
 
 function Toolbar() {
   const v = useValheim();
-  const hasNexus = useValheimMods((s) => !!s.scan?.mods.some((m) => m.fetch?.source === "nexus"));
+  const nexusOn = useSourcesOn().includes("nexus");
+  const hasNexus = useValheimMods((s) => !!s.scan?.mods.some((m) => m.fetch?.source === "nexus")) && nexusOn;
   const [localOpen, setLocalOpen] = useState(false);
 
   const pickFiles = async (directory: boolean) => {

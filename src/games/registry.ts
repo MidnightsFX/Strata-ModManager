@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SteamCmdInfo } from "../api";
+import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SharedSource, SteamCmdInfo } from "../api";
 import type { MenuItem } from "../components/ui";
 import type { ModsStore } from "../mods/store";
 import type { ListName, OrderedStore } from "../mods/ordered";
@@ -14,6 +14,8 @@ export interface Page {
   label: string;
   icon: ReactNode;
   Component: ComponentType;
+  /** Shown only while this source is on. */
+  source?: SharedSource;
 }
 
 /** What the sidebar shows of the active game. */
@@ -146,10 +148,13 @@ export interface ConfigUi {
 }
 
 /** The game's part of the Settings page, which edits a draft of its settings. */
-export interface SettingsUi<S> {
+export interface SettingsUi<S extends { disabledSources: string[] }> {
   useSaved: () => S | null;
   save: (draft: S, saved: S) => Promise<unknown>;
   Sections: ComponentType<{ draft: S; set: (s: S) => void }>;
+  /** The game's own sources in the Mod sources section, with `shared`, the rows of the sources
+   * any game can have, placed among them. */
+  Sources?: ComponentType<{ draft: S; set: (s: S) => void; shared: ReactNode }>;
   /** What SteamCMD does for the game, if it uses it. */
   steamcmd?: { purpose: string; onChange?: (info: SteamCmdInfo, programChanged: boolean) => void };
 }
@@ -159,6 +164,8 @@ export interface BrowseTab {
   id: string;
   label: ReactNode;
   title?: string;
+  /** Shown only while this source is on. */
+  source?: SharedSource;
   /** Shows its toolbar, then `tabs`, then its list. */
   Panel: ComponentType<{ tab: string; tabs: ReactNode }>;
 }
@@ -204,6 +211,20 @@ export const GAMES: GameUi[] = [rimworld, valheim];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];
+}
+
+/** The sources the game shown uses that its saved settings leave on. */
+export function useSourcesOn(): SharedSource[] {
+  const game = useShell((s) => s.game);
+  const used = useShell((s) => s.games.find((g) => g.id === s.game)?.sources);
+  const off = gameUi(game).settings.useSaved()?.disabledSources;
+  return (used ?? []).filter((id) => !off?.includes(id));
+}
+
+/** The game's pages, without those of sources turned off. */
+export function usePages(ui: GameUi): Page[] {
+  const on = useSourcesOn();
+  return ui.pages.filter((p) => !p.source || on.includes(p.source));
 }
 
 /** Makes `id` the active game, showing its first page. */

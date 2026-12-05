@@ -4,7 +4,7 @@ use super::game::{self, doorstop_args, doorstop_major, preloader, LaunchMode, La
 use super::install::{self, is_loader, loader_present, LOADER};
 use super::profile::{self, InstalledMod, VProfile};
 use super::scan::{self, Issue, IssueKind, Scan, Severity};
-use crate::common::game::{LaunchRequest, Launched};
+use crate::common::game::{source_on, LaunchRequest, Launched};
 use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
@@ -1097,8 +1097,9 @@ pub struct LinkInfo {
 }
 
 #[tauri::command]
-pub async fn valheim_nexus_link_info(link: String) -> Res<LinkInfo> {
+pub async fn valheim_nexus_link_info(app: AppHandle, link: String) -> Res<LinkInfo> {
     blocking(move || {
+        nexus_on(&app)?;
         let l = nexus::parse_nxm(&link)?;
         if l.game != game::NEXUS_DOMAIN {
             return Err(format!("That link is for {}, not Valheim.", l.game));
@@ -1123,6 +1124,10 @@ pub(super) struct NexusFile {
     display_name: String,
     mod_id: u64,
     file_id: u64,
+}
+
+fn nexus_on(app: &AppHandle) -> Res<()> {
+    source_on(app, &super::Valheim, NEXUS).map(|_| ())
 }
 
 pub(super) fn nexus_source(st: &ValheimState) -> NexusSource {
@@ -1199,6 +1204,7 @@ pub(super) fn nexus_key(st: &ValheimState) -> Res<String> {
 #[tauri::command]
 pub async fn valheim_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
     blocking(move || {
+        nexus_on(&app)?;
         let st = st(&app);
         let url = match link.as_deref().map(nexus::parse_nxm).transpose()? {
             Some(l) => nexus::download_url(&nexus_key(&st)?, game::NEXUS_DOMAIN, mod_id, file_id, Some(&l))?,

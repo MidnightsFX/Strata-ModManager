@@ -76,7 +76,7 @@ fn is_nxm(link: &str) -> bool {
 fn game_for_link(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Option<GameId> {
     let named = if is_nxm(link) {
         let domain = crate::sources::nexus::parse_nxm(link).ok().map(|l| l.game);
-        games.iter().find(|g| domain.is_some() && g.nexus.map(|n| n.domain) == domain.as_deref())
+        games.iter().find(|g| domain.is_some() && g.nexus().map(|n| n.domain) == domain.as_deref())
     } else {
         let community = tauri::Url::parse(link.trim()).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "community").map(|(_, v)| v.into_owned()));
         games.iter().find(|g| community.is_some() && g.community == community.as_deref())
@@ -136,8 +136,8 @@ pub struct GameInfo {
     name: &'static str,
     installed: bool,
     dir: Option<String>,
-    nexus: bool,
-    curseforge: bool,
+    /// The ids of the sources `GameDef` names.
+    sources: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -157,7 +157,7 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
             .map(|g| {
                 let found = g.detect(&app);
                 let def = g.def();
-                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, nexus: def.nexus.is_some(), curseforge: def.curseforge.is_some() }
+                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, sources: def.sources.iter().map(|s| s.id()).collect() }
             })
             .collect();
         let chosen = app.state::<Shared>().settings().active_game.clone().filter(|id| games.iter().any(|g| g.id == *id));

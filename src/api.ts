@@ -111,15 +111,16 @@ export type {
 
 export type GameId = "rimworld" | "valheim";
 
+/** The mod sources any game can have, by id. */
+export type SharedSource = "workshop" | "nexus" | "curseforge";
+
 export interface GameInfo {
   id: GameId;
   name: string;
   installed: boolean;
   dir?: string | null;
-  /** It has mods on Nexus Mods. */
-  nexus: boolean;
-  /** It has mods on CurseForge. */
-  curseforge: boolean;
+  /** The ones it uses. */
+  sources: SharedSource[];
 }
 
 export interface AppInfo {

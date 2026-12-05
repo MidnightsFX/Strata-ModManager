@@ -32,7 +32,8 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
 - **Workshop**: the Steam Workshop site inside the app. On a mod's page, a bar shows whether it is
   installed or active and offers *Subscribe & activate*, *Subscribe*, *Unsubscribe*, and
   *Download with SteamCMD*. The *Downloaded* tab lists every Workshop mod you have, with sizes,
-  dates, which ones have updates waiting, and *Update* to fetch them now.
+  dates, which ones have updates waiting, and *Update* to fetch them now. Turning the Steam
+  Workshop off in *Settings → Mod sources* hides this page.
 - **One-click Steam subscriptions**: subscribe (one mod, or every missing mod of a profile at
   once), unsubscribe, and update, through your running Steam client, with download progress.
 - **SteamCMD** downloads mods without subscribing (RimWorld allows anonymous downloads) and links

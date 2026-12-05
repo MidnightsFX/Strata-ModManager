@@ -12,7 +12,7 @@ pub mod resolve;
 pub mod search;
 pub mod thunderstore;
 
-use crate::common::game::GameDef;
+use crate::common::game::{GameDef, SourceDef};
 use crate::common::mods::{Dependency, ModRef};
 use crate::steam::commands::SteamState;
 use crate::steam::source::WorkshopSource;
@@ -121,20 +121,18 @@ pub trait ModSource: Send + Sync {
     fn updates(&self, installed: &[ModRef]) -> Res<Vec<SourceUpdate>>;
 }
 
-/// The Steam Workshop, Nexus Mods and CurseForge sources of a game, as its def names them.
-pub fn shared(def: &GameDef, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
+/// The sources `def` names, without the ones in `off`.
+pub fn shared(def: &GameDef, app: &AppHandle, off: &[String]) -> Vec<Arc<dyn ModSource>> {
     let root = &app.state::<crate::app::Shared>().root_dir;
-    let mut out: Vec<Arc<dyn ModSource>> = Vec::new();
-    if let Some(id) = def.workshop {
-        out.push(Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())));
-    }
-    if let Some(n) = def.nexus {
-        out.push(Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(root))));
-    }
-    if let Some(id) = def.curseforge {
-        out.push(Arc::new(curseforge::CurseForgeSource::new(id, curseforge::load_key(root))));
-    }
-    out
+    def.sources_on(off)
+        .map(|s| -> Arc<dyn ModSource> {
+            match *s {
+                SourceDef::Workshop(id) => Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())),
+                SourceDef::Nexus(n) => Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(root))),
+                SourceDef::CurseForge(id) => Arc::new(curseforge::CurseForgeSource::new(id, curseforge::load_key(root))),
+            }
+        })
+        .collect()
 }
 
 /// APIs send `null` for empty fields, which `#[serde(default)]` alone does not accept.

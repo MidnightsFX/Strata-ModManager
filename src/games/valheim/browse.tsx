@@ -105,7 +105,7 @@ function useTabs(): BrowseTab[] {
         ),
         Panel: IndexBrowse,
       })),
-    { id: "nexus", label: "Nexus Mods", Panel: NexusBrowse },
+    { id: "nexus", label: "Nexus Mods", source: "nexus", Panel: NexusBrowse },
   ];
 }
 

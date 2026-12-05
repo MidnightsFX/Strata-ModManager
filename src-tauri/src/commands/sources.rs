@@ -2,7 +2,7 @@
 
 use super::with_game;
 use crate::app::Shared;
-use crate::common::game::{Game, GameId};
+use crate::common::game::{source_on, Game, GameId, SourceDef};
 use crate::common::mods::ModRef;
 use crate::sources::curseforge::{self, Class, Page, Query};
 use crate::sources::pending::{self, Pending};
@@ -47,7 +47,7 @@ pub async fn source_pending_find(items: Vec<Pending>) -> Res<Vec<Option<String>>
 }
 
 fn curseforge(app: &AppHandle, g: &dyn Game) -> Res<(String, u32)> {
-    let game = g.def().curseforge.ok_or_else(|| format!("{} has no mods on CurseForge.", g.def().name))?;
+    let SourceDef::CurseForge(game) = source_on(app, g, curseforge::CURSEFORGE)? else { unreachable!() };
     let key = curseforge::load_key(&app.state::<Shared>().root_dir).ok_or("Add your CurseForge API key in Settings to browse CurseForge.")?;
     Ok((key, game))
 }

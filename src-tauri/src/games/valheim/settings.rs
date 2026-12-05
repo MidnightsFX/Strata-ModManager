@@ -13,8 +13,9 @@ pub struct VSettings {
     pub active_profile: Option<String>,
     /// Launch options every profile starts from.
     pub launch: LaunchOptions,
-    /// Mod sources besides the built-in Thunderstore and Hexium, and which built-ins are off.
+    /// Package indexes besides the built-in Thunderstore and Hexium.
     pub sources: Vec<SourceConfig>,
+    /// Mod sources the user turned off, by id: package indexes and Nexus Mods.
     pub disabled_sources: Vec<String>,
     /// Folders scanned for locally built mods.
     pub local_folders: Vec<String>,

@@ -31,6 +31,8 @@ pub struct Settings {
     /// package id → the game version (e.g. "1.7") it was dismissed for. The warning comes back
     /// when the game moves to another version.
     pub version_warnings_dismissed: BTreeMap<String, String>,
+    /// Mod sources the user turned off, by id.
+    pub disabled_sources: Vec<String>,
 }
 
 impl Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             launch_args: String::new(),
             apply_on_save: true,
             version_warnings_dismissed: BTreeMap::new(),
+            disabled_sources: Vec::new(),
         }
     }
 }

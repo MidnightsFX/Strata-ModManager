@@ -92,7 +92,7 @@ src/                     UI (React + TypeScript)
   mods/                  mod list stores (store.ts; ordered.ts with undo and live checks), drag and
                          drop, the install plan and the dialog for downloads only the user can start
   modpacks/              following and publishing modpacks
-  components/            dialogs, menus and the settings sections every game shows
+  components/            dialogs, menus and the settings sections games share
   games/registry.ts      every game the UI knows, and what each shared page needs from it
   games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
   games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
@@ -140,9 +140,10 @@ scripts/release.mjs      tags a release (npm run release)
 A game is a Rust module and a UI module. The shared commands, pages and sources work with any game
 that has the capabilities they need, so a new game writes only what is its own.
 
-1. **Rust:** `src-tauri/src/games/<id>/mod.rs` declares a `static DEF: GameDef` (its name, and where
-   its mods come from: a Steam Workshop app, a Thunderstore community, a Nexus Mods domain, a
-   CurseForge game id) and a type that implements `Game`, added to `games/mod.rs`.
+1. **Rust:** `src-tauri/src/games/<id>/mod.rs` declares a `static DEF: GameDef` (its name, its
+   Thunderstore and Mod Host community, and `sources`: the Steam Workshop app, Nexus Mods domain
+   or CurseForge game id its mods come from) and a type that implements `Game`, added to
+   `games/mod.rs`.
    - Every game: `manage` (puts its own state in Tauri's care), `commands` (its own `<id>_…`
      commands), `detect`, `data_dir`, `switch_profile`, `create_profile` and `launch`.
    - Capabilities, each a trait in `common/` that `Game` hands out with `Some(self)`: `mods()`
@@ -150,14 +151,19 @@ that has the capabilities they need, so a new game writes only what is its own.
      sort a list whose order matters), `config()` (`ConfigOps`: settings files), `server()`
      (`ServerOps`: the server program, its Steam app for SteamCMD, how it starts with a profile,
      its options), `modpacks()` and `importer()`.
-   - `sources()` gives the `ModSource`s its mods come from; by default the Workshop, Nexus Mods and
-     CurseForge ones its `GameDef` names. A source's `acquire` answers with a download, a Steam
-     subscription, or a `Pending` download the user starts on the site, which the Pending dialog
-     finds in the Downloads folder and hands to `ModsOps::install_file`.
+   - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
+     names, less those the user turned off (`sources_off`, the `disabledSources` of its
+     settings). A game with sources of its own, such as Valheim's package indexes, puts them
+     first. A source's `acquire` answers with a download, a Steam subscription, or a `Pending`
+     download the user starts on the site, which the Pending dialog finds in the Downloads folder
+     and hands to `ModsOps::install_file`.
 2. **UI:** `src/games/<id>/index.tsx` exports a `GameUi`, added to `GAMES` in
    `games/registry.ts`. It lists the game's pages, shared ones from `src/pages/` and its own, and
    gives each shared page its part: `profiles`, `mods` or `ordered`, `browse`, `modpacks`,
-   `config`, `server` and `settings`.
+   `config`, `server` and `settings`. Settings' *Mod sources* section lists the game's own sources
+   (`settings.Sources`) and then its `GameDef` ones, each with a switch. A page or Browse tab with a
+   `source` shows only while that source is on, as do the Nexus Mods and CurseForge sections of
+   Settings.
 3. **Docs and tests:** `docs/<id>.md`, a line in the README and `docs/data.md`, and live tests
    (`#[ignore]`) against a real install.
 

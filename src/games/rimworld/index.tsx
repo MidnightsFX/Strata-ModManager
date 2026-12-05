@@ -63,7 +63,7 @@ export const rimworld: GameUi = {
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: OrderedModsPage },
     { id: "saves", label: "Saves", icon: <Save size={16} />, Component: SavesView },
-    { id: "workshop", label: "Workshop", icon: <Globe size={16} />, Component: WorkshopView },
+    { id: "workshop", label: "Workshop", icon: <Globe size={16} />, Component: WorkshopView, source: "workshop" },
     { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
     { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
   ],

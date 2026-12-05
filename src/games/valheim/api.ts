@@ -296,10 +296,10 @@ export function formatCount(n: number): string {
 
 export const SOURCE_SHORT: Record<string, string> = { thunderstore: "TS", hexium: "HX", nexus: "NX", local: "Local" };
 
-/** An id for a new custom source, from its name. "nexus" and "local" are taken: installed mods
- * name them as their source. */
+/** An id for a new custom source, from its name. The ids of other sources and "local" are taken:
+ * installed mods name them as their source, and turned-off sources are listed by id. */
 export function sourceId(name: string, taken: Iterable<string>): string {
-  const used = new Set(["nexus", "local", ...taken]);
+  const used = new Set(["workshop", "nexus", "curseforge", "local", ...taken]);
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "source";
   let id = slug;
   for (let n = 2; used.has(id); n++) id = `${slug}-${n}`;

@@ -22,7 +22,7 @@ use crate::common::config::ConfigOps;
 use crate::common::mods::{InstallResult, ModRef, ModsOps, Scan};
 use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLinkInfo, PackServer, PackStatus, PublishRequest, PushOutcome};
 use crate::sources::resolve::{Plan, PlanItem, Request};
-use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame};
+use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame, SourceDef};
 use crate::common::process::LaunchPlan;
 use crate::common::server::ServerOps;
 use crate::common::import::{ImportItem, ImportReport, Importer, OtherProfile};
@@ -40,7 +40,7 @@ use tauri::{AppHandle, Manager};
 
 pub const COMMUNITY: &str = "valheim";
 
-pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", workshop: None, community: Some(COMMUNITY), nexus: Some(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID }), curseforge: None };
+pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", community: Some(COMMUNITY), sources: &[SourceDef::Nexus(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID })] };
 
 pub struct Valheim;
 
@@ -144,8 +144,12 @@ impl Game for Valheim {
         let st = app.state::<ValheimState>();
         let all = st.indexes();
         let mut out: Vec<Arc<dyn ModSource>> = all.iter().map(|i| Arc::new(IndexSource::new(i.clone(), all.clone(), st.data_dir.clone())) as Arc<dyn ModSource>).collect();
-        out.extend(crate::sources::shared(&DEF, app));
+        out.extend(crate::sources::shared(&DEF, app, &self.sources_off(app)));
         out
+    }
+
+    fn sources_off(&self, app: &AppHandle) -> Vec<String> {
+        app.state::<ValheimState>().settings().disabled_sources.clone()
     }
 }
 

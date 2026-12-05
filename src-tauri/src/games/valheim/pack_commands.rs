@@ -149,6 +149,7 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
 
     let sources = st.sources();
     let indexes = st.indexes();
+    let nexus_off = st.settings().disabled_sources.iter().any(|s| s == NEXUS);
     let mut requests: Vec<Request> = Vec::new();
     let mut from_nexus: Vec<&PackMod> = Vec::new();
     let mut removals: Vec<&str> = Vec::new();
@@ -158,6 +159,11 @@ fn apply(st: &ValheimState, id: &str, remote: &Remote, choices: Option<&HashMap<
             continue;
         }
         let (Some(v), Some(&m)) = (&c.version, r.get(&c.key)) else { continue };
+        if m.source == NEXUS && nexus_off {
+            report.problems.push(format!("{}: its mod source is turned off", m.label()));
+            failed_mods.insert(c.key.clone());
+            continue;
+        }
         if m.source == NEXUS {
             from_nexus.push(m);
             continue;
@@ -537,6 +543,29 @@ mod tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(mods(&st, &id), [m("Me-Pack", "2.0.0", true), m("O-A", "2.0.0", true), m("O-C", "1.0.0", true), m("denikson-BepInExPack_Valheim", "5.4.0", true)]);
         assert_eq!(fs::read_to_string(&cfg_path).unwrap(), r2.2);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_packs_nexus_mods_wait_while_nexus_is_off() {
+        let root = std::env::temp_dir().join(format!("strata-pack-nexus-off-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let st = ValheimState::new(&root);
+        let mut s = st.settings().clone();
+        s.disabled_sources = vec!["thunderstore".into(), "hexium".into(), NEXUS.into()];
+        s.sources = vec![source()];
+        st.save_settings(s).unwrap();
+        let noop = |_: &str, _: &'static str, _: u64, _: Option<u64>| {};
+        let r1 = ("1.0.0", vec!["denikson-BepInExPack_Valheim-5.4.0", "O-A-1.0.0"], "[G]\nA = 1\n");
+        st.set_index(listing(&st, std::slice::from_ref(&r1)));
+        let (id, _) = subscribe(&st, Origin::Package { source: "test".into(), full_name: "Me-Pack".into() }, "Packed", &noop).unwrap();
+
+        let p = profile::load(&st.data_dir, &id).unwrap();
+        let mut remote = fetch_remote(&st, &p.header.modpack.as_ref().unwrap().origin, "1.0.0").unwrap();
+        remote.definition.mods.push(PackMod { source: NEXUS.into(), name: "Quick_Slots".into(), version: "3.2.2".into(), enabled: true, display_name: Some("Quick Slots".into()), mod_id: Some(92), file_id: Some(28732) });
+        let report = apply(&st, &id, &remote, None, &noop).unwrap();
+        assert_eq!(report.problems, ["Quick Slots: its mod source is turned off"]);
+        assert!(report.pending.is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
-import { api } from "../api";
+import { api, type SharedSource } from "../api";
 import { useShell } from "../shell/store";
 import { gameUi } from "../games/registry";
 import { AppearanceSettings } from "../components/AppearanceSettings";
@@ -56,16 +56,59 @@ export function PathField(props: { label: string; value: string | null | undefin
   );
 }
 
+const SHARED: Record<SharedSource, { name: string; site: string; help: string }> = {
+  workshop: { name: "Steam Workshop", site: "steamcommunity.com", help: "Browse and subscribe on the Workshop page; Steam downloads what you subscribe to." },
+  nexus: { name: "Nexus Mods", site: "nexusmods.com", help: "Browse, install and update mods from Nexus Mods." },
+  curseforge: { name: "CurseForge", site: "curseforge.com", help: "Browse and install mods from CurseForge." },
+};
+
+/** A mod source in the Mod sources section, with its switch. */
+export function SourceRow(props: { name: string; address: string; note: ReactNode; on: boolean; setOn: (on: boolean) => void; children?: ReactNode }) {
+  return (
+    <div className="source-item">
+      <label className="check grow">
+        <input type="checkbox" checked={props.on} onChange={(e) => props.setOn(e.target.checked)} />
+        <div>
+          <div>
+            <b>{props.name}</b>{" "}
+            <span className="faint mono" style={{ fontSize: 11.5 }}>
+              {props.address}
+            </span>
+          </div>
+          <div className="faint" style={{ fontSize: 12 }}>
+            {props.note}
+          </div>
+        </div>
+      </label>
+      {props.children}
+    </div>
+  );
+}
+
+export function toggleSource<S extends { disabledSources: string[] }>(draft: S, id: string, on: boolean): S {
+  return { ...draft, disabledSources: on ? draft.disabledSources.filter((x) => x !== id) : [...draft.disabledSources, id] };
+}
+
 /** The game's settings, edited as a draft and saved together, then the app's own. */
 export function SettingsPage() {
   const game = useShell((s) => s.game);
-  const info = useShell((s) => s.games.find((g) => g.id === s.game));
+  const games = useShell((s) => s.games);
+  const info = games.find((g) => g.id === game);
   const settings = gameUi(game).settings;
   const saved = settings.useSaved();
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
   if (!draft || !saved) return null;
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const used = info?.sources ?? [];
+  const on = (id: SharedSource) => used.includes(id) && !draft.disabledSources.includes(id);
+  const sharedWith = (id: SharedSource) => {
+    const others = games.filter((g) => g.id !== game && g.sources.includes(id)).map((g) => g.name);
+    return others.length ? `shared with ${others.join(", ")}` : undefined;
+  };
+  const shared = used.map((id) => (
+    <SourceRow key={id} name={SHARED[id].name} address={SHARED[id].site} note={SHARED[id].help} on={on(id)} setOn={(v) => setDraft(toggleSource(draft, id, v))} />
+  ));
 
   return (
     <>
@@ -84,8 +127,17 @@ export function SettingsPage() {
         <div className="page-narrow">
           <AppearanceSettings />
           <settings.Sections draft={draft} set={setDraft} />
-          {info?.nexus && <NexusSettings />}
-          <CurseForgeSettings />
+          <SettingsSection title="Mod sources">
+            {settings.Sources ? (
+              <settings.Sources draft={draft} set={setDraft} shared={shared} />
+            ) : (
+              <div className="source-list" style={{ margin: "12px 0" }}>
+                {shared}
+              </div>
+            )}
+          </SettingsSection>
+          {on("nexus") && <NexusSettings note={sharedWith("nexus")} />}
+          {on("curseforge") && <CurseForgeSettings note={sharedWith("curseforge")} />}
           {settings.steamcmd && <SteamCmdSettings purpose={settings.steamcmd.purpose} onChange={settings.steamcmd.onChange} />}
         </div>
       </div>

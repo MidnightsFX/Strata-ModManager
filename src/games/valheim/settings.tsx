@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, FolderPlus, Loader2, Plus, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { api, errorText } from "../../api";
 import { formatBytes, timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
-import { PathField, SettingsSection } from "../../pages/Settings";
+import { PathField, SettingsSection, SourceRow, toggleSource } from "../../pages/Settings";
 import type { SettingsUi } from "../registry";
 import { useValheim } from "./store";
 import { sourceId, vh, type VSettings } from "./api";
@@ -13,13 +13,9 @@ import { LaunchDialog } from "./LaunchDialog";
 
 const shell = () => useShell.getState();
 
-function Sections({ draft, set }: { draft: VSettings; set: (s: VSettings) => void }) {
+function Sources({ draft, set, shared }: { draft: VSettings; set: (s: VSettings) => void; shared: ReactNode }) {
   const v = useValheim();
-  const [defaults, setDefaults] = useState(false);
   const [adding, setAdding] = useState<{ name: string; base: string; community: string; testing: boolean; result: string | null; ok: boolean } | null>(null);
-  const env = v.env;
-
-  const toggleSource = (id: string, on: boolean) => set({ ...draft, disabledSources: on ? draft.disabledSources.filter((x) => x !== id) : [...draft.disabledSources, id] });
 
   const testAndAdd = async () => {
     if (!adding) return;
@@ -34,6 +30,92 @@ function Sections({ draft, set }: { draft: VSettings; set: (s: VSettings) => voi
       setAdding({ ...adding, testing: false, result: errorText(e), ok: false });
     }
   };
+
+  const sources = [...v.sources, ...draft.sources.filter((d) => !v.sources.some((x) => x.id === d.id)).map((d) => ({ ...d, custom: true, enabled: true, packages: 0, fetched: 0, loading: false, error: null }))].filter(
+    (s) => !s.custom || draft.sources.some((d) => d.id === s.id),
+  );
+
+  return (
+    <>
+      <div className="source-list" style={{ marginTop: 12 }}>
+        {sources.map((s) => (
+          <SourceRow
+            key={s.id}
+            name={s.name}
+            address={s.listingUrl}
+            on={!draft.disabledSources.includes(s.id)}
+            setOn={(on) => set(toggleSource(draft, s.id, on))}
+            note={
+              <>
+                {s.loading ? "Loading…" : s.packages ? `${s.packages.toLocaleString()} package${s.packages === 1 ? "" : "s"}, checked ${timeAgo(s.fetched)}` : s.enabled ? "Not loaded" : "Off"}
+                {s.error && <span className="sev-warning"> · {s.error}</span>}
+              </>
+            }
+          >
+            {s.loading && <Loader2 size={14} className="spin faint" />}
+            {s.custom && (
+              <button
+                className="btn ghost icon small"
+                title="Remove this source"
+                onClick={() => set({ ...draft, sources: draft.sources.filter((x) => x.id !== s.id), disabledSources: draft.disabledSources.filter((x) => x !== s.id) })}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </SourceRow>
+        ))}
+        {shared}
+      </div>
+      {adding && (
+        <div className="add-source">
+          <div className="form-grid">
+            <label>Name</label>
+            <input className="input" placeholder="e.g. Our server" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} />
+            <label>Address</label>
+            <input className="input mono" placeholder="https://mods.example.com" value={adding.base} onChange={(e) => setAdding({ ...adding, base: e.target.value })} />
+            <label>Community</label>
+            <input className="input mono" placeholder="valheim" value={adding.community} onChange={(e) => setAdding({ ...adding, community: e.target.value })} />
+          </div>
+          <div className="field-help">Any server with Thunderstore's package API, such as a Strata Mod Host server. Plain http works only for one on this machine.</div>
+          {adding.result && <div className={adding.ok ? "sev-ok" : "sev-warning"}>{adding.result}</div>}
+          <div className="row">
+            <button className="btn primary" disabled={!adding.base.trim() || adding.testing} onClick={testAndAdd}>
+              {adding.testing ? <Loader2 size={14} className="spin" /> : null} Check and add
+            </button>
+            <button className="btn ghost" onClick={() => setAdding(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn" onClick={() => v.refreshSources(true)}>
+          <RefreshCw size={14} /> Fetch the latest lists
+        </button>
+        {!adding && (
+          <button className="btn" onClick={() => setAdding({ name: "", base: "", community: "valheim", testing: false, result: null, ok: false })}>
+            <Plus size={14} /> Add a source…
+          </button>
+        )}
+      </div>
+      <div style={{ margin: "12px 0" }}>
+        <label className="check">
+          <input type="checkbox" checked={draft.showDeprecated} onChange={(e) => set({ ...draft, showDeprecated: e.target.checked })} />
+          <span>Show deprecated mods when browsing</span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={draft.showNsfw} onChange={(e) => set({ ...draft, showNsfw: e.target.checked })} />
+          <span>Show mods marked NSFW when browsing</span>
+        </label>
+      </div>
+    </>
+  );
+}
+
+function Sections({ draft, set }: { draft: VSettings; set: (s: VSettings) => void }) {
+  const v = useValheim();
+  const [defaults, setDefaults] = useState(false);
+  const env = v.env;
 
   const addFolder = async () => {
     const picked = await openDialog({ directory: true, multiple: false, title: "A folder with your mod projects or builds" });
@@ -55,10 +137,6 @@ function Sections({ draft, set }: { draft: VSettings; set: (s: VSettings) => voi
     const r = await shell().run("Restoring…", () => vh.restoreVanilla());
     if (r) shell().toast("success", r.length ? `Removed ${r.length} files from the game folder.` : "The game folder had nothing from this app.");
   };
-
-  const sources = [...v.sources, ...draft.sources.filter((d) => !v.sources.some((x) => x.id === d.id)).map((d) => ({ ...d, custom: true, enabled: true, packages: 0, fetched: 0, loading: false, error: null }))].filter(
-    (s) => !s.custom || draft.sources.some((d) => d.id === s.id),
-  );
 
   return (
     <>
@@ -102,82 +180,6 @@ function Sections({ draft, set }: { draft: VSettings; set: (s: VSettings) => voi
               To load a profile, its BepInEx loader (winhttp.dll and doorstop files) is copied into the game folder at launch. They do nothing unless a profile is launched.
             </div>
           </div>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="Mod sources">
-        <div className="source-list" style={{ marginTop: 12 }}>
-          {sources.map((s) => (
-            <div key={s.id} className="source-item">
-              <label className="check grow">
-                <input type="checkbox" checked={!draft.disabledSources.includes(s.id)} onChange={(e) => toggleSource(s.id, e.target.checked)} />
-                <div>
-                  <div>
-                    <b>{s.name}</b>{" "}
-                    <span className="faint mono" style={{ fontSize: 11.5 }}>
-                      {s.listingUrl}
-                    </span>
-                  </div>
-                  <div className="faint" style={{ fontSize: 12 }}>
-                    {s.loading ? "Loading…" : s.packages ? `${s.packages.toLocaleString()} package${s.packages === 1 ? "" : "s"}, checked ${timeAgo(s.fetched)}` : s.enabled ? "Not loaded" : "Off"}
-                    {s.error && <span className="sev-warning"> · {s.error}</span>}
-                  </div>
-                </div>
-              </label>
-              {s.loading && <Loader2 size={14} className="spin faint" />}
-              {s.custom && (
-                <button
-                  className="btn ghost icon small"
-                  title="Remove this source"
-                  onClick={() => set({ ...draft, sources: draft.sources.filter((x) => x.id !== s.id), disabledSources: draft.disabledSources.filter((x) => x !== s.id) })}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-        {adding && (
-          <div className="add-source">
-            <div className="form-grid">
-              <label>Name</label>
-              <input className="input" placeholder="e.g. Our server" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} />
-              <label>Address</label>
-              <input className="input mono" placeholder="https://mods.example.com" value={adding.base} onChange={(e) => setAdding({ ...adding, base: e.target.value })} />
-              <label>Community</label>
-              <input className="input mono" placeholder="valheim" value={adding.community} onChange={(e) => setAdding({ ...adding, community: e.target.value })} />
-            </div>
-            <div className="field-help">Any server with Thunderstore's package API, such as a Strata Mod Host server. Plain http works only for one on this machine.</div>
-            {adding.result && <div className={adding.ok ? "sev-ok" : "sev-warning"}>{adding.result}</div>}
-            <div className="row">
-              <button className="btn primary" disabled={!adding.base.trim() || adding.testing} onClick={testAndAdd}>
-                {adding.testing ? <Loader2 size={14} className="spin" /> : null} Check and add
-              </button>
-              <button className="btn ghost" onClick={() => setAdding(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="row" style={{ marginTop: 8 }}>
-          <button className="btn" onClick={() => v.refreshSources(true)}>
-            <RefreshCw size={14} /> Fetch the latest lists
-          </button>
-          {!adding && (
-            <button className="btn" onClick={() => setAdding({ name: "", base: "", community: "valheim", testing: false, result: null, ok: false })}>
-              <Plus size={14} /> Add a source…
-            </button>
-          )}
-        </div>
-        <div style={{ margin: "12px 0" }}>
-          <label className="check">
-            <input type="checkbox" checked={draft.showDeprecated} onChange={(e) => set({ ...draft, showDeprecated: e.target.checked })} />
-            <span>Show deprecated mods when browsing</span>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={draft.showNsfw} onChange={(e) => set({ ...draft, showNsfw: e.target.checked })} />
-            <span>Show mods marked NSFW when browsing</span>
-          </label>
         </div>
       </SettingsSection>
 
@@ -233,5 +235,6 @@ export const settingsUi: SettingsUi<VSettings> = {
   useSaved: () => useValheim((s) => s.settings),
   save: (draft) => useValheim.getState().saveSettings(draft),
   Sections,
+  Sources,
   steamcmd: { purpose: "installs and updates the dedicated server." },
 };

@@ -17,7 +17,7 @@ pub mod scan;
 pub mod settings;
 pub mod sorter;
 
-use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched};
+use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, SourceDef};
 use crate::common::mods::Issue;
 use crate::common::order::{LoadOrder, SortResult};
 use crate::common::profiles::NewProfile;
@@ -26,7 +26,7 @@ use commands::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", workshop: Some(game::APP_ID), community: None, nexus: None, curseforge: None };
+pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", community: None, sources: &[SourceDef::Workshop(game::APP_ID)] };
 
 pub struct RimWorld;
 
@@ -92,6 +92,10 @@ impl Game for RimWorld {
 
     fn workshop_dir(&self, app: &AppHandle) -> Option<PathBuf> {
         app.state::<AppState>().lock().env.workshop_dir()
+    }
+
+    fn sources_off(&self, app: &AppHandle) -> Vec<String> {
+        app.state::<AppState>().lock().settings.disabled_sources.clone()
     }
 
     fn load_order(&self) -> Option<&dyn LoadOrder> {

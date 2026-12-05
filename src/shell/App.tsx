@@ -9,7 +9,7 @@ import { useShell } from "./store";
 import { Sidebar } from "./Sidebar";
 import { ImportWelcome } from "./ImportWelcome";
 import { Busy, ContextMenuHost, DialogHost, Toasts } from "../components/ui";
-import { GAMES, gameUi, switchGame, type GameUi } from "../games/registry";
+import { GAMES, gameUi, switchGame, usePages, type GameUi } from "../games/registry";
 import { PlanDialogHost } from "../mods/PlanDialog";
 import { PendingHost } from "../mods/PendingDialog";
 
@@ -94,6 +94,7 @@ export default function App() {
 function GameMain({ ui }: { ui: GameUi }) {
   const { ready, error } = ui.useLoaded();
   const view = useShell((s) => s.view);
+  const pages = usePages(ui);
 
   useEffect(() => {
     if (!ready && !error) ui.load();
@@ -122,7 +123,7 @@ function GameMain({ ui }: { ui: GameUi }) {
     );
   }
   if (!ready) return <Loading text={ui.loadingText} inline />;
-  const { Component } = ui.pages.find((p) => p.id === view) ?? ui.pages[0];
+  const { Component } = pages.find((p) => p.id === view) ?? pages[0];
   const Hosts = ui.Hosts;
   return (
     <>

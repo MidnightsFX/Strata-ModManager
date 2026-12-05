@@ -8,7 +8,7 @@ import { SettingsSection } from "../pages/Settings";
 const KEY_PAGE = "https://console.curseforge.com/";
 
 /** The CurseForge API key, which every game on CurseForge shares. */
-export function CurseForgeSettings() {
+export function CurseForgeSettings({ note }: { note?: string }) {
   const shell = useShell();
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [key, setKey] = useState("");
@@ -37,7 +37,7 @@ export function CurseForgeSettings() {
   };
 
   return (
-    <SettingsSection title="CurseForge" note="every game">
+    <SettingsSection title="CurseForge" note={note}>
       <div className="field">
         <div className="field-label">API key</div>
         <div className="col" style={{ gap: 4 }}>

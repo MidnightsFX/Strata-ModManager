@@ -23,7 +23,7 @@ fn target(app: &AppHandle, game: &GameId) -> Res<Target> {
     let games = app.state::<Games>();
     let g = games.get(game.as_str())?;
     let def = g.def();
-    let app_id = def.workshop.ok_or_else(|| format!("Strata does not manage Steam Workshop items for {}.", def.name))?;
+    let app_id = def.workshop().ok_or_else(|| format!("Strata does not manage Steam Workshop items for {}.", def.name))?;
     Ok(Target { app_id, workshop_dir: g.workshop_dir(app) })
 }
 

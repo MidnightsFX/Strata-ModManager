@@ -83,6 +83,8 @@ export interface Settings {
   applyOnSave: boolean;
   /** Lowercase package id → the game version its "not marked for this version" warning was dismissed for. */
   versionWarningsDismissed: Record<string, string>;
+  /** Mod sources turned off, by id. */
+  disabledSources: string[];
 }
 
 export interface RulesInfo {
