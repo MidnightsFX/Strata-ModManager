@@ -6,6 +6,7 @@ import { useShell } from "../shell/store";
 import { useUnsaved } from "../shell/unsaved";
 import { gameUi } from "../games/registry";
 import { AppearanceSettings } from "../components/AppearanceSettings";
+import { GamesSettings } from "../components/GamesSettings";
 import { NexusSettings } from "../components/NexusSettings";
 import { CurseForgeSettings } from "../components/CurseForgeSettings";
 import { SteamCmdSettings } from "../components/SteamCmdSettings";
@@ -131,6 +132,7 @@ export function SettingsPage() {
       <div className="page">
         <div className="page-narrow">
           <AppearanceSettings />
+          <GamesSettings />
           <settings.Sections draft={draft} set={setDraft} />
           <SettingsSection title="Mod sources">
             {settings.Sources ? (

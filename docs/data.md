@@ -8,6 +8,11 @@
 - Minecraft: the launcher's installations file is only changed while the launcher is closed, and
   only Strata's own installations in it. Fabric and Quilt version files go into
   `.minecraft\versions` as their installers would write them.
+- Skyrim: the profile in use goes into the game folder as hard links or copies, each recorded in
+  `deployed.json`. A game file a mod replaces is kept as `<file>.strata-original` and put back when
+  the mod goes. A file Strata put there that someone changed since is left alone, and nothing in
+  the game folder changes while the game runs. `plugins.txt` (and the original game's
+  `loadorder.txt`) are written whole, as the game writes them.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
   instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
 - Valheim: files are only ever copied into the game or server folder at launch, each recorded with
@@ -42,7 +47,7 @@
 `%APPDATA%\strata.modmanager\`:
 
 ```
-app.json                                the game shown, the nxm:// link handler, SteamCMD's path, imports already offered
+app.json                                the game shown, games turned off, whether the first-start setup ran, the nxm:// link handler, SteamCMD's path, imports already offered
 modhost-accounts.json                   the Strata Mod Host servers you signed in to (the tokens are in Credential Manager)
 modhost-servers.json                    the Strata Mod Host servers in Settings
 <game>\modpacks\                        modpack versions and their settings files, as downloaded or published
@@ -65,12 +70,22 @@ conan\server.json                       the dedicated server the app started
 conan\dedicated-server\                 the dedicated server, when the app installed it with SteamCMD
 minecraft\settings.json                 settings
 minecraft\profiles\<id>\                one game folder per profile (profile.json, mods, packs, worlds, options)
+skyrimse\settings.json                  settings (skyrim\ for the original game, the same files)
+skyrimse\profiles\<id>\profile.json     the profile's mods in order and its plugin load order
+skyrimse\mods.json                      every installed mod: its source, version and installer choices
+skyrimse\mods\<mod>\                    the installed mods, once each (Settings → Mods folder moves them)
+skyrimse\mods\.downloads\               the archives mods came from, for reinstalls; deleted with the last mod using them
+skyrimse\deployed.json                  the files put in the game folder, and what they replaced
+loot\, loot.json                        LOOT, when set up by the app, and the LOOT.exe you chose instead
+loot-data\                              that LOOT's settings, masterlists and log, apart from a LOOT you run yourself
 ```
 
 Off Windows, the Nexus Mods and CurseForge keys are kept in `nexus-key` and `curseforge-key`
 there, readable only by you.
 
-Set `STRATA_DATA_DIR` to use another folder, which is handy for testing. The appearance settings
+Set `STRATA_DATA_DIR` to use another folder, which is handy for testing. A folder without
+`app.json` counts as a new install and opens on the first-start setup; an `app.json` holding
+`{"onboarded": true}` skips it. The appearance settings
 and the widths of the details panes are kept by the webview instead, under
 `%LOCALAPPDATA%\strata.modmanager\EBWebView`, so the colours are known before the first screen
 is drawn.

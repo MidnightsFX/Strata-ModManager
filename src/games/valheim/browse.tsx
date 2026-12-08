@@ -3,19 +3,26 @@ import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
 import { api, errorText, type SourceMod } from "../../api";
-import { formatBytes, formatDate, timeAgo } from "../../format";
+import { formatBytes, formatCount, formatDate, timeAgo } from "../../format";
 import { confirmAction, prompt, SplitPanes } from "../../components/ui";
 import { installedPackage, useValheim, useValheimMods } from "./store";
 import { usePacks } from "../../modpacks/follow";
 import { packageName } from "../../format";
 import { compareVersions } from "../../mods/store";
-import { formatCount, SOURCE_SHORT, vh, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
+import { SOURCE_SHORT, vh, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
 import { InstalledChip, Markdown, ModIcon, RowAction } from "../../components/parts";
-import { NexusBrowse } from "./NexusBrowse";
+import { nexusBrowse } from "../../mods/NexusBrowse";
 import { useAppearance } from "../../appearance";
 import type { BrowseTab, BrowseUi } from "../registry";
 
 const PAGE = 60;
+const nexus = nexusBrowse({
+  game: "valheim",
+  search: vh.nexusSearch,
+  adult: () => !!useValheim.getState().settings?.showNsfw,
+  useScan: () => useValheimMods((s) => s.scan),
+  install: (modId, fileId) => void useValheim.getState().installNexus(modId, fileId),
+});
 const ROW = 66;
 
 interface BrowseState {
@@ -105,7 +112,7 @@ function useTabs(): BrowseTab[] {
         ),
         Panel: IndexBrowse,
       })),
-    { id: "nexus", label: "Nexus Mods", source: "nexus", Panel: NexusBrowse },
+    { id: "nexus", label: "Nexus Mods", source: "nexus", Panel: nexus.Panel },
   ];
 }
 

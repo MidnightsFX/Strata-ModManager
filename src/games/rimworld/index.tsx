@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Boxes, Compass, Layers, Rocket, Save, Settings2, SlidersHorizontal, Users } from "lucide-react";
+import { Boxes, Compass, Layers, Save, Settings2, SlidersHorizontal, Users } from "lucide-react";
+import logo from "../../assets/games/rimworld.png";
 import type { GameUi, ModpacksUi, SidebarParts } from "../registry";
 import { summarize, type Summary } from "../../shell/summary";
 import { entryItem, useRimWorld } from "./store";
@@ -45,7 +46,8 @@ const modpacks: ModpacksUi = {
 
 export const rimworld: GameUi = {
   id: "rimworld",
-  Icon: Rocket,
+  logo,
+  about: "Steam Workshop mods in a load order Strata sorts and checks, with your saves' mod lists.",
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: OrderedModsPage },
     { id: "saves", label: "Saves", icon: <Save size={16} />, Component: SavesView },

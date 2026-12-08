@@ -1,6 +1,7 @@
 //! What belongs to the app rather than to one game: which game is active, the games found on
-//! this machine, links handed to the app (nxm:// from Nexus Mods, strata:// from mod servers),
-//! and imports from other mod managers.
+//! this machine and which of them the user turned off, the welcome setup of a new install, links
+//! handed to the app (nxm:// from Nexus Mods, strata:// from mod servers), and imports from other
+//! mod managers.
 
 use crate::common::game::{GameDef, GameId, Games};
 use crate::common::import::{ImportItem, ImportReport, OtherProfile};
@@ -26,6 +27,22 @@ pub struct AppSettings {
     pub import_prompt_off: bool,
     /// A SteamCMD program the user chose; otherwise the copy the app sets up is used.
     pub steamcmd_path: Option<String>,
+    /// Games the user turned off: they leave the game strip, and links and imports pass them by.
+    pub disabled_games: Vec<GameId>,
+    /// The welcome setup was finished or skipped. Settings saved before the setup existed lack
+    /// it and count as done, so only a new install (no `app.json` yet) shows the setup.
+    #[serde(default = "yes")]
+    pub onboarded: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl AppSettings {
+    pub fn game_on(&self, id: &GameId) -> bool {
+        !self.disabled_games.contains(id)
+    }
 }
 
 pub struct Shared {
@@ -103,6 +120,17 @@ fn route(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Result<Opti
     }
 }
 
+/// Who opens a link, as `route` says, unless that game is turned off.
+fn route_on(games: &[&GameDef], link: &str, s: &AppSettings) -> Result<Option<GameId>, String> {
+    match route(games, link, s.active_game.as_ref())? {
+        Some(game) if !s.game_on(&game) => {
+            let name = games.iter().find(|g| g.id == game.as_str()).map_or(game.as_str(), |g| g.name);
+            Err(format!("{name} is turned off. Run the setup again from Settings → Games to turn it on."))
+        }
+        game => Ok(game),
+    }
+}
+
 /// Queues the links among a command line's arguments for whoever opens them, makes the last
 /// game one's game active, and tells the UI (the game, or null for the app's own links).
 pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
@@ -111,7 +139,7 @@ pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
     let mut s = shared.settings().clone();
     let (mut any, mut last) = (false, None);
     for link in args.iter().filter(|a| is_nxm(a) || crate::sources::is_source_link(a)) {
-        let (game, problem) = match route(&games, link, s.active_game.as_ref()) {
+        let (game, problem) = match route_on(&games, link, &s) {
             Ok(game) => (game, None),
             Err(problem) => (None, Some(problem)),
         };
@@ -162,6 +190,8 @@ pub struct GameInfo {
     sources: Vec<&'static str>,
     /// The Steam app whose Workshop holds its mods.
     workshop: Option<u32>,
+    /// Not turned off by the user.
+    enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -170,33 +200,84 @@ pub struct AppInfo {
     active: GameId,
     games: Vec<GameInfo>,
     version: String,
+    /// The welcome setup should show: the app has not run before.
+    onboarding: bool,
+}
+
+/// The game to show: the one chosen while it is on, else the first installed game that is on,
+/// else the first that is on.
+fn active_of(games: &[GameInfo], chosen: Option<&GameId>) -> Option<GameId> {
+    let on = || games.iter().filter(|g| g.enabled);
+    on().find(|g| Some(&g.id) == chosen).or_else(|| on().find(|g| g.installed)).or_else(|| on().next()).map(|g| g.id.clone())
 }
 
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
     blocking(move || {
+        let s = app.state::<Shared>().settings().clone();
         let games: Vec<GameInfo> = app
             .state::<Games>()
             .iter()
             .map(|g| {
                 let found = g.detect(&app);
                 let def = g.def();
-                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, sources: def.sources.iter().map(|s| s.id()).collect(), workshop: def.workshop() }
+                let id = GameId::from(def.id);
+                let enabled = s.game_on(&id);
+                GameInfo { id, name: def.name, installed: found.installed, dir: found.dir, sources: def.sources.iter().map(|s| s.id()).collect(), workshop: def.workshop(), enabled }
             })
             .collect();
-        let chosen = app.state::<Shared>().settings().active_game.clone().filter(|id| games.iter().any(|g| g.id == *id));
-        let active = chosen.or_else(|| games.iter().find(|g| g.installed).or(games.first()).map(|g| g.id.clone())).ok_or("Strata knows no games.")?;
-        Ok(AppInfo { active, games, version: app.package_info().version.to_string() })
+        let active = active_of(&games, s.active_game.as_ref()).ok_or("Strata knows no games.")?;
+        Ok(AppInfo { active, games, version: app.package_info().version.to_string(), onboarding: !s.onboarded })
     })
     .await
 }
 
 #[tauri::command]
 pub async fn set_active_game(app: AppHandle, game: GameId) -> Res<()> {
-    app.state::<Games>().get(game.as_str())?;
+    let name = app.state::<Games>().get(game.as_str())?.def().name;
     let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
+    if !s.game_on(&game) {
+        return Err(format!("{name} is turned off. Run the setup again from Settings → Games to turn it on."));
+    }
     s.active_game = Some(game);
+    shared.save(s)
+}
+
+/// The games to turn off, known ones only and each once; Err when none would stay on.
+fn games_off(all: &[&str], disabled: Vec<GameId>) -> Res<Vec<GameId>> {
+    let mut off: Vec<GameId> = Vec::new();
+    for id in disabled.into_iter().filter(|id| all.contains(&id.as_str())) {
+        if !off.contains(&id) {
+            off.push(id);
+        }
+    }
+    if off.len() >= all.len() {
+        return Err("Keep at least one game turned on.".into());
+    }
+    Ok(off)
+}
+
+/// Turns the games `disabled` off and every other game on. A game turned off stops being the
+/// one shown; `app_info` picks another.
+#[tauri::command]
+pub async fn app_set_games(app: AppHandle, disabled: Vec<GameId>) -> Res<()> {
+    let all: Vec<&str> = app.state::<Games>().iter().map(|g| g.def().id).collect();
+    let off = games_off(&all, disabled)?;
+    let shared = app.state::<Shared>();
+    let mut s = shared.settings().clone();
+    if s.active_game.as_ref().is_some_and(|g| off.contains(g)) {
+        s.active_game = None;
+    }
+    s.disabled_games = off;
+    shared.save(s)
+}
+
+/// The welcome setup was finished or skipped: it no longer shows at start-up.
+#[tauri::command]
+pub async fn app_onboarding_done(shared: State<'_, Shared>) -> Res<()> {
+    let mut s = shared.settings().clone();
+    s.onboarded = true;
     shared.save(s)
 }
 
@@ -296,8 +377,8 @@ pub struct ImportCandidate {
     profile: OtherProfile,
 }
 
-/// Other mod managers' profiles that have not been imported, for every game that has any.
-/// With `new_only`, only those the start-up dialog has not offered yet, and none after the
+/// Other mod managers' profiles that have not been imported, for every game that is on and has
+/// any. With `new_only`, only those the start-up dialog has not offered yet, and none after the
 /// user said not to ask again.
 #[tauri::command]
 pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<ImportCandidate>> {
@@ -307,7 +388,7 @@ pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<Im
             return Ok(vec![]);
         }
         let mut out = Vec::new();
-        for g in app.state::<Games>().iter() {
+        for g in app.state::<Games>().iter().filter(|g| s.game_on(&g.def().id.into())) {
             let Some(importer) = g.importer() else { continue };
             let new = importer.candidates(&app).into_iter().filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()));
             out.extend(new.map(|profile| ImportCandidate { game: g.def().id.into(), game_name: g.def().name, profile }));
@@ -387,8 +468,54 @@ mod tests {
         assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=valheim&owner=T&name=P"), Ok(Some("valheim".into())));
         assert_eq!(at("strata://add-source?url=https%3A%2F%2Fmods.example&community=lethal-company"), Ok(Some("valheim".into())));
         assert_eq!(at("strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b"), Ok(None));
-        assert_eq!(at("nxm://skyrim/mods/1/files/2"), Err("Strata does not manage skyrim mods from Nexus Mods.".into()));
+        assert_eq!(at("nxm://fallout4/mods/1/files/2"), Err("Strata does not manage fallout4 mods from Nexus Mods.".into()));
+        let both = [&crate::games::skyrim::DEF_LE, &crate::games::skyrim::DEF_SE];
+        assert_eq!(route(&both, "nxm://skyrimspecialedition/mods/1/files/2", None), Ok(Some("skyrimse".into())));
+        assert_eq!(route(&both, "nxm://skyrim/mods/1/files/2", None), Ok(Some("skyrim".into())));
         assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=lethal-company&owner=T&name=P"), Err("Strata does not follow modpacks for lethal-company.".into()));
         assert_eq!(route(&[&crate::games::rimworld::DEF], "strata://add-source?url=https%3A%2F%2Fmods.example&community=valheim", None), Err("No game in Strata takes mod sources.".into()));
+    }
+
+    #[test]
+    fn a_game_turned_off_opens_no_links() {
+        let games = [&crate::games::rimworld::DEF, &crate::games::valheim::DEF];
+        let s = AppSettings { disabled_games: vec!["valheim".into()], ..Default::default() };
+        assert_eq!(route_on(&games, "nxm://valheim/mods/1/files/2", &s), Err("Valheim is turned off. Run the setup again from Settings → Games to turn it on.".into()));
+        assert_eq!(route_on(&games, "strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b", &s), Ok(None));
+        assert_eq!(route_on(&games, "nxm://valheim/mods/1/files/2", &AppSettings::default()), Ok(Some("valheim".into())));
+    }
+
+    #[test]
+    fn only_a_new_install_gets_the_welcome_setup() {
+        assert!(!AppSettings::default().onboarded);
+        assert!(serde_json::from_str::<AppSettings>(r#"{"activeGame":"valheim"}"#).unwrap().onboarded);
+        assert!(!serde_json::from_str::<AppSettings>(r#"{"onboarded":false}"#).unwrap().onboarded);
+        let dir = std::env::temp_dir().join(format!("strata-onboarding-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!Shared::new(dir.clone()).settings().onboarded);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn info(id: &'static str, installed: bool, enabled: bool) -> GameInfo {
+        GameInfo { id: id.into(), name: id, installed, dir: None, sources: vec![], workshop: None, enabled }
+    }
+
+    #[test]
+    fn the_game_shown_is_one_that_is_on() {
+        let games = [info("rimworld", false, true), info("valheim", true, false), info("conan", true, true)];
+        let at = |chosen: Option<&str>| active_of(&games, chosen.map(GameId::from).as_ref()).map(|g| g.to_string());
+        assert_eq!(at(Some("rimworld")).as_deref(), Some("rimworld"));
+        assert_eq!(at(Some("valheim")).as_deref(), Some("conan"));
+        assert_eq!(at(None).as_deref(), Some("conan"));
+        assert_eq!(active_of(&[info("rimworld", false, true), info("valheim", false, false)], None).map(|g| g.to_string()).as_deref(), Some("rimworld"));
+    }
+
+    #[test]
+    fn one_game_stays_on() {
+        let all = ["rimworld", "valheim", "conan"];
+        let off = |ids: &[&str]| games_off(&all, ids.iter().map(|&i| GameId::from(i)).collect()).map(|v| v.iter().map(|g| g.to_string()).collect::<Vec<_>>());
+        assert_eq!(off(&["valheim", "valheim", "skyrim"]), Ok(vec!["valheim".to_string()]));
+        assert_eq!(off(&[]), Ok(vec![]));
+        assert_eq!(off(&["rimworld", "valheim", "conan"]), Err("Keep at least one game turned on.".into()));
     }
 }

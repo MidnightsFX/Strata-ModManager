@@ -1,7 +1,7 @@
 import { Check, ChevronsUpDown, MoreHorizontal, Play, Users } from "lucide-react";
 import { useShell } from "./store";
 import { Activity, MessageLogButton } from "./Activity";
-import { SummaryBadge } from "./summary";
+import { SummaryBadge, type Summary } from "./summary";
 import { Dropdown, type MenuItem } from "../components/ui";
 import { gameUi, pageOf, usePages, type GameUi, type Page, type SidebarParts } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
@@ -72,10 +72,13 @@ function ProfileSwitch({ ui, meta, disabled }: { ui: GameUi; meta: string; disab
   );
 }
 
+function PageBadge({ use }: { use: () => Summary | null }) {
+  return <SummaryBadge summary={use()} />;
+}
+
 function NavList({ ui, pages }: { ui: GameUi; pages: Page[] }) {
   const shown = pageOf(pages, useShell((s) => s.view))?.id;
   const setView = useShell((s) => s.setView);
-  const summary = ui.useSummary();
   const running = useShell((s) => !!s.servers[ui.id]);
   return (
     <nav className="nav">
@@ -83,7 +86,7 @@ function NavList({ ui, pages }: { ui: GameUi; pages: Page[] }) {
         <button key={p.id} className={`nav-item${shown === p.id ? " active" : ""}`} onClick={() => setView(p.id)}>
           {p.icon}
           {p.label}
-          {p.id === "mods" && <SummaryBadge summary={summary} />}
+          {(p.useBadge || p.id === "mods") && <PageBadge use={p.useBadge ?? ui.useSummary} />}
           {p.id === "server" && running && <span className="nav-dot" title="The server is running" />}
         </button>
       ))}

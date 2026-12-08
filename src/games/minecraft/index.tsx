@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Blocks, Boxes, Compass, FileCog, Layers, Pickaxe, Settings2, Users } from "lucide-react";
+import { Blocks, Boxes, Compass, FileCog, Layers, Settings2, Users } from "lucide-react";
+import logo from "../../assets/games/minecraft.png";
 import { summarize, type Summary } from "../../shell/summary";
 import type { ModRef } from "../../api";
 import { BrowsePage } from "../../pages/Browse";
@@ -90,7 +91,8 @@ function keys(e: KeyboardEvent) {
 
 export const minecraft: GameUi = {
   id: "minecraft",
-  Icon: Pickaxe,
+  logo,
+  about: "Fabric, Quilt, NeoForge and Forge mods from Modrinth and CurseForge, played from the Minecraft Launcher.",
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage },

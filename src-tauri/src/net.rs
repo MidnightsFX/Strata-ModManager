@@ -8,8 +8,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-/// Package indexes run to tens of MB and some mods to hundreds; this only stops a runaway server.
+/// Package indexes run to tens of MB; this only stops a runaway server.
 const MAX_BYTES: u64 = 2 << 30;
+/// Mod downloads, which for Skyrim's texture packs run to several GB.
+const MAX_DOWNLOAD: u64 = 32 << 30;
 
 pub fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -96,7 +98,7 @@ pub fn download(url: &str, dest: &Path, mut progress: impl FnMut(u64, Option<u64
         std::fs::create_dir_all(parent).ctx(|| format!("Could not create {}", parent.display()))?;
     }
     let mut file = File::create(dest).ctx(|| format!("Could not write {}", dest.display()))?;
-    let mut reader = resp.into_reader().take(MAX_BYTES);
+    let mut reader = resp.into_reader().take(MAX_DOWNLOAD);
     let mut buf = vec![0u8; 64 * 1024];
     let (mut done, mut reported) = (0u64, 0u64);
     loop {

@@ -36,3 +36,10 @@ export function timeAgo(ts?: number | null): string {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
   return formatDate(ts);
 }
+
+/** Such as 1.2k or 34M. */
+export function formatCount(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`;
+  return String(n);
+}

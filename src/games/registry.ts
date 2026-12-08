@@ -13,6 +13,7 @@ import type { Summary } from "../shell/summary";
 import { conan } from "./conan";
 import { minecraft } from "./minecraft";
 import { rimworld } from "./rimworld";
+import { skyrim, skyrimse } from "./skyrim";
 import { valheim } from "./valheim";
 
 export interface Page {
@@ -22,6 +23,8 @@ export interface Page {
   Component: ComponentType;
   /** Shown only while this source is on. */
   source?: SharedSource;
+  /** What its badge counts, when the game's problems are on more than its Mods page. */
+  useBadge?: () => Summary | null;
 }
 
 /** What the sidebar shows of the active game. */
@@ -121,6 +124,8 @@ export interface ModFilter {
 /** What the Mods page needs from a game whose profile is an ordered list of mods. */
 export interface OrderedModsUi {
   store: OrderedStore;
+  /** What the list holds, when it is not mods. */
+  noun?: { one: string; many: string };
   /** Between "All mods" and "With problems". */
   filters: ModFilter[];
   /** More text a search finds a mod by, such as its Workshop id. */
@@ -206,8 +211,10 @@ export interface BrowseUi {
 
 export interface GameUi {
   id: GameId;
-  /** The game's button in the game strip. */
-  Icon: ComponentType<{ size?: number }>;
+  /** The game's own icon, taken from its executable, for the game strip. */
+  logo: string;
+  /** What Strata does for the game, in a line, for the welcome setup. */
+  about: string;
   /** In nav order; the first is shown the first time the game is. */
   pages: Page[];
   useLoaded: () => { ready: boolean; error: string | null };
@@ -239,7 +246,7 @@ export interface GameUi {
   reload?: () => Promise<void>;
 }
 
-export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft];
+export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];

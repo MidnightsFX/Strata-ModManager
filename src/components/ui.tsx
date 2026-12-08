@@ -197,6 +197,8 @@ export function Dropdown(props: {
   items: MenuItem[];
   align?: "left" | "right";
   up?: boolean;
+  /** Opens to the right of the button, level with its top. */
+  side?: boolean;
   block?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -205,7 +207,7 @@ export function Dropdown(props: {
   return (
     <div ref={ref} style={{ position: "relative", display: props.block ? "flex" : "inline-flex", width: props.block ? "100%" : undefined }}>
       {props.button(() => setOpen((o) => !o))}
-      {open && <DropdownPanel anchor={ref} items={props.items} align={props.align} up={props.up} onClose={close} />}
+      {open && <DropdownPanel anchor={ref} items={props.items} align={props.align} up={props.up} side={props.side} onClose={close} />}
     </div>
   );
 }
@@ -215,12 +217,13 @@ function DropdownPanel(props: {
   items: MenuItem[];
   align?: "left" | "right";
   up?: boolean;
+  side?: boolean;
   onClose: () => void;
 }) {
   useDismiss(props.anchor, props.onClose);
-  const style: React.CSSProperties = props.up ? { bottom: "calc(100% + 4px)" } : { top: "calc(100% + 4px)" };
-  if (props.align === "right") style.right = 0;
-  else style.left = 0;
+  const style: React.CSSProperties = props.side
+    ? { top: 0, left: "calc(100% + 8px)" }
+    : { ...(props.up ? { bottom: "calc(100% + 4px)" } : { top: "calc(100% + 4px)" }), ...(props.align === "right" ? { right: 0 } : { left: 0 }) };
   return (
     <div className="menu" style={style}>
       <MenuList items={props.items} onDone={props.onClose} />

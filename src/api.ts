@@ -121,7 +121,7 @@ export type {
   SteamCmdInfo,
 };
 
-export type GameId = "rimworld" | "valheim" | "conan" | "minecraft";
+export type GameId = "rimworld" | "valheim" | "conan" | "minecraft" | "skyrim" | "skyrimse";
 
 /** The mod sources any game can have, by id. */
 export type SharedSource = "workshop" | "nexus" | "curseforge" | "modrinth";
@@ -135,15 +135,19 @@ export interface GameInfo {
   sources: SharedSource[];
   /** The Steam app whose Workshop holds its mods. */
   workshop?: number | null;
+  /** Not turned off by the user: it has a button in the game strip. */
+  enabled: boolean;
 }
 
 export interface AppInfo {
   active: GameId;
   games: GameInfo[];
   version: string;
+  /** The app has not run before: the welcome setup shows. */
+  onboarding: boolean;
 }
 
-/** A Gale or r2modman profile that can be imported. */
+/** Another mod manager's profile that can be imported. */
 export interface ImportCandidate {
   game: GameId;
   gameName: string;
@@ -206,6 +210,9 @@ export type SteamEvent =
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   setActiveGame: (game: GameId) => invoke<void>("set_active_game", { game }),
+  /** Turns the games `disabled` off and the rest on. */
+  setGames: (disabled: GameId[]) => invoke<void>("app_set_games", { disabled }),
+  onboardingDone: () => invoke<void>("app_onboarding_done"),
   /** The links waiting for `game`, or with null the app's own. */
   takePendingLinks: (game: GameId | null) => invoke<AppLink[]>("take_pending_links", { game }),
   importCandidates: (newOnly: boolean) => invoke<ImportCandidate[]>("app_import_candidates", { newOnly }),

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Axe, Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
+import { Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
+import logo from "../../assets/games/valheim.png";
 import type { GameUi, ModpacksUi, SidebarParts } from "../registry";
 import { api } from "../../api";
 import { summarize, type Summary } from "../../shell/summary";
@@ -108,7 +109,8 @@ const modpacks: ModpacksUi = {
 
 export const valheim: GameUi = {
   id: "valheim",
-  Icon: Axe,
+  logo,
+  about: "BepInEx mods from Thunderstore and Nexus Mods, a separate set for each profile, and its dedicated server.",
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage },

@@ -2,9 +2,10 @@
 
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings and a RimWorld load order](docs/images/preview.gif)
 
-A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles** and **Minecraft**, on Windows and Linux.
+A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft** and **Skyrim** (Special Edition and
+the original), on Windows and Linux.
 
-More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Modpacks](docs/modpacks.md) ·
+More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Modpacks](docs/modpacks.md) ·
 [Safety and stored files](docs/data.md) · [Development](docs/development.md)
 
 ## Install and get started
@@ -15,15 +16,21 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
      `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim with a profile and
      Steam subscriptions are Windows-only for now.
-2. Start Strata and pick the game in the strip of game icons on the left, where each icon also counts the game's
-   problems and updates. It finds Steam installs; otherwise set the game folder in **Settings**.
-3. **Valheim:** pick or create a profile, find mods in **Browse**, click **Install**, then **Launch Valheim**. Strata
-   offers to bring over your Gale and r2modman profiles the first time.
-4. **RimWorld:** double-click or drag mods into **Active**, click **Auto-sort**, then **Launch RimWorld**.
-5. **Conan Exiles:** drag mods into **Active** in the order they should load (lower wins), **Save**, then
+2. Start Strata. The first time, a short setup lists the games it found, each switched on (turn off the ones
+   you don't want), offers to bring over the profiles other mod managers have for them, and shows you around.
+   **Settings → Games → Run setup again** brings it back.
+3. Pick the game in the strip of game icons on the left, where each icon also counts the game's problems and
+   updates. Drag the icons to reorder them; games past the first five are under **…**. Strata finds Steam
+   installs; otherwise set the game folder in **Settings**.
+4. **Valheim:** pick or create a profile, find mods in **Browse**, click **Install**, then **Launch Valheim**. Gale
+   and r2modman profiles can be imported in the setup or from **Profiles → Import**.
+5. **RimWorld:** double-click or drag mods into **Active**, click **Auto-sort**, then **Launch RimWorld**.
+6. **Conan Exiles:** drag mods into **Active** in the order they should load (lower wins), **Save**, then
    **Launch Conan Exiles**.
-6. **Minecraft:** choose the profile's Minecraft version and mod loader, find mods in **Browse** (Modrinth or
+7. **Minecraft:** choose the profile's Minecraft version and mod loader, find mods in **Browse** (Modrinth or
    CurseForge), click **Install**, then **Launch Minecraft** and press **Play** in the Minecraft Launcher.
+8. **Skyrim:** find mods in **Browse** (Nexus Mods) or **Install from file**, answer their installers, order the
+   plugins on **Plugins** (**Auto-sort** uses LOOT once it is set up in **Settings**), **Save**, then **Launch**.
 
 ## Modpacks
 

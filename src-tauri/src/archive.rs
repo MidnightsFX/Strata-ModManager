@@ -5,8 +5,9 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-/// Total unpacked size allowed for one archive.
-const MAX_UNPACKED: u64 = 4 << 30;
+/// Total unpacked size allowed for one archive: more than the largest Skyrim texture packs,
+/// less than an archive bomb.
+const MAX_UNPACKED: u64 = 32 << 30;
 
 /// Joins an archive entry's name onto `dest`, or None if it is absolute or climbs out.
 pub fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
@@ -39,7 +40,8 @@ pub fn extract(archive: &Path, dest: &Path) -> Res<()> {
     if m.starts_with(b"PK") {
         extract_zip(archive, dest)
     } else if m == [b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C] {
-        extract_7z(archive, dest)
+        // Windows' tar reads the 7z methods the built-in reader lacks, such as BCJ2.
+        extract_7z(archive, dest).or_else(|e| extract_with_tar(archive, dest).map_err(|_| e))
     } else if m.starts_with(b"Rar!") {
         extract_with_tar(archive, dest)
     } else {
@@ -63,7 +65,7 @@ fn extract_zip(archive: &Path, dest: &Path) -> Res<()> {
         }
         total += entry.size();
         if total > MAX_UNPACKED {
-            return Err(format!("{} unpacks to more than 4 GB", archive.display()));
+            return Err(format!("{} unpacks to more than 32 GB", archive.display()));
         }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent).ctx(|| format!("Could not create {}", parent.display()))?;
@@ -89,7 +91,7 @@ fn extract_7z(archive: &Path, dest: &Path) -> Res<()> {
         }
         total += entry.size();
         if total > MAX_UNPACKED {
-            refused = Some(format!("{} unpacks to more than 4 GB", archive.display()));
+            refused = Some(format!("{} unpacks to more than 32 GB", archive.display()));
             return Ok(false);
         }
         if let Some(parent) = out.parent() {

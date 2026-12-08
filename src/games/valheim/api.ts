@@ -5,6 +5,7 @@ import type { InstallResult, ProfileSummary, Scan } from "../../api";
 import type { Issue } from "../../bindings/Issue";
 import type { ModRow } from "../../bindings/ModRow";
 import type { Origin } from "../../bindings/Origin";
+import type { NexusPage } from "../../mods/NexusBrowse";
 
 export type { Issue, ModRow, Origin };
 
@@ -226,22 +227,6 @@ export interface Imported {
   configs: number;
 }
 
-export interface NexusMod {
-  modId: number;
-  name: string;
-  summary: string;
-  author: string;
-  version: string;
-  endorsements: number;
-  downloads: number;
-  pictureUrl?: string | null;
-  thumbnailUrl?: string | null;
-  updatedAt?: string | null;
-  createdAt?: string | null;
-  adultContent: boolean;
-  modCategory?: { name: string } | null;
-}
-
 export interface LinkInfo {
   link: { game: string; modId: number; fileId: number; key?: string | null; expires?: number | null };
   modName: string;
@@ -278,7 +263,7 @@ export const vh = {
   importR2z: (path: string, name: string) => invoke<Imported>("valheim_import_r2z", { path, name }),
   importCode: (code: string, name: string) => invoke<Imported>("valheim_import_code", { code, name }),
   exportR2z: (id: string, path: string) => invoke<number>("valheim_export_r2z", { id, path }),
-  nexusSearch: (text: string, sort: string, offset: number, adult: boolean) => invoke<{ total: number; mods: NexusMod[] }>("valheim_nexus_search", { text, sort, offset, adult }),
+  nexusSearch: (text: string, sort: string, offset: number, adult: boolean) => invoke<NexusPage>("valheim_nexus_search", { text, sort, offset, adult }),
   nexusOpenDownload: (modId: number, fileId: number) => invoke<void>("valheim_nexus_open_download", { modId, fileId }),
   nexusLinkInfo: (link: string) => invoke<LinkInfo>("valheim_nexus_link_info", { link }),
   nexusInstall: (id: string, modId: number, fileId: number, link?: string | null) => invoke<InstallResult>("valheim_nexus_install", { id, modId, fileId, link }),
@@ -286,12 +271,6 @@ export const vh = {
 
 export function nexusOf(m: ModRow): { modId: number; fileId: number } | null {
   return m.fetch?.source === "nexus" ? { modId: Number(m.fetch.id), fileId: Number(m.fetch.version) } : null;
-}
-
-export function formatCount(n: number): string {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k`;
-  return String(n);
 }
 
 export const SOURCE_SHORT: Record<string, string> = { thunderstore: "TS", hexium: "HX", nexus: "NX", local: "Local" };

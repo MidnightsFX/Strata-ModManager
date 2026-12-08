@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Ban, Boxes, Compass, FileCog, Layers, Server, Settings2, Swords, Users } from "lucide-react";
+import { Ban, Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
+import logo from "../../assets/games/conan.png";
 import { summarize, type Summary } from "../../shell/summary";
 import { api } from "../../api";
 import { isDirty } from "../../mods/ordered";
@@ -51,7 +52,8 @@ const modpacks: ModpacksUi = {
 
 export const conan: GameUi = {
   id: "conan",
-  Icon: Swords,
+  logo,
+  about: "Steam Workshop mods in load order, and its dedicated server with its settings.",
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: OrderedModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage, source: "workshop" },

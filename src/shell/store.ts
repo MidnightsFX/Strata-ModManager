@@ -41,6 +41,8 @@ interface State {
   /** The app knows which game is active. */
   booted: boolean;
   bootError: string | null;
+  /** The welcome setup shows instead of the app: at the first start, or again from Settings. */
+  onboarding: "first" | "again" | null;
   games: GameInfo[];
   game: GameId;
   appVersion: string;
@@ -64,6 +66,10 @@ interface State {
 
 interface Actions {
   boot: () => Promise<void>;
+  /** Shows the welcome setup again, once the page's unsaved edits are saved or discarded. */
+  runOnboarding: () => Promise<void>;
+  /** Closes the welcome setup for good and shows the app, on `show` if given. */
+  endOnboarding: (show?: GameId) => Promise<void>;
   /** Makes `game` the active game, showing its page `view`. */
   switchGame: (game: GameId, view: string) => Promise<void>;
   /** Shows another page of the game, once the page's unsaved edits are saved or discarded. */
@@ -103,6 +109,7 @@ const savedViews = (): Partial<Record<GameId, string>> => {
 export const useShell = create<Shell>((set, get) => ({
   booted: false,
   bootError: null,
+  onboarding: null,
   games: [],
   game: "rimworld",
   appVersion: "",
@@ -119,10 +126,29 @@ export const useShell = create<Shell>((set, get) => ({
   boot: async () => {
     try {
       const info = await api.appInfo();
-      set({ booted: true, bootError: null, games: info.games, game: info.active, view: get().views[info.active] ?? get().view, appVersion: info.version });
+      set({
+        booted: true,
+        bootError: null,
+        onboarding: info.onboarding ? "first" : get().onboarding,
+        games: info.games,
+        game: info.active,
+        view: get().views[info.active] ?? get().view,
+        appVersion: info.version,
+      });
     } catch (e) {
       set({ bootError: errorText(e) });
     }
+  },
+
+  runOnboarding: async () => {
+    if (await get().leavePage()) set({ onboarding: "again" });
+  },
+
+  endOnboarding: async (show) => {
+    await api.onboardingDone().catch(() => {});
+    if (show) await api.setActiveGame(show).catch(() => {});
+    set({ onboarding: null });
+    await get().boot();
   },
 
   switchGame: async (game, view) => {

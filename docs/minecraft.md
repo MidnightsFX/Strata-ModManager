@@ -39,7 +39,9 @@ of its own: the launcher signs you in and runs the game.
 - **Updates**: *Check for updates* asks Modrinth and CurseForge for newer files for the profile's
   version and loader, and *Update all* installs them. A beta or alpha is offered only in place of
   a beta or alpha. Every download is checked against the hash its source gives.
-- **Config**: the files in the profile's `config` folder. *Edit config* in a mod's details or
+- **Config**: the files in the profile's `config` folder, with syntax colours for `.toml`,
+  `.json`, `.json5`, `.yaml`, `.cfg` and `.properties`; JSON and YAML are checked as you type and
+  can be formatted, as on [Valheim's Config page](valheim.md). *Edit config* in a mod's details or
   menu opens the file it most likely owns.
 - **[Modpacks](modpacks.md)** on a Strata Mod Host server share a profile's Modrinth and CurseForge
   files, its Minecraft version and loader, and its `config` folder.

@@ -65,7 +65,9 @@ needs from Modrinth and finds an update for it, and, when a CurseForge key is sa
 set in `CURSEFORGE_API_KEY`, or as a `CURSEFORGE_API_KEY='…'` line in a `.env` at the repo root,
 which git ignores), searches CurseForge, reads a mod's files and dependencies, checks a downloaded
 file's fingerprint, finds a file only the user can download, and installs an old NeoForge mod into a
-Minecraft profile and finds its update. The Valheim, Conan, Minecraft and SteamCMD ones write only
+Minecraft profile and finds its update. It also reads SkyUI's files on Nexus Mods for both Skyrim
+editions, finds both Skyrim installs (read only) and sets up LOOT from its newest release. The
+Valheim, Conan, Minecraft, Skyrim and SteamCMD ones write only
 into `STRATA_TEST_DIR` (or a temp folder); the test profile they build carries a
 `valheim-autotest.txt`, so ValheimAutoTest can start the game or a dedicated server with it.
 
@@ -95,9 +97,11 @@ src/                     UI (React + TypeScript)
   shell/                 the window: the game shown, the page last shown in each game, jobs and
                          messages (store.ts), which the sidebar's activity area shows above Launch
                          (Activity.tsx; the Workshop webview never covers the sidebar), the strip
-                         of game icons with each game's problems, updates and running server
-                         (GameStrip.tsx, summary.tsx), the start-up import from other mod
-                         managers, and a page's
+                         of game icons in the user's order with each game's problems, updates and
+                         running server (GameStrip.tsx, summary.tsx), the first-start setup
+                         (Onboarding.tsx: the games to show, profiles to import, a short tour), the
+                         start-up import from other mod managers (imports.tsx holds what both use),
+                         and a page's
                          unsaved edits (unsaved.tsx: `useUnsaved` shows the Save bar and asks before
                          the page, profile or game is left)
   pages/                 the pages games share: Mods, OrderedMods (a list whose order matters),
@@ -109,17 +113,22 @@ src/                     UI (React + TypeScript)
                          drop, the install plan, the dialog for downloads only the user can start,
                          and the log a problem was found in (LogDialog.tsx)
   modpacks/              following and publishing modpacks
-  components/            dialogs, menus and the settings sections games share
+  components/            dialogs, menus and the settings sections games share, and the Config page's
+                         text editor (CodeEditor.tsx, CodeMirror) with its JSON and YAML checks
+                         and formatting (configText.ts)
   games/registry.ts      every game the UI knows, and what each shared page needs from it
   games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
   games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
   games/conan/           Conan Exiles' commands, store, Mods-page parts and server options
   games/minecraft/       Minecraft's commands, store, version and loader dialog, Mods-page parts
+  games/skyrim/          both Skyrim editions from one factory (index.tsx): commands, stores, Mods and
+                         Plugins page parts, settings with LOOT, and the FOMOD dialog (fomod.tsx)
 src-tauri/src/
   lib.rs                 start-up, and the command table: the shared commands take a game; each
                          game's own commands start with its id
-  app.rs                 the active game, the games found, which game an nxm:// or strata:// link
-                         is for, imports from other mod managers, opening web pages and folders
+  app.rs                 the active game, the games found and those turned off, whether the
+                         first-start setup ran, which game an nxm:// or strata:// link is for,
+                         imports from other mod managers, opening web pages and folders
   commands/              the shared commands, each asking the game for one of its capabilities
   common/                what every game shares: the Game trait and registry (game.rs), profiles,
                          mods (mods.rs), load order (order.rs), settings files (config.rs), the
@@ -143,6 +152,11 @@ src-tauri/src/
                          Modrinth and CurseForge (install.rs), Mojang, Fabric and Quilt versions
                          and the launcher's installations (launcher.rs), the game log and crash
                          reports (logs.rs), and its commands
+  games/skyrim/          both editions in one module: game paths and stores (game.rs), plugin headers
+                         (plugin.rs), plugins.txt and checks (loadorder.rs), archive layouts
+                         (layout.rs), FOMOD installers (fomod.rs), the installed mods (store.rs),
+                         hard links into the game folder (deploy.rs), LOOT (loot.rs), and its
+                         commands (commands.rs)
   games/*/modpack.rs     each game's side of modpacks, its PackGame
   modpack/               the modpack definition and the two formats Mod Host stores (wire.rs), the
                          3-way merge (merge.rs), what a new revision changes (publish.rs), and the
@@ -203,8 +217,9 @@ that has the capabilities they need, so a new game writes only what is its own.
 2. **UI:** `src/games/<id>/index.tsx` exports a `GameUi`, added to `GAMES` in
    `games/registry.ts`. It lists the game's pages, shared ones from `src/pages/` and its own, and
    gives each shared page its part: `profiles`, `mods` or `ordered`, `browse`, `modpacks`,
-   `config`, `server`, `workshop` and `settings`, and its `Icon` and `useSummary` (the problems
-   and updates its icon and Mods page count). A game whose mods depend on its version or
+   `config`, `server`, `workshop` and `settings`, and its `logo` and `useSummary` (the problems
+   and updates its icon and Mods page count). The logo is the game's own icon, taken from its
+   executable at 64 px into `src/assets/games/`. A game whose mods depend on its version or
    loader gives `browse.useCompat`, which the Modrinth and CurseForge tabs filter by, and
    `browse.install`, and `browse.versions` to list only a project's versions that fit; one that
    installs only some kinds of CurseForge content lists them in `browse.curseforgeKinds`. Settings' *Mod sources* section lists the game's own sources
@@ -232,6 +247,8 @@ that has the capabilities they need, so a new game writes only what is its own.
 - Minecraft: installing NeoForge and Forge, the order of resource packs, Modrinth and CurseForge
   modpacks (`.mrpack` and CurseForge zips), imports from other launchers, the server, and holding
   modpack updates while the game runs.
+- Skyrim: modpacks, Nexus collections, BSA archives' contents in file conflicts, Mod Organizer 2
+  and Vortex imports, the Microsoft Store edition's folders, and Linux (Proton) paths.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

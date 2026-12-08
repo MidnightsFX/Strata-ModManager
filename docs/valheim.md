@@ -76,18 +76,21 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   - *Install from an archive or a folder*, or drop zip, 7z or rar files on the window. Archives
     that are not Thunderstore packages are placed by their folder names (`plugins`, `patchers`,
     `config`), else into `plugins`, and the result is shown before installing.
-- **Import and export**: when the app starts and finds Gale or r2modman profiles it has not
-  offered before, it asks whether to bring them over, with each profile's size; the ones made for
-  ValheimAutoTest runs start unticked. Importing copies a profile (the original is untouched),
+- **Import and export**: the setup at the first start offers the Gale and r2modman profiles on
+  this computer, and later starts ask about any it has not offered before, with each profile's
+  size; the ones made for ValheimAutoTest runs start unticked. Importing copies a profile (the original is untouched),
   leaving out BepInEx's caches, dumped assemblies and logs, and makes way for the empty Default
   profile if that was never used. *Don't ask again* stops the question; *Profiles → Import* copies
   a Gale or r2modman profile by hand any time, and also imports an `.r2z` export or a Thunderstore
   profile code. A profile exports as `.r2z`.
 - **Config**: every config file of the profile, BepInEx `.cfg` and `.ini` files as forms with each setting's
   description, type, allowed values and default (only the changed values are written back), or as
-  text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
-  its other files and subfolders are listed under it. *Edit config* in a mod's details or menu
-  opens its file here, and the file links back to its mod. Edits wait in a bar with *Save* and
+  text with syntax colours for `.cfg`, `.ini`, `.json`, `.yaml` and `.toml`. JSON and YAML files
+  are checked as you type (problems are marked on their line and listed under the file), and
+  *Format* re-indents them without changing a value or dropping a comment. A mod with more than
+  one file shows as a folder: picking it opens the mod's `.cfg`, and its other files and
+  subfolders are listed under it. *Edit config* in a mod's details or menu opens its file here,
+  and the file links back to its mod. Edits wait in a bar with *Save* and
   *Discard*; leaving the file, page, profile or game with edits asks which.
 - **[Modpacks](modpacks.md)** name mods at exact versions (from Thunderstore, Hexium, Nexus Mods or
   a Strata Mod Host server) and carry the profile's `BepInEx/config` files.

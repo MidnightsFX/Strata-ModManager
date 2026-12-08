@@ -9,6 +9,7 @@ import { useShell } from "./store";
 import { Sidebar } from "./Sidebar";
 import { GameStrip } from "./GameStrip";
 import { ImportWelcome } from "./ImportWelcome";
+import { Onboarding } from "./Onboarding";
 import { UnsavedBar } from "./unsaved";
 import { ContextMenuHost, DialogHost } from "../components/ui";
 import { GAMES, gameUi, pageOf, switchGame, usePages, type GameUi } from "../games/registry";
@@ -45,6 +46,7 @@ export default function App() {
   const bootError = useShell((s) => s.bootError);
   const game = useShell((s) => s.game);
   const boot = useShell((s) => s.boot);
+  const onboarding = useShell((s) => !!s.onboarding);
 
   useEffect(() => {
     boot();
@@ -65,7 +67,8 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { game, unsaved } = useShell.getState();
+      const { game, unsaved, onboarding } = useShell.getState();
+      if (onboarding) return;
       if (unsaved && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void unsaved.save();
@@ -116,6 +119,7 @@ export default function App() {
     );
   }
   if (!booted) return <Loading text="Starting…" />;
+  if (onboarding) return <Onboarding />;
 
   return (
     <div className="app">

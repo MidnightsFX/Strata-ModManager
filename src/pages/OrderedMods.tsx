@@ -29,7 +29,7 @@ import { AuthorBar } from "../modpacks/PublishDialogs";
 
 const NO_LOOK: RowLook = {};
 const NONE: string[] = [];
-const ALL: ModFilter = { value: "all", label: "All mods", test: () => true };
+const MODS = { one: "mod", many: "mods" };
 const PROBLEMS: ModFilter = {
   value: "issues",
   label: "With problems",
@@ -78,6 +78,7 @@ export function OrderedModsPage() {
   const busy = useShell((x) => x.busy);
   const ui = game.ordered!;
   const store = ui.store;
+  const noun = ui.noun ?? MODS;
   const s = store();
   const canBrowse = usePages(game).some((p) => p.id === "browse");
   // The page is mounted afresh for each game, so this hook is always called, or never.
@@ -104,7 +105,8 @@ export function OrderedModsPage() {
   const filters = useMemo(() => {
     const has = new Set(updates);
     const withUpdates: ModFilter[] = game.workshop ? [{ value: "updates", label: "With updates", test: (m) => !!m && has.has(m.key) }] : [];
-    return [ALL, ...ui.filters, ...withUpdates, PROBLEMS];
+    const all: ModFilter = { value: "all", label: `All ${(ui.noun ?? MODS).many}`, test: () => true };
+    return [all, ...ui.filters, ...withUpdates, PROBLEMS];
   }, [ui, game, updates]);
 
   const activeSet = useMemo(() => new Set(s.active), [s.active]);
@@ -147,11 +149,11 @@ export function OrderedModsPage() {
     const items: MenuItem[] =
       list === "active"
         ? [
-            { label: ids.length === 1 ? "Deactivate" : `Deactivate ${ids.length} mods`, icon: <Minus size={14} />, onClick: () => st.deactivate(ids) },
+            { label: ids.length === 1 ? "Deactivate" : `Deactivate ${ids.length} ${noun.many}`, icon: <Minus size={14} />, onClick: () => st.deactivate(ids) },
             { label: "Move to top", icon: <ArrowUpToLine size={14} />, onClick: () => st.move(ids, 0) },
             { label: "Move to bottom", icon: <ArrowDownToLine size={14} />, onClick: () => st.move(ids, st.active.length) },
           ]
-        : [{ label: ids.length === 1 ? "Activate" : `Activate ${ids.length} mods`, icon: <Plus size={14} />, onClick: () => st.activate(ids) }];
+        : [{ label: ids.length === 1 ? "Activate" : `Activate ${ids.length} ${noun.many}`, icon: <Plus size={14} />, onClick: () => st.activate(ids) }];
     if (m?.folders[0]) items.push({ separator: true }, { label: "Open folder", icon: <FolderOpen size={14} />, onClick: () => api.openFolder(m.folders[0]) });
     const more = ui.menu?.(ids, list) ?? [];
     if (more.length) items.push({ separator: true }, ...more);
@@ -188,7 +190,7 @@ export function OrderedModsPage() {
           <input
             id="page-search"
             className="input"
-            placeholder="Search mods, authors, ids…"
+            placeholder={`Search ${noun.many}, authors, ids…`}
             value={s.search}
             onChange={(e) => s.setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && s.setSearch("")}
@@ -271,7 +273,7 @@ export function OrderedModsPage() {
             name="inactive"
             ids={inactiveIds}
             look={look}
-            empty={narrowed ? "No inactive mods match." : "Every installed mod is active."}
+            empty={narrowed ? `No inactive ${noun.many} match.` : `Every installed ${noun.one} is active.`}
             onDrop={onDrop}
             onActivate={(ids) => s.activate(ids)}
             onContextMenu={(e, id) => rowMenu(e, id, "inactive")}
@@ -299,7 +301,7 @@ export function OrderedModsPage() {
             ids={activeIds}
             positions={positions}
             look={look}
-            empty={narrowed ? "No active mods match." : "Drag mods here or double-click them to activate."}
+            empty={narrowed ? `No active ${noun.many} match.` : `Drag ${noun.many} here or double-click them to activate.`}
             onDrop={onDrop}
             onActivate={(ids) => s.deactivate(ids)}
             onContextMenu={(e, id) => rowMenu(e, id, "active")}

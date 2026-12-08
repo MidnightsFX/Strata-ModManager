@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { formatBytes, formatDate } from "../../format";
+import { formatBytes, formatCount, formatDate } from "../../format";
 import { Modal } from "../../components/ui";
 import { useValheim, useValheimMods } from "./store";
 import { api } from "../../api";
 import { isManaged } from "../../mods/store";
-import { formatCount, nexusOf, type ModRow } from "./api";
+import { nexusOf, type ModRow } from "./api";
 
 /** A version a mod can switch to: a package version, or a Nexus file. */
 export interface VersionChoice {

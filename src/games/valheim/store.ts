@@ -5,6 +5,7 @@ import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
 import { sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
 import { createModsStore } from "../../mods/store";
+import { installedNexus } from "../../mods/NexusBrowse";
 
 export const useValheimMods = createModsStore("valheim");
 const mods = () => useValheimMods.getState();
@@ -291,6 +292,3 @@ export function installedPackage(scan: Scan | null, fullName: string) {
   return scan?.mods.find((m) => m.installedBy === "strata" && m.package.toLowerCase() === n);
 }
 
-export function installedNexus(scan: Scan | null, modId: number) {
-  return scan?.mods.find((m) => m.fetch?.source === "nexus" && m.fetch.id === String(modId));
-}

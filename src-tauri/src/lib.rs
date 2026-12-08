@@ -32,6 +32,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
     let shared: common::game::Commands = Box::new(tauri::generate_handler![
         app::app_info,
         app::set_active_game,
+        app::app_set_games,
+        app::app_onboarding_done,
         app::take_pending_links,
         app::app_import_candidates,
         app::app_import_profiles,

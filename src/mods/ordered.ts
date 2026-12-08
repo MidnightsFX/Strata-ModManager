@@ -71,13 +71,15 @@ export const isDirty = (s: OrderedState) => !sameList(s.active, s.saved);
 
 /**
  * The working copy of a profile's ordered list, for a game's own store to spread into itself.
- * `check` finds the list's problems; by default the game's load order does.
+ * `check` finds the list's problems; by default the game's load order does. `noun` is what the
+ * list holds, for messages.
  */
 export function orderedSlice<E extends ListEntry>(
   game: GameId,
   set: (patch: Partial<OrderedList<E>>) => void,
   get: () => OrderedList<E>,
   check: (ids: string[]) => Promise<Issue[]> = (ids) => api.orderCheck(game, ids),
+  noun = { one: "mod", many: "mods" },
 ): OrderedList<E> {
   let timer: number | undefined;
 
@@ -229,7 +231,7 @@ export function orderedSlice<E extends ListEntry>(
           `Sorted. ${r.ignored.length} conflicting rule${r.ignored.length > 1 ? "s were" : " was"} skipped, e.g. "${name(first.before)} before ${name(first.after)}" (${first.source}).`,
         );
       } else {
-        shell().toast("success", r.moved ? `Sorted: ${r.moved} mod${r.moved > 1 ? "s" : ""} moved.` : "Already in order.");
+        shell().toast("success", r.moved ? `Sorted: ${r.moved} ${r.moved > 1 ? noun.many : noun.one} moved.` : "Already in order.");
       }
     },
 

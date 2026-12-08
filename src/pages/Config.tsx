@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, Layers, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { api, errorText, type SettingEntry, type ConfigContent, type ConfigFile, type SettingRef } from "../api";
 import { timeAgo } from "../format";
@@ -8,6 +8,8 @@ import { gameUi } from "../games/registry";
 import { Switch } from "../components/parts";
 import { packTitle } from "../modpacks/follow";
 import { sameSetting, useAuthor } from "../modpacks/publish";
+
+const CodeEditor = lazy(() => import("../components/CodeEditor"));
 
 const NUMBER = /^(S?Byte|U?Int(16|32|64)|Single|Double|Decimal)$/;
 
@@ -186,6 +188,7 @@ export function ConfigPage() {
   const tree = useMemo(() => configTree((files ?? []).filter((f) => !q || `${f.path} ${f.owner ?? ""}`.toLowerCase().includes(q))), [files, q]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const dirty = Object.keys(edits).length > 0 || (raw !== null && raw !== content?.text);
+  const asText = !!content && (raw !== null || content.sections.length === 0);
 
   useEffect(() => {
     const target = arrivedAt.current;
@@ -355,7 +358,7 @@ export function ConfigPage() {
           {!path && <div className="details-empty">Pick a config file.</div>}
           {path && !content && <div className="details-empty">Loading…</div>}
           {path && content && (
-            <div className="details-body">
+            <div className={`details-body${asText ? " fill" : ""}`}>
               <div className="row">
                 <h2 className="grow ellipsis">{path}</h2>
                 {ownerMod && (
@@ -367,8 +370,10 @@ export function ConfigPage() {
                   <FolderOpen size={15} />
                 </button>
               </div>
-              {raw !== null || content.sections.length === 0 ? (
-                <textarea className="input mono cfg-text" spellCheck={false} value={raw ?? content.text} onChange={(e) => setRaw(e.target.value)} />
+              {asText ? (
+                <Suspense fallback={<div className="details-empty">Loading…</div>}>
+                  <CodeEditor key={path} path={path} value={raw ?? content.text} onChange={setRaw} />
+                </Suspense>
               ) : (
                 content.sections.map((s) => {
                   const entries = s.entries.filter((e) => !q || `${s.name} ${e.key} ${e.description}`.toLowerCase().includes(q) || path.toLowerCase().includes(q));
