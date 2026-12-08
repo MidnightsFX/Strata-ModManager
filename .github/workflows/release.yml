@@ -2,7 +2,8 @@
 #
 # It starts when a version tag such as v1.2.3 is pushed (`npm run release` does that), or by hand
 # from the Actions tab ("Run workflow"), which tags the chosen commit itself. The version comes
-# from package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json, which must agree.
+# from package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json, which must agree. The
+# release notes start with the version's section of CHANGELOG.md.
 #
 # Actions are pinned to commits; the comment names the version.
 
@@ -139,6 +140,13 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: release
@@ -149,7 +157,10 @@ jobs:
           cd release
           sha256sum -- * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
+          changes=$(awk -v heading="**$VERSION**" '{ sub(/\r$/, "") } $0 == heading { found = 1; next } found && /^\*\*[0-9]/ { exit } found' ../source/CHANGELOG.md)
           cat > ../notes.md <<EOF
+          $changes
+
           **Windows:** \`strata_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
 
           **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.

@@ -78,8 +78,9 @@ The *Release* workflow (`.github/workflows/release.yml`) builds the Windows inst
 files with their checksums as a GitHub release for the version.
 
 1. Set the new version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Commit and push.
-3. Run `npm run release`. It checks that the three versions agree, that everything is committed and
+2. Add a `**<version>**` section to `CHANGELOG.md`; the release notes start with it.
+3. Commit and push.
+4. Run `npm run release`. It checks that the three versions agree, that everything is committed and
    pushed, and that the version has no release yet. Then it tags the commit `v<version>` and pushes
    the tag, which starts the workflow. `npm run release -- --dry-run` only checks.
 
@@ -178,6 +179,7 @@ src-tauri/data/          bundled community rules (CC0)
 src-tauri/tauri.*.json   app settings; the .windows and .linux files pick each system's bundles
 scripts/build.ps1        the full Windows build, tests included
 scripts/release.mjs      tags a release (npm run release)
+CHANGELOG.md             what each version changed; the release notes start with its section
 .github/workflows/       the Release workflow
 ```
 
