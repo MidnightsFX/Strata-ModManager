@@ -1,5 +1,5 @@
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { Boxes, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import type { ProfileSummary } from "../../api";
 import { useShell } from "../../shell/store";
 import type { ProfilesUi } from "../registry";
@@ -7,7 +7,6 @@ import { useValheim } from "./store";
 import { vh } from "./api";
 import { LaunchDialog } from "./LaunchDialog";
 import { ImportDialog } from "./ImportDialog";
-import { useAuthor } from "../../modpacks/publish";
 
 const shell = () => useShell.getState();
 
@@ -39,7 +38,6 @@ export const profilesUi: ProfilesUi = {
   creating: "Creating profile and installing BepInEx…",
   menu: (p) => [
     { label: "Export as .r2z…", icon: <Upload size={14} />, onClick: () => exportR2z(p) },
-    { label: "Publish as a modpack…", icon: <Boxes size={14} />, disabled: !!p.modpack, onClick: () => useAuthor.getState().setPublishing(p.id) },
   ],
   deleteText: () => "Its folder, with its mods and their settings, moves to the deleted-profiles folder.",
   Import: ImportDialog,

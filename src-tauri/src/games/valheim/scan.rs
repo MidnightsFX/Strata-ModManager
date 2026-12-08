@@ -86,6 +86,7 @@ fn row(key: String, package: String, fetch: Option<ModRef>, installed_by: Instal
         version: None,
         latest: None,
         fetch,
+        pack_key: None,
         installed_by,
         enabled: true,
         deprecated: false,
@@ -141,6 +142,7 @@ pub fn scan(profile_dir: &Path, p: &VProfile) -> Scan {
             files: dll_names(&files),
             installed_at: (m.installed_at > 0).then_some(m.installed_at),
             linked_path: m.linked_path.clone(),
+            pack_key: super::modpack::from_source(m).then(|| super::modpack::local_key(m)),
             ..row(m.full_name.clone(), m.full_name.clone(), m.fetch(), InstalledBy::Strata, manifest, dep_source(&m.source))
         });
     }

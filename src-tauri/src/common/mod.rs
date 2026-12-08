@@ -8,6 +8,7 @@ pub mod order;
 pub mod process;
 pub mod profiles;
 pub mod server;
+pub mod trouble;
 
 use serde::Serialize;
 use ts_rs::TS;

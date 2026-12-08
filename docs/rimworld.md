@@ -29,15 +29,17 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
 - **Sharing**: copy a profile as a short text code, export it to a file (`.json`, or a
   `ModsConfig.xml`-style `.xml`), or import from a code, a file, a RimSort/RimPy list, a save game
   (`.rws`), or a Steam Workshop collection.
-- **Workshop**: the Steam Workshop site inside the app. On a mod's page, a bar shows whether it is
-  installed or active and offers *Subscribe & activate*, *Subscribe*, *Unsubscribe*, and
-  *Download with SteamCMD*. The *Downloaded* tab lists every Workshop mod you have, with sizes,
-  dates, which ones have updates waiting, and *Update* to fetch them now. Turning the Steam
-  Workshop off in *Settings → Mod sources* hides this page.
+- **Workshop**: the Steam Workshop site inside the app, as a tab of *Browse*. On a mod's page, a
+  bar shows whether it is installed or active and offers *Subscribe & activate*, *Subscribe*,
+  *Unsubscribe*, *Update* and *Download with SteamCMD*. The Mods page marks Workshop mods with an
+  update waiting or that were taken off the Workshop, and *Update all* fetches every update.
+  Turning the Steam Workshop off in *Settings → Mod sources* hides the tab.
 - **One-click Steam subscriptions**: subscribe (one mod, or every missing mod of a profile at
   once), unsubscribe, and update, through your running Steam client, with download progress.
 - **SteamCMD** downloads mods without subscribing (RimWorld allows anonymous downloads) and links
   them into the game's `Mods` folder. Settings can set up SteamCMD for you, or use an existing copy.
+- **[Modpacks](modpacks.md)** share a profile's mods in load order, with the expansions it uses, and
+  its mod settings (`Config/Mod_*.xml`). Following one makes an isolated profile.
 
 ## Load order rules
 

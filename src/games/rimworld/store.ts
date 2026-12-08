@@ -1,9 +1,9 @@
 import { create } from "zustand";
-import { listen } from "@tauri-apps/api/event";
-import { api, errorText, withListedName, type ProfileSummary, type SteamCmdInfo, type SteamEvent, type SteamOutcome } from "../../api";
+import { api, errorText, withListedName, type ProfileSummary } from "../../api";
 import { useShell } from "../../shell/store";
-import { isDirty, orderedSlice, type OrderedList } from "../../mods/ordered";
-import { rw, type GameEnv, type ModRow, type Profile, type ProfileEntry, type RulesInfo, type ScanResult, type Settings, isOfficial, workshopId } from "./api";
+import { isDirty, orderedSlice } from "../../mods/ordered";
+import { workshopId, workshopSlice, type WorkshopList } from "../../mods/workshop";
+import { rw, type GameEnv, type ModRow, type Profile, type ProfileEntry, type RulesInfo, type ScanResult, type Settings, isOfficial } from "./api";
 
 interface State {
   /** RimWorld's data is loaded. */
@@ -12,7 +12,6 @@ interface State {
   env: GameEnv | null;
   settings: Settings | null;
   rules: RulesInfo | null;
-  steamcmd: SteamCmdInfo | null;
   scan: Omit<ScanResult, "mods"> | null;
   profiles: ProfileSummary[];
   profile: Profile | null;
@@ -29,30 +28,24 @@ interface Actions {
   loadProfile: (p: Profile, profiles?: ProfileSummary[]) => void;
   launch: () => Promise<void>;
   rescan: (quiet?: boolean) => Promise<void>;
-  setSettings: (s: Settings) => Promise<void>;
+  setSettings: (s: Settings) => Promise<boolean>;
   /** Dismisses (or brings back) the "not marked for this game version" warning of these mods. */
   dismissVersionWarning: (ids: string[], dismiss: boolean) => Promise<void>;
   setRules: (r: RulesInfo) => void;
-  setSteamCmd: (s: SteamCmdInfo) => void;
   setProfiles: (p: ProfileSummary[]) => void;
+  /** After a modpack changed a profile: reloads the list, and the profile if it is in use. */
+  reloadProfiles: (changed: string) => Promise<void>;
   refreshGameList: () => Promise<void>;
-  /**
-   * Subscribes to Workshop items through Steam and waits for the downloads. With `activate`,
-   * the installed mods are switched on (at `at` in the list, or at the end). `names` labels
-   * items that are not installed yet.
-   */
-  subscribe: (workshopIds: string[], opts?: { names?: Record<string, string>; activate?: boolean; at?: number }) => Promise<SteamOutcome[] | undefined>;
-  /** Unsubscribes from installed Workshop mods and takes them off the list. Ask first. */
-  unsubscribe: (modIds: string[]) => Promise<void>;
-  /** Asks Steam to download the latest version of Workshop items now. */
-  updateItems: (workshopIds: string[]) => Promise<void>;
 }
 
-export type RimWorldStore = State & Actions & OrderedList<ProfileEntry>;
+export type RimWorldStore = State & Actions & WorkshopList<ProfileEntry>;
 
 const shell = () => useShell.getState();
 
 let rimInit: Promise<void> | null = null;
+
+/** The Workshop item of a list entry: known by the profile, or the id of a placeholder. */
+export const entryItem = (e: ProfileEntry) => e.workshopId ?? (e.id.startsWith("steam:") ? e.id.slice(6) : null);
 
 export const useRimWorld = create<RimWorldStore>((set, get) => {
   // The checker only sees ids; the profile knows the Workshop id of mods not installed.
@@ -61,65 +54,20 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
     const info = get().entryInfo;
     for (const i of issues) {
       const key = i.key ?? "";
-      const ws = info.get(key)?.workshopId ?? (key.startsWith("steam:") ? key.slice(6) : null);
+      const ws = entryItem(info.get(key) ?? { id: key });
       if (i.kind === "notInstalled" && !i.fetch && ws) i.fetch = { source: "workshop", id: ws };
     }
     return issues;
   };
 
-  /** A Workshop item's name from the installed mods or the profile, for messages. */
-  const nameOfItem = (ws: string, names?: Record<string, string>) => {
-    const st = get();
-    return (
-      names?.[ws] ??
-      st.mods.find((m) => workshopId(m) === ws)?.name ??
-      [...st.entryInfo.values()].find((e) => e.workshopId === ws)?.name ??
-      `Workshop item ${ws}`
-    );
-  };
-
-  /** Runs a Steam worker job, showing its progress in the status pill. */
-  const steamJob = async (
-    op: "subscribe" | "unsubscribe" | "update",
-    ids: string[],
-    nameOf: (ws: string) => string,
-    call: (ids: string[]) => Promise<SteamOutcome[]>,
-  ): Promise<SteamOutcome[] | undefined> => {
-    const busy = (text: string | null) => useShell.setState({ busy: text });
-    const verb = op === "subscribe" ? "Subscribing to" : op === "unsubscribe" ? "Unsubscribing from" : "Updating";
-    busy(`${verb} ${ids.length === 1 ? nameOf(ids[0]) : `${ids.length} mods`}…`);
-    let installed = 0;
-    const progressOf = () => (ids.length > 1 ? ` · ${installed} of ${ids.length} done` : "");
-    const unlisten = await listen<SteamEvent>("steam-progress", (e) => {
-      const p = e.payload;
-      if (p.event === "progress" && p.total > 0) {
-        busy(`Downloading ${nameOf(p.id)}… ${Math.floor((p.downloaded * 100) / p.total)}%${progressOf()}`);
-      } else if (p.event === "installed") {
-        installed++;
-        busy(ids.length > 1 ? `${installed} of ${ids.length} installed…` : `${nameOf(p.id)} installed.`);
-      } else if (p.event === "result" && p.ok && op === "subscribe") {
-        busy(`Subscribed to ${nameOf(p.id)}. Waiting for Steam to download it…`);
-      }
-    });
-    try {
-      return await call(ids);
-    } catch (e) {
-      shell().toast("error", errorText(e));
-      return undefined;
-    } finally {
-      unlisten();
-      busy(null);
-    }
-  };
-
   return {
     ...orderedSlice<ProfileEntry>("rimworld", set, get, check),
+    ...workshopSlice<ProfileEntry>("rimworld", set, get, entryItem, rw.steamcmdDownload),
     ready: false,
     loadError: null,
     env: null,
     settings: null,
     rules: null,
-    steamcmd: null,
     scan: null,
     profiles: [],
     profile: null,
@@ -153,6 +101,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
             gameList: d.gameList ?? null,
           });
           get().loadList(d.profile.mods);
+          void get().checkWorkshop();
         } catch (e) {
           set({ loadError: errorText(e) });
         }
@@ -168,7 +117,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       const { profile, active, entryInfo } = get();
       if (!profile) return false;
       const mods = active.map((id) => entryInfo.get(id) ?? { id });
-      const r = await shell().run("Saving…", () => rw.saveProfile({ ...profile, mods }));
+      const r = await shell().run("Saving…", () => rw.saveProfile(profile.id, mods));
       if (!r) return false;
       set({ profile: r.profile, profiles: r.profiles });
       get().markSaved(r.profile.mods);
@@ -225,72 +174,18 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       } else {
         get().recheck();
       }
+      void get().checkWorkshop(!quiet);
       if (!quiet) shell().toast("info", `Found ${r.mods.length} mods in ${r.millis} ms.`);
-    },
-
-    subscribe: async (ids, opts = {}) => {
-      if (!ids.length) return undefined;
-      const r = await steamJob("subscribe", ids, (ws) => opts.names?.[ws] ?? nameOfItem(ws), rw.steamSubscribe);
-      if (!r) return undefined;
-      await get().rescan(true);
-      const ok = r.filter((o) => o.ok);
-      const failed = r.filter((o) => !o.ok);
-      if (opts.activate) {
-        const st = get();
-        const modIds = ok.map((o) => st.mods.find((m) => workshopId(m) === o.id && !m.problem)?.key).filter((x): x is string => !!x);
-        if (modIds.length) st.activate(modIds, opts.at);
-      }
-      const waiting = ok.filter((o) => !o.installed).length;
-      const parts = [
-        ok.length ? `Subscribed to ${ok.length === 1 ? nameOfItem(ok[0].id, opts.names) : `${ok.length} mods`}.` : "",
-        waiting ? `Steam is still downloading ${waiting}; press F5 when it is done.` : "",
-        failed.length ? `Failed: ${failed.map((f) => `${nameOfItem(f.id, opts.names)} (${f.message})`).join(", ")}` : "",
-      ];
-      shell().toast(failed.length ? "error" : "success", parts.filter(Boolean).join(" "));
-      return r;
-    },
-
-    unsubscribe: async (modIds) => {
-      const st = get();
-      const mods = modIds.map((id) => st.byId.get(id)).filter((m): m is ModRow => !!m && m.installedBy === "steam" && !!workshopId(m));
-      if (!mods.length) return;
-      // Names are taken now: once unsubscribed, the mods are no longer there to ask.
-      const names: Record<string, string> = Object.fromEntries(mods.map((m) => [workshopId(m)!, m.name]));
-      const r = await steamJob("unsubscribe", mods.map((m) => workshopId(m)!), (ws) => nameOfItem(ws, names), rw.steamUnsubscribe);
-      if (!r) return;
-      const gone = new Set(r.filter((o) => o.ok).map((o) => o.id));
-      const drop = new Set(mods.filter((m) => gone.has(workshopId(m)!)).map((m) => m.key));
-      const wasActive = get().active.filter((id) => drop.has(id));
-      if (wasActive.length) get().setActive(get().active.filter((id) => !drop.has(id)));
-      await get().rescan(true);
-      const failed = r.filter((o) => !o.ok);
-      shell().toast(
-        failed.length ? "error" : "success",
-        [
-          gone.size ? `Unsubscribed from ${gone.size === 1 ? nameOfItem([...gone][0], names) : `${gone.size} mods`}.` : "",
-          wasActive.length ? "It was taken off this profile's list; save to keep that." : "",
-          failed.length ? `Failed: ${failed.map((f) => f.message).join(", ")}` : "",
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
-    },
-
-    updateItems: async (ids) => {
-      const r = await steamJob("update", ids, (ws) => nameOfItem(ws), rw.steamUpdate);
-      if (!r) return;
-      await get().rescan(true);
-      const waiting = r.filter((o) => !o.installed).length;
-      shell().toast("success", waiting ? `Steam is updating ${r.length} mods; ${waiting} still downloading.` : `Updated ${r.length} mod${r.length > 1 ? "s" : ""}.`);
     },
 
     setSettings: async (s) => {
       const ok = await shell().run("Saving settings…", () => rw.saveSettings(s));
-      if (ok === undefined) return;
+      if (ok === undefined) return false;
       set({ settings: s });
       const rules = await rw.rulesInfo();
       set({ rules });
       get().recheck();
+      return true;
     },
     dismissVersionWarning: async (ids, dismiss) => {
       if (!ids.length) return;
@@ -305,8 +200,21 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       set({ rules });
       get().recheck();
     },
-    setSteamCmd: (steamcmd) => set({ steamcmd }),
     setProfiles: (profiles) => set((s) => ({ profiles, profile: withListedName(s.profile, profiles) })),
+
+    reloadProfiles: async (changed) => {
+      try {
+        const profiles = await api.profiles("rimworld");
+        if (get().profile?.id !== changed) return get().setProfiles(profiles);
+        const [fresh, r] = await Promise.all([rw.getProfile(changed), rw.rescan()]);
+        get().setMods(r.mods);
+        set({ profile: fresh, profiles, scan: { problems: r.problems, millis: r.millis } });
+        await get().takeList(fresh.name, fresh.mods);
+        if (!fresh.isolated) await get().refreshGameList();
+      } catch (e) {
+        shell().toast("error", errorText(e));
+      }
+    },
 
     refreshGameList: async () => {
       try {

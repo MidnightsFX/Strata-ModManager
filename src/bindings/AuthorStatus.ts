@@ -12,4 +12,4 @@ edits: PackEdits,
  * Settings files that would be shared for the first time: they can hold passwords, so they
  * are never published without asking.
  */
-newFiles: Array<string>, changelog: string, inUse: boolean, signedIn: boolean, unshareable: Array<string>, tooBig: Array<string>, };
+newFiles: Array<string>, changelog: string, inUse: string | null, signedIn: boolean, unshareable: Array<string>, tooBig: Array<string>, };

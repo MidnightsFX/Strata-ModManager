@@ -7,6 +7,7 @@ pub mod game;
 pub mod import;
 pub mod issues;
 pub mod model;
+pub(crate) mod modpack;
 pub mod modsconfig;
 pub mod profiles;
 #[cfg(test)]
@@ -21,12 +22,13 @@ use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Laun
 use crate::common::mods::Issue;
 use crate::common::order::{LoadOrder, SortResult};
 use crate::common::profiles::NewProfile;
+use crate::modpack::ModpackOps;
 use crate::util::Res;
 use commands::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", community: None, sources: &[SourceDef::Workshop(game::APP_ID)] };
+pub static DEF: GameDef = GameDef { id: "rimworld", name: "RimWorld", community: Some("rimworld"), packages: false, sources: &[SourceDef::Workshop(game::APP_ID)] };
 
 pub struct RimWorld;
 
@@ -86,6 +88,10 @@ impl Game for RimWorld {
         commands::launch(&app.state::<AppState>(), profile)
     }
 
+    fn profile_lock<'a>(&self, app: &'a AppHandle) -> Option<std::sync::MutexGuard<'a, ()>> {
+        Some(app.state::<AppState>().inner().lock_ops())
+    }
+
     fn summary_fields(&self) -> &'static [&'static str] {
         profiles::SUMMARY_FIELDS
     }
@@ -99,6 +105,10 @@ impl Game for RimWorld {
     }
 
     fn load_order(&self) -> Option<&dyn LoadOrder> {
+        Some(self)
+    }
+
+    fn modpacks(&self) -> Option<&dyn ModpackOps> {
         Some(self)
     }
 }

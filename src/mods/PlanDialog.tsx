@@ -1,6 +1,7 @@
 import type { Plan } from "../api";
 import { Modal } from "../components/ui";
-import { formatBytes, packageName, packageOwner } from "../format";
+import { formatBytes, packageOwner } from "../format";
+import { itemName } from "./store";
 import type { ModsUi } from "../games/registry";
 
 /** Asks before an install that brings more than the one package asked for. */
@@ -12,6 +13,7 @@ export function PlanDialogHost({ mods }: { mods: ModsUi }) {
 
 function PlanDialog({ title, plan, sourceShort, onDone }: { title: string; plan: Plan; sourceShort: (source: string) => string; onDone: (ok: boolean) => void }) {
   const size = plan.items.reduce((n, i) => n + i.size, 0);
+  const count = plan.items.length + plan.pending.length;
   const why = { requested: "", dependency: "needed by another", update: "update" } as const;
   return (
     <Modal
@@ -22,8 +24,8 @@ function PlanDialog({ title, plan, sourceShort, onDone }: { title: string; plan:
           <button className="btn ghost" onClick={() => onDone(false)}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!plan.items.length} onClick={() => onDone(true)}>
-            Install {plan.items.length} package{plan.items.length === 1 ? "" : "s"}
+          <button className="btn primary" disabled={!count} onClick={() => onDone(true)}>
+            Install {count} package{count === 1 ? "" : "s"}
           </button>
         </>
       }
@@ -33,7 +35,7 @@ function PlanDialog({ title, plan, sourceShort, onDone }: { title: string; plan:
         {plan.items.map((i) => (
           <div key={i.fullName} className="plan-item">
             <span className="grow ellipsis">
-              <b>{packageName(i.fullName)}</b> <span className="faint">by {packageOwner(i.fullName)}</span>
+              <b>{itemName(i)}</b> {!i.name && <span className="faint">by {packageOwner(i.fullName)}</span>}
             </span>
             <span className="faint">{why[i.reason]}</span>
             <span className="mono">{i.replaces ? `${i.replaces} → ${i.version}` : i.version}</span>
@@ -41,6 +43,12 @@ function PlanDialog({ title, plan, sourceShort, onDone }: { title: string; plan:
           </div>
         ))}
       </div>
+      {plan.pending.length > 0 && (
+        <div className="dim">
+          Download {plan.pending.length === 1 ? "this one" : "these"} on {plan.pending.length === 1 ? "its site" : "their sites"} yourself; Strata shows where next:{" "}
+          {plan.pending.map((p) => p.name).join(", ")}.
+        </div>
+      )}
       {plan.missing.length > 0 && (
         <div className="sev-warning">No source has {plan.missing.join(", ")}. The rest can still be installed, but may not work without it.</div>
       )}

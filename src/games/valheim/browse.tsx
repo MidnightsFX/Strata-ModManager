@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
@@ -10,7 +10,7 @@ import { usePacks } from "../../modpacks/follow";
 import { packageName } from "../../format";
 import { compareVersions } from "../../mods/store";
 import { formatCount, SOURCE_SHORT, vh, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
-import { Markdown, ModIcon } from "../../components/parts";
+import { InstalledChip, Markdown, ModIcon, RowAction } from "../../components/parts";
 import { NexusBrowse } from "./NexusBrowse";
 import { useAppearance } from "../../appearance";
 import type { BrowseTab, BrowseUi } from "../registry";
@@ -112,9 +112,10 @@ function useTabs(): BrowseTab[] {
 export const browseUi: BrowseUi = { useTabs };
 
 /** The package indexes' mods, one index or all of them. */
-function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
+function IndexBrowse({ tab }: { tab: string }) {
   const v = useValheim();
   const scan = useValheimMods((s) => s.scan);
+  const mods = useValheimMods.getState();
   const b = useBrowse();
   const scale = useAppearance((a) => a.browseScale);
   const listRef = useRef<HTMLDivElement>(null);
@@ -176,7 +177,6 @@ function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
           {anyLoading ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
         </button>
       </div>
-      {tabs}
       <SplitPanes
         id="browse-list"
         className="split-body"
@@ -201,6 +201,10 @@ function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
               {items.map((it) => {
                 const h = b.hits[it.index];
                 const sel = b.selected?.fullName === h.fullName;
+                const name = h.name.replace(/_/g, " ");
+                const modpack = h.categories.some((c) => c.toLowerCase() === "modpacks");
+                const install = () => mods.install([{ source: h.source, fullName: h.fullName, version: null }], `Install ${name}`);
+                const have = h.update ? installedPackage(scan, h.fullName) : undefined;
                 return (
                   <div
                     key={h.fullName}
@@ -211,14 +215,9 @@ function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
                     <ModIcon src={h.icon} name={h.name} size={44} />
                     <div className="entry-text">
                       <div className="entry-title">
-                        <span className="ellipsis">{h.name.replace(/_/g, " ")}</span>
+                        <span className="ellipsis">{name}</span>
                         <span className="faint">by {h.owner}</span>
-                        {h.installed && !h.update && (
-                          <span className="chip good">
-                            <Check size={10} /> {h.installed}
-                          </span>
-                        )}
-                        {h.update && <span className="chip accent">→ {h.update}</span>}
+                        {(h.installed || h.update) && <InstalledChip version={h.installed} update={h.update} />}
                         {h.deprecated && <span className="chip bad">Deprecated</span>}
                       </div>
                       <div className="entry-sub ellipsis faint">{h.description}</div>
@@ -237,6 +236,7 @@ function IndexBrowse({ tab, tabs }: { tab: string; tabs: ReactNode }) {
                         ))}
                       </div>
                     </div>
+                    {h.update ? <RowAction update onClick={() => (have ? mods.updateMods([have.key]) : install())} /> : !h.installed && !modpack && <RowAction onClick={install} />}
                   </div>
                 );
               })}

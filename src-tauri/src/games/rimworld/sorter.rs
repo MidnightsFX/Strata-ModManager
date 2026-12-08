@@ -296,6 +296,7 @@ pub(crate) mod tests {
             version: None,
             latest: None,
             fetch: None,
+            pack_key: None,
             installed_by: InstalledBy::Steam,
             enabled: true,
             deprecated: false,

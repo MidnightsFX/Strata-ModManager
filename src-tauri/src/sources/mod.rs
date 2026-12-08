@@ -1,10 +1,11 @@
 //! Where mods come from: Thunderstore-style package indexes (Thunderstore, Hexium, custom
-//! servers), Nexus Mods, CurseForge and the Steam Workshop, each a `ModSource`.
+//! servers), Nexus Mods, CurseForge, Modrinth and the Steam Workshop, each a `ModSource`.
 
 pub mod curseforge;
 pub mod index;
 pub mod markdown;
 pub mod modhost;
+pub mod modrinth;
 pub mod nexus;
 pub mod packages;
 pub mod pending;
@@ -78,6 +79,16 @@ pub struct SourceVersion {
     pub incompatible: Vec<Dependency>,
 }
 
+/// A project's versions that fit the profile in use, newest first, and the one installing it
+/// without a version would pick.
+#[derive(Debug, Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Fitting {
+    pub versions: Vec<SourceVersion>,
+    pub picked: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -130,6 +141,7 @@ pub fn shared(def: &GameDef, app: &AppHandle, off: &[String]) -> Vec<Arc<dyn Mod
                 SourceDef::Workshop(id) => Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())),
                 SourceDef::Nexus(n) => Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(root))),
                 SourceDef::CurseForge(id) => Arc::new(curseforge::CurseForgeSource::new(id, curseforge::load_key(root))),
+                SourceDef::Modrinth => Arc::new(modrinth::ModrinthSource),
             }
         })
         .collect()

@@ -1,4 +1,5 @@
-//! Subscribing, unsubscribing and updating Workshop items through the Steam client.
+//! Subscribing, unsubscribing and updating Workshop items through the Steam client, and asking
+//! it which items an item requires.
 //!
 //! Steamworks makes Steam believe the game is running for as long as it is loaded, so it is
 //! never loaded in the app itself. Instead the app starts itself again with `--steam-worker`;
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -25,6 +27,8 @@ pub enum WorkerEvent {
     Pending { id: String },
     /// One subscribed item, for `status`.
     Item { id: String, installed: bool, needs_update: bool, downloading: bool },
+    /// The items one item requires, for `children`. Items Steam does not know are left out.
+    Children { id: String, children: Vec<String> },
     Done,
 }
 
@@ -35,7 +39,6 @@ pub fn worker_main(args: &[String]) -> i32 {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
     use std::thread::sleep;
-    use std::time::{Duration, Instant};
     use steamworks::{Client, ItemState, PublishedFileId};
 
     let emit = |e: WorkerEvent| {
@@ -147,6 +150,32 @@ pub fn worker_main(args: &[String]) -> i32 {
             }
         }
         "update" => wait_installed(&ids),
+        "children" => {
+            let answered = Arc::new(Mutex::new(0usize));
+            let mut asked = 0;
+            // Steam answers at most 50 items a query.
+            for chunk in ids.chunks(50) {
+                let Ok(query) = ugc.query_items(chunk.iter().map(|&i| PublishedFileId(i)).collect()) else { continue };
+                asked += 1;
+                let answered = answered.clone();
+                query.include_children(true).fetch(move |r| {
+                    if let Ok(results) = r {
+                        for i in 0..results.returned_results() {
+                            if let Some(item) = results.get(i) {
+                                let children = results.get_children(i).unwrap_or_default().iter().map(|c| c.0.to_string()).collect();
+                                emit(WorkerEvent::Children { id: item.published_file_id.0.to_string(), children });
+                            }
+                        }
+                    }
+                    *answered.lock().unwrap() += 1;
+                });
+            }
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while *answered.lock().unwrap() < asked && Instant::now() < deadline {
+                client.run_callbacks();
+                sleep(Duration::from_millis(50));
+            }
+        }
         other => {
             emit(WorkerEvent::Error { message: format!("Unknown worker job {other}") });
             return 2;
@@ -179,19 +208,43 @@ impl Drop for RunningGuard {
 
 /// Runs one worker job and returns everything it reported. `on_event` sees each event as it
 /// arrives, for progress in the UI.
-pub fn run(op: &str, app_id: u32, ids: &[String], mut on_event: impl FnMut(&WorkerEvent)) -> Res<Vec<WorkerEvent>> {
+/// The program the worker runs in: the app itself. A test binary can't be the worker, so a test
+/// uses the app built beside it.
+fn worker_exe() -> Res<std::path::PathBuf> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(test)]
+    if let Some(app) = exe.parent().and_then(|d| d.parent()).map(|d| d.join("strata.exe")).filter(|p| p.is_file()) {
+        return Ok(app);
+    }
+    Ok(exe)
+}
+
+pub fn run(op: &str, app_id: u32, ids: &[String], on_event: impl FnMut(&WorkerEvent)) -> Res<Vec<WorkerEvent>> {
+    run_with(op, app_id, ids, Duration::ZERO, on_event)
+}
+
+/// Like [`run`], but waits up to ten minutes for a job already running to finish.
+pub fn run_queued(op: &str, app_id: u32, ids: &[String], on_event: impl FnMut(&WorkerEvent)) -> Res<Vec<WorkerEvent>> {
+    run_with(op, app_id, ids, Duration::from_secs(600), on_event)
+}
+
+fn run_with(op: &str, app_id: u32, ids: &[String], wait: Duration, mut on_event: impl FnMut(&WorkerEvent)) -> Res<Vec<WorkerEvent>> {
     if !cfg!(windows) {
         return Err("Steam integration is only available on Windows for now.".into());
     }
     if ids.iter().any(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_digit())) {
         return Err("Bad Workshop id".into());
     }
-    if RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("Another Steam request is still running. Try again when it finishes.".into());
+    let deadline = Instant::now() + wait;
+    while RUNNING.swap(true, Ordering::SeqCst) {
+        if Instant::now() >= deadline {
+            return Err("Another Steam request is still running. Try again when it finishes.".into());
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
     let _guard = RunningGuard;
 
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = worker_exe()?;
     if !exe.with_file_name("steam_api64.dll").exists() {
         return Err("steam_api64.dll is missing next to the app, so it cannot talk to Steam. Reinstall the app.".into());
     }
@@ -233,6 +286,8 @@ mod tests {
         let line = serde_json::to_string(&e).unwrap();
         assert_eq!(line, r#"{"event":"item","id":"1","installed":true,"needsUpdate":false,"downloading":false}"#);
         assert!(matches!(serde_json::from_str::<WorkerEvent>(r#"{"event":"done"}"#).unwrap(), WorkerEvent::Done));
+        let c = serde_json::from_str::<WorkerEvent>(r#"{"event":"children","id":"5","children":["6"]}"#).unwrap();
+        assert!(matches!(c, WorkerEvent::Children { id, children } if id == "5" && children == ["6"]));
     }
 
     #[test]

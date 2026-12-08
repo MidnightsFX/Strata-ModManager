@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { useShell } from "../shell/store";
 
 // ---- Modal --------------------------------------------------------------------------------------
@@ -258,40 +258,6 @@ export function ContextMenuHost() {
       onContextMenu={(e) => e.preventDefault()}
     >
       <MenuList items={menu.items} onDone={close} />
-    </div>
-  );
-}
-
-// ---- Toasts and busy indicator ------------------------------------------------------------------
-
-export function Toasts() {
-  const toasts = useShell((s) => s.toasts);
-  const dismiss = useShell((s) => s.dismissToast);
-  return (
-    <div className="toasts">
-      {toasts.map((t) => (
-        <div key={t.id} className="toast" onClick={() => dismiss(t.id)}>
-          {t.kind === "success" ? (
-            <CheckCircle2 size={16} className="sev-success" color="var(--success)" />
-          ) : t.kind === "error" ? (
-            <XCircle size={16} className="sev-error" />
-          ) : (
-            <Info size={16} className="sev-info" />
-          )}
-          <div className="selectable">{t.text}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function Busy() {
-  const busy = useShell((s) => s.busy);
-  if (!busy) return null;
-  return (
-    <div className="busy">
-      <Loader2 size={14} className="spin" />
-      {busy}
     </div>
   );
 }

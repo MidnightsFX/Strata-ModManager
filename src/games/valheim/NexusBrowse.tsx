@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Check, Download, ExternalLink, Heart, Loader2, Search } from "lucide-react";
 import { api, errorText, type SourceMod } from "../../api";
@@ -6,7 +6,7 @@ import { formatBytes, formatDate, timeAgo } from "../../format";
 import { useShell } from "../../shell/store";
 import { installedNexus, useValheim, useValheimMods } from "./store";
 import { formatCount, vh, type NexusMod } from "./api";
-import { Html, ModIcon } from "../../components/parts";
+import { Html, InstalledChip, ModIcon } from "../../components/parts";
 import { SplitPanes } from "../../components/ui";
 import { useAppearance } from "../../appearance";
 
@@ -46,7 +46,7 @@ async function load(append: boolean) {
 }
 
 /** The Nexus Mods tab of the Browse page. Searching needs no API key; downloading does. */
-export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
+export function NexusBrowse() {
   const n = useNexus();
   const scan = useValheimMods((s) => s.scan);
   const scale = useAppearance((a) => a.browseScale);
@@ -95,7 +95,6 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
           Searching Nexus Mods live
         </span>
       </div>
-      {tabs}
       <SplitPanes
         id="browse-list"
         className="split-body"
@@ -125,11 +124,7 @@ export function NexusBrowse({ tabs }: { tabs: ReactNode }) {
                     <div className="entry-title">
                       <span className="ellipsis">{m.name}</span>
                       <span className="faint">by {m.author}</span>
-                      {have && (
-                        <span className="chip good">
-                          <Check size={10} /> {have.version}
-                        </span>
-                      )}
+                      {have && <InstalledChip version={have.version} update={have.latest} />}
                     </div>
                     <div className="entry-sub ellipsis faint">{m.summary}</div>
                     <div className="entry-meta">
@@ -217,12 +212,18 @@ function NexusModDetails({ modId }: { modId: number }) {
                 {f.kind && <span className="chip tiny">{f.kind.replace(/_/g, " ").toLowerCase()}</span>}
               </div>
               <div className="faint" style={{ fontSize: 11.5 }}>
-                {[formatDate(f.date), formatBytes(f.size ?? 0), have?.fetch?.version === f.id ? "installed" : ""].filter(Boolean).join(" · ")}
+                {[formatDate(f.date), formatBytes(f.size ?? 0)].filter(Boolean).join(" · ")}
               </div>
             </div>
-            <button className="btn small" onClick={() => install(Number(f.id))} title="Premium members download directly; others are sent to the site's Mod Manager Download button">
-              <Download size={13} /> Install
-            </button>
+            {have?.fetch?.version === f.id ? (
+              <span className="chip good">
+                <Check size={11} /> Installed
+              </span>
+            ) : (
+              <button className="btn small" onClick={() => install(Number(f.id))} title="Premium members download directly; others are sent to the site's Mod Manager Download button">
+                <Download size={13} /> Install
+              </button>
+            )}
           </div>
         ))}
       </div>

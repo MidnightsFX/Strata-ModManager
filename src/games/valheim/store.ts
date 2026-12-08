@@ -4,8 +4,6 @@ import { api, errorText, FOREIGN, withListedName, type ProfileSummary, type Scan
 import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
 import { sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
-import { usePacks } from "../../modpacks/follow";
-import { useAuthor } from "../../modpacks/publish";
 import { createModsStore } from "../../mods/store";
 
 export const useValheimMods = createModsStore("valheim");
@@ -30,7 +28,8 @@ interface VActions {
   /** Reloads the profile list, and the active profile when `changed` is it. */
   reloadProfiles: (changed: string) => Promise<void>;
   installLoader: () => Promise<void>;
-  launch: (vanilla?: boolean, join?: boolean) => Promise<void>;
+  /** `join` is the profile whose running server to join: the game starts with that profile. */
+  launch: (vanilla?: boolean, join?: string) => Promise<void>;
   saveSettings: (s: VSettings) => Promise<boolean>;
   refreshSources: (force: boolean) => Promise<void>;
   /** Copies in linked local mods that were rebuilt, then rescans. */
@@ -41,7 +40,8 @@ interface VActions {
   installNexus: (modId: number, fileId: number, link?: string) => Promise<boolean>;
   /** Links handed to the app, after asking: nxm:// from Nexus Mods' "Mod Manager Download" button,
    * strata:// from a Strata Mod Host server's "Add to Strata Modmanager" and modpack "Subscribe in Strata" buttons. */
-  handleLinks: () => Promise<void>;
+  /** Opens add-source and nxm:// links. */
+  handleLinks: (links: string[]) => Promise<void>;
   checkNexusUpdates: () => Promise<void>;
 }
 
@@ -50,7 +50,6 @@ export type VStore = VState & VActions;
 const shell = () => useShell.getState();
 
 let listening = false;
-const vh_takeLinks = () => api.takePendingLinks("valheim").catch(() => [] as string[]);
 let initRun: Promise<void> | null = null;
 
 export const useValheim = create<VStore>((set, get) => {
@@ -141,12 +140,13 @@ export const useValheim = create<VStore>((set, get) => {
       }
     },
 
-    launch: async (vanilla = false, join = false) => {
-      const p = get().profile;
+    launch: async (vanilla = false, joining) => {
+      const current = get().profile;
+      const p = joining ? get().profiles.find((x) => x.id === joining) : current;
       if (!p) return;
-      if (!vanilla && !(await usePacks.getState().beforeLaunch())) return;
+      const join = !!joining;
       const label = vanilla ? "Starting Valheim without mods…" : "Starting Valheim…";
-      useShell.setState({ busy: label });
+      let job = shell().startJob(label);
       try {
         let r;
         try {
@@ -155,23 +155,23 @@ export const useValheim = create<VStore>((set, get) => {
           const msg = errorText(e);
           if (!msg.startsWith(FOREIGN)) throw e;
           const files = msg.slice(FOREIGN.length).split("\n");
-          useShell.setState({ busy: null });
+          job.end();
           const ok = await confirmAction(
             "Replace files in the game folder?",
             `To load this profile, the game folder needs this profile's copy of ${files.join(", ")}. The ones there now were not put there by this app (another mod manager, or a manual install). They are kept next to the new ones as .strata-backup and come back with Settings → Restore the vanilla game folder.`,
             "Replace",
           );
           if (!ok) return;
-          useShell.setState({ busy: label });
+          job = shell().startJob(label);
           r = await api.launch("valheim", p.id, { vanilla, join, replaceForeign: true });
         }
         for (const w of r.warnings) shell().toast("info", w);
         shell().toast("success", vanilla ? "Valheim is starting without mods." : `Valheim is starting with ${p.name}.`);
-        set({ profile: { ...p, lastLaunched: Math.floor(Date.now() / 1000) } });
+        if (current?.id === p.id) set({ profile: { ...current, lastLaunched: Math.floor(Date.now() / 1000) } });
       } catch (e) {
         shell().toast("error", errorText(e));
       } finally {
-        if (useShell.getState().busy === label) useShell.setState({ busy: null });
+        job.end();
       }
     },
 
@@ -217,8 +217,8 @@ export const useValheim = create<VStore>((set, get) => {
     installNexus: async (modId, fileId, link) => {
       const p = get().profile;
       if (!p) return false;
+      const job = shell().startJob("Downloading from Nexus Mods…");
       try {
-        useShell.setState({ busy: "Downloading from Nexus Mods…" });
         const r = await vh.nexusInstall(p.id, modId, fileId, link ?? null);
         mods().applyResult(r);
         const m = installedNexus(r.scan, modId);
@@ -234,21 +234,12 @@ export const useValheim = create<VStore>((set, get) => {
         }
         return false;
       } finally {
-        useShell.setState({ busy: null });
+        job.end();
       }
     },
 
-    handleLinks: async () => {
-      const links = await vh_takeLinks();
+    handleLinks: async (links) => {
       for (const link of links) {
-        if (/^strata:\/\/auth\b/i.test(link.trim())) {
-          await useAuthor.getState().finishSignIn(link);
-          continue;
-        }
-        if (/^strata:\/\/modpack\b/i.test(link.trim())) {
-          await usePacks.getState().offerModpack(link);
-          continue;
-        }
         if (/^strata:\/\//i.test(link.trim())) {
           await offerSource(link);
           continue;

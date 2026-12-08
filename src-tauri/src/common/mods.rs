@@ -2,6 +2,7 @@
 //! installed mod (`ModRow`), the problems in a mod list (`Issue`), and how a game whose profiles
 //! hold their own mod files installs and removes them (`ModsOps`).
 
+use super::trouble::LogSpot;
 use super::Severity;
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::util::Res;
@@ -91,6 +92,8 @@ pub struct ModRow {
     pub latest: Option<String>,
     /// Where it can be fetched again; none for a mod that came from nowhere Strata knows.
     pub fetch: Option<ModRef>,
+    /// What a modpack names it by; None when no modpack can.
+    pub pack_key: Option<String>,
     pub installed_by: InstalledBy,
     /// Its files are switched on. A game that leaves mods out of a load order rather than
     /// switching off their files keeps this on.
@@ -161,7 +164,7 @@ pub enum IssueKind {
     DependencyTooOld,
     /// It and `other` say they do not work together.
     Incompatible,
-    /// A `rule` says `other` loads before it, but it is below it.
+    /// A rule puts it and `other` in an order the list does not keep.
     LoadOrder,
     /// It does not list the installed game version.
     WrongVersion,
@@ -175,6 +178,8 @@ pub enum IssueKind {
     UpdateAvailable,
     /// Its author marked it deprecated.
     Deprecated,
+    /// The game said so in a log; `log` says where.
+    Logged,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -192,11 +197,12 @@ pub struct Issue {
     pub version: Option<String>,
     pub rule: Option<RuleSource>,
     pub message: String,
+    pub log: Option<LogSpot>,
 }
 
 impl Issue {
     pub fn new(severity: Severity, kind: IssueKind, key: Option<&str>, message: String) -> Self {
-        Issue { severity, kind, key: key.map(str::to_string), other: None, fetch: None, version: None, rule: None, message }
+        Issue { severity, kind, key: key.map(str::to_string), other: None, fetch: None, version: None, rule: None, message, log: None }
     }
 
     pub fn other(mut self, other: &str) -> Self {

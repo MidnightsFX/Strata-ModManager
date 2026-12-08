@@ -131,8 +131,9 @@ export const settingsUi: SettingsUi<Settings> = {
   useSaved: () => useRimWorld((s) => s.settings),
   save: async (draft, saved) => {
     const s = useRimWorld.getState();
-    await s.setSettings(draft);
+    if (!(await s.setSettings(draft))) return false;
     if (PATHS.some((k) => (draft[k] ?? "") !== (saved[k] ?? ""))) await s.init();
+    return true;
   },
   Sections,
   steamcmd: {

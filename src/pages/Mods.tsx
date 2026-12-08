@@ -1,19 +1,20 @@
-import { useMemo, useState } from "react";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FolderOpen, Globe, Link2, Power, RefreshCw, Search, Trash2 } from "lucide-react";
-import { api, type Issue, type ModRow } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Trash2 } from "lucide-react";
+import { api, type ConfigFile, type Issue, type ModRow } from "../api";
 import { formatDate, packageName } from "../format";
 import { useShell } from "../shell/store";
 import { confirmAction, openContextMenu, SeverityIcon, SplitPanes, type MenuItem } from "../components/ui";
 import { gameUi, type ModsUi } from "../games/registry";
-import { compareVersions, isManaged, sourceOf, type ModFilter } from "../mods/store";
+import { compareVersions, isManaged, sourceOf } from "../mods/store";
+import { showLog } from "../mods/LogDialog";
 import { Markdown, ModIcon, Switch } from "../components/parts";
 import { PackBar } from "../modpacks/PackUpdate";
 import { AuthorBar } from "../modpacks/PublishDialogs";
-import { packKey, usePacks } from "../modpacks/follow";
+import { usePacks } from "../modpacks/follow";
 import { useAppearance } from "../appearance";
+import { openConfig, useModConfigs } from "./Config";
 
-const FILTERS: [ModFilter, string][] = [
-  ["all", "All mods"],
+const FILTERS: [string, string][] = [
   ["enabled", "On"],
   ["disabled", "Off"],
   ["updates", "Updates available"],
@@ -32,6 +33,15 @@ export function ModsPage() {
   const members = usePacks((p) => p.status?.members);
   const inPack = useMemo(() => new Set(members ?? []), [members]);
   const canBrowse = ui.pages.some((p) => p.id === "browse");
+  const modNames = useMemo(() => scan?.mods.map((m) => m.name).join("\n") ?? "", [scan]);
+  const configs = useModConfigs(ui.pages.some((p) => p.id === "config") ? v.profile : null, modNames);
+  const configOf = (m: ModRow) => configs.get(m.name) ?? configs.get(m.package);
+
+  useEffect(() => {
+    const look = () => mods.store.getState().checkLogs();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [mods]);
 
   const issuesByKey = useMemo(() => {
     const m = new Map<string, Issue[]>();
@@ -41,8 +51,10 @@ export function ModsPage() {
 
   const rows = useMemo(() => {
     const q = v.search.trim().toLowerCase();
+    const own = mods.filters?.find((f) => f.value === v.filter);
     return (scan?.mods ?? []).filter((m) => {
       if (q && !`${m.name} ${m.package} ${m.authors.join(" ")} ${m.description}`.toLowerCase().includes(q)) return false;
+      if (own) return own.test(m, issuesByKey.get(m.key));
       switch (v.filter) {
         case "enabled":
           return m.enabled;
@@ -58,7 +70,7 @@ export function ModsPage() {
           return true;
       }
     });
-  }, [scan, v.search, v.filter, issuesByKey]);
+  }, [scan, v.search, v.filter, issuesByKey, mods.filters]);
 
   if (!scan || !v.profile) return null;
   const profile = v.profile;
@@ -67,9 +79,10 @@ export function ModsPage() {
   const updates = scan.mods.filter((m) => m.latest && !m.linkedPath).length + (loaderUpdate ? 1 : 0);
   const problems = scan.issues.filter((i) => i.severity !== "info");
 
-  const menu = (m: ModRow): MenuItem[] => [
+  const menu = (m: ModRow, config = configOf(m)): MenuItem[] => [
     { label: m.enabled ? "Turn off" : "Turn on", icon: <Power size={14} />, onClick: () => v.setEnabled([m.key], !m.enabled) },
     ...(m.latest ? [{ label: `Update to ${m.latest}`, icon: <ArrowUpCircle size={14} />, onClick: () => v.updateMods([m.key]) }] : []),
+    ...(config ? [{ label: "Edit config", icon: <FileCog size={14} />, onClick: () => openConfig(config.path) }] : []),
     { label: "Open folder", icon: <FolderOpen size={14} />, disabled: !m.folders[0], onClick: () => api.openFolder(m.folders[0]) },
     ...(m.website ? [{ label: "Open website", icon: <ExternalLink size={14} />, onClick: () => api.openUrl(m.website!) }] : []),
     ...(mods.menu?.(m) ?? []),
@@ -97,8 +110,8 @@ export function ModsPage() {
           <Search size={14} />
           <input id="page-search" className="input" placeholder="Search installed mods…" value={v.search} onChange={(e) => v.setSearch(e.target.value)} />
         </div>
-        <select className="select" value={v.filter} onChange={(e) => v.setFilter(e.target.value as ModFilter)}>
-          {FILTERS.map(([f, l]) => (
+        <select className="select" value={v.filter} onChange={(e) => v.setFilter(e.target.value)}>
+          {[["all", "All mods"], ...(mods.filters ?? []).map((f) => [f.value, f.label]), ...FILTERS].map(([f, l]) => (
             <option key={f} value={f}>
               {l}
             </option>
@@ -117,7 +130,7 @@ export function ModsPage() {
             <Download size={14} /> Get mods
           </button>
         )}
-        <button className="btn primary" disabled={!updates} onClick={() => v.updateMods()}>
+        <button className={`btn${updates ? " primary" : ""}`} disabled={!updates} onClick={() => v.updateMods()}>
           <ArrowUpCircle size={14} /> {updates ? `Update all (${updates})` : "Up to date"}
         </button>
       </div>
@@ -145,7 +158,7 @@ export function ModsPage() {
         initial={440}
         side={selected && (
           <div className="pane details">
-            <ModDetails mods={mods} mod={selected} issues={issuesByKey.get(selected.key) ?? []} onRemove={() => removeMods([selected])} />
+            <ModDetails mods={mods} mod={selected} issues={issuesByKey.get(selected.key) ?? []} config={configOf(selected)} onRemove={() => removeMods([selected])} />
           </div>
         )}
       >
@@ -199,10 +212,15 @@ export function ModsPage() {
                     <div className="entry-sub ellipsis">
                       {m.authors.length > 0 && <span>{m.authors.join(", ")}</span>}
                       <span className="chip tiny">{mods.sourceShort(sourceOf(m))}</span>
-                      {isManaged(m) && inPack.has(packKey(m)) && <span className="chip tiny accent" title="Part of the modpack this profile follows">Pack</span>}
+                      {m.packKey && inPack.has(m.packKey) && <span className="chip tiny accent" title="Part of the modpack this profile follows">Pack</span>}
                       {m.linkedPath && (
                         <span className="chip tiny">
                           <Link2 size={10} /> Linked
+                        </span>
+                      )}
+                      {iss.some((i) => i.log) && (
+                        <span className="chip tiny bad" title={iss.filter((i) => i.log).map((i) => i.message).join("\n")}>
+                          <ScrollText size={10} /> Log
                         </span>
                       )}
                       {m.description && <span className="faint ellipsis">{m.description}</span>}
@@ -237,13 +255,18 @@ export function ModsPage() {
   );
 }
 
-function IssueLine({ mods, issue }: { mods: ModsUi; issue: Issue }) {
+function IssueLine({ mods, issue, excerpt }: { mods: ModsUi; issue: Issue; excerpt?: boolean }) {
   const select = mods.store((s) => s.select);
   const fix = issueFix(mods, issue);
+  const times = issue.log && issue.log.count > 1 ? ` (${issue.log.count} times)` : "";
   return (
     <div className="issue" onClick={() => issue.key && select(issue.key)}>
       <SeverityIcon severity={issue.severity} />
-      <div className="issue-text">{issue.message}</div>
+      <div className="issue-text">
+        {issue.message}
+        {times && <span className="faint">{times}</span>}
+        {excerpt && issue.log && <pre className="log issue-excerpt">{issue.log.excerpt}</pre>}
+      </div>
       {fix && (
         <button
           className="btn small"
@@ -270,12 +293,14 @@ function issueFix(mods: ModsUi, i: Issue): { label: string; run: () => void } | 
       return { label: "Turn on", run: () => v.setEnabled([i.other!], true) };
     case "dependencyTooOld":
       return { label: "Update", run: () => v.updateMods([i.other!]) };
+    case "logged":
+      return i.log && v.profile ? { label: "Open log", run: () => showLog(useShell.getState().game, v.profile!, i.log!) } : null;
     default:
       return null;
   }
 }
 
-function ModDetails({ mods, mod, issues, onRemove }: { mods: ModsUi; mod: ModRow; issues: Issue[]; onRemove: () => void }) {
+function ModDetails({ mods, mod, issues, config, onRemove }: { mods: ModsUi; mod: ModRow; issues: Issue[]; config?: ConfigFile; onRemove: () => void }) {
   const v = mods.store();
   const [tab, setTab] = useState<"readme" | "changelog">("readme");
   const all = v.scan?.mods ?? [];
@@ -304,6 +329,11 @@ function ModDetails({ mods, mod, issues, onRemove }: { mods: ModsUi; mod: ModRow
           <Power size={14} /> {mod.enabled ? "Turn off" : "Turn on"}
         </button>
         {mods.Actions && <mods.Actions mod={mod} />}
+        {config && (
+          <button className="btn" onClick={() => openConfig(config.path)} title={config.path}>
+            <FileCog size={14} /> Edit config
+          </button>
+        )}
         {mod.latest && (
           <button className="btn primary" onClick={() => v.updateMods([mod.key])}>
             <ArrowUpCircle size={14} /> Update
@@ -326,7 +356,7 @@ function ModDetails({ mods, mod, issues, onRemove }: { mods: ModsUi; mod: ModRow
         </span>
       </div>
       {issues.map((i, n) => (
-        <IssueLine key={n} mods={mods} issue={i} />
+        <IssueLine key={n} mods={mods} issue={i} excerpt />
       ))}
       {mod.description && <div className="description">{mod.description}</div>}
       {mod.dependencies.length > 0 && (

@@ -3,6 +3,7 @@
 
 use super::game::Game;
 use super::process::{self, LaunchPlan};
+use super::trouble::{self, Watch};
 use crate::steam::steamcmd;
 use crate::util::{now, read_json, write_json, Res};
 use serde::{Deserialize, Serialize};
@@ -10,13 +11,13 @@ use serde_json::Value;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use ts_rs::TS;
 
 pub trait ServerOps: Send + Sync {
-    /// The server's program, in the folder it is installed in.
+    /// The server's program, relative to the folder it is installed in. Strata starts it hidden
+    /// and stops it with Ctrl+C to its console, so it must be the program that owns the console.
     fn exe(&self) -> &'static str;
     /// The Steam app SteamCMD can install it from without signing in.
     fn steam_app(&self) -> Option<u32>;
@@ -75,12 +76,24 @@ fn record_path(app: &AppHandle, g: &dyn Game) -> PathBuf {
     g.data_dir(app).join("server.json")
 }
 
+/// When Strata last started the server from the game's data folder `data` with the profile.
+pub fn last_start(data: &Path, profile: &str) -> Option<i64> {
+    let r: Record = read_json(&data.join("server.json")).ok()?;
+    (r.profile == profile).then_some(r.started)
+}
+
+/// The profile of the server Strata started from the game's data folder `data`, while it runs.
+pub fn running_profile(data: &Path, ops: &dyn ServerOps) -> Option<String> {
+    let r: Record = read_json(&data.join("server.json")).ok()?;
+    running(ops).contains(&r.pid).then_some(r.profile)
+}
+
 fn own_dir(app: &AppHandle, g: &dyn Game) -> PathBuf {
     g.data_dir(app).join("dedicated-server")
 }
 
 /// Where the server is, and whether it is Strata's own copy.
-fn server_dir(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps) -> Option<(PathBuf, bool)> {
+pub fn server_dir(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps) -> Option<(PathBuf, bool)> {
     if let Some(dir) = ops.installed_dir(app) {
         return Some((dir, false));
     }
@@ -88,14 +101,19 @@ fn server_dir(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps) -> Option<(Pat
     own.join(ops.exe()).is_file().then_some((own, true))
 }
 
+/// Process ids of the server's program, wherever it runs from.
+fn running(ops: &dyn ServerOps) -> Vec<u32> {
+    process::running(&[ops.exe().rsplit('/').next().unwrap_or_default()])
+}
+
 fn live_record(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps) -> Option<Record> {
     let r: Record = read_json(&record_path(app, g)).ok()?;
-    process::running(&[ops.exe()]).contains(&r.pid).then_some(r)
+    running(ops).contains(&r.pid).then_some(r)
 }
 
 pub fn status(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps) -> ServerStatus {
     let last: Option<Record> = read_json(&record_path(app, g)).ok();
-    let live = last.as_ref().filter(|r| process::running(&[ops.exe()]).contains(&r.pid));
+    let live = last.as_ref().filter(|r| running(ops).contains(&r.pid));
     let dir = server_dir(app, g, ops);
     ServerStatus {
         running: live.is_some(),
@@ -121,24 +139,16 @@ pub fn command(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps, profile: &str
 }
 
 pub fn start(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps, profile: &str, replace_foreign: bool) -> Res<ServerStatus> {
-    if !process::running(&[ops.exe()]).is_empty() {
+    if !running(ops).is_empty() {
         return Err(format!("A {} server is already running on this machine.", g.def().name));
     }
     let (plan, log, dir) = plan(app, g, ops, profile)?;
     ops.prepare(app, profile, &dir, replace_foreign)?;
     let _ = fs::remove_file(&log);
-    let mut cmd = plan.command();
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // A hidden console: Ctrl+C can still be sent to it so the world is saved on stop.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let child = cmd.spawn().map_err(|e| format!("Could not start the server: {e}"))?;
-    let record = Record { pid: child.id(), profile: profile.to_string(), started: now(), log: log.display().to_string() };
+    let pid = plan.spawn_hidden().map_err(|e| format!("Could not start the server: {e}"))?;
+    let record = Record { pid, profile: profile.to_string(), started: now(), log: log.display().to_string() };
     write_json(&record_path(app, g), &record)?;
+    trouble::after_exit(app, g.def().id, profile, Watch::Pid(pid));
     Ok(status(app, g, ops))
 }
 
@@ -160,10 +170,11 @@ pub fn stop(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps, force: bool) -> 
         if !ok {
             return Err("The server could not be asked to stop. Stop it by force?".into());
         }
-        let until = Instant::now() + Duration::from_secs(60);
-        while process::running(&[ops.exe()]).contains(&r.pid) {
+        // A Conan Exiles server saves at once but takes about two minutes to close.
+        let until = Instant::now() + Duration::from_secs(180);
+        while running(ops).contains(&r.pid) {
             if Instant::now() > until {
-                return Err("The server is still saving or did not stop after a minute. Stop it by force?".into());
+                return Err("The server is still saving or did not stop within three minutes. Stop it by force?".into());
             }
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -174,7 +185,7 @@ pub fn stop(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps, force: bool) -> 
 /// Installs Strata's own copy of the server with SteamCMD, or updates it.
 pub fn install(app: &AppHandle, g: &dyn Game, ops: &dyn ServerOps, steamcmd_exe: &Path, on_line: impl FnMut(&str)) -> Res<ServerStatus> {
     let id = ops.steam_app().ok_or_else(|| format!("SteamCMD cannot install the {} server.", g.def().name))?;
-    if server_dir(app, g, ops).is_some_and(|(_, own)| own) && !process::running(&[ops.exe()]).is_empty() {
+    if server_dir(app, g, ops).is_some_and(|(_, own)| own) && !running(ops).is_empty() {
         return Err("Stop the server first: it runs from the files the update replaces.".into());
     }
     steamcmd::app_update(steamcmd_exe, id, &own_dir(app, g), on_line)?;

@@ -170,9 +170,8 @@ pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]
     }
     let mut p = profile::create(data, name)?;
     let dir = profile::path(data, &p.header.id)?;
-    copy_profile(src, &dir).map_err(|e| {
+    copy_profile(src, &dir).inspect_err(|_| {
         let _ = profile::delete(data, &p.header.id);
-        e
     })?;
     p.header.imported_from = Some(src.display().to_string());
     let r2: BTreeMap<String, R2Mod> = fs::read_to_string(src.join("mods.yml"))

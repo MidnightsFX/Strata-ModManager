@@ -120,6 +120,24 @@ pub fn list(server: &str, community: &str, text: &str, page: usize) -> Res<Listi
     crate::net::get_json(url.as_str())
 }
 
+#[derive(Deserialize)]
+struct Community {
+    modpacks: Option<CommunityModpacks>,
+}
+
+#[derive(Deserialize)]
+struct CommunityModpacks {
+    formats: Vec<u32>,
+}
+
+/// The definition formats a server stores for a community. A server older than format 2 does
+/// not say, and takes format 1.
+pub fn formats(server: &str, community: &str) -> Res<Vec<u32>> {
+    let server = server.trim_end_matches('/');
+    let c: Community = crate::net::get_json(&format!("{server}/api/v2/communities/{community}")).map_err(|e| format!("{server} has no {community} community, or did not answer: {e}"))?;
+    Ok(c.modpacks.map_or_else(|| vec![1], |m| m.formats))
+}
+
 pub fn revision(r: &PackRef, revision: i64) -> Res<Revision> {
     crate::net::get_json(&format!("{}/revisions/{revision}", r.api()))
 }
@@ -190,6 +208,80 @@ pub fn sign_out(data: &Path, server: &str) -> Res<()> {
     let mut all = accounts(data);
     all.retain(|a| server_key(&a.server) != server_key(server));
     save_accounts(data, &all)
+}
+
+fn servers_path(data: &Path) -> PathBuf {
+    data.join("modhost-servers.json")
+}
+
+/// The servers the user added, in Settings or by following one of their modpacks.
+pub fn servers(data: &Path) -> Vec<String> {
+    std::fs::read(servers_path(data)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_servers(data: &Path, all: &[String]) -> Res<()> {
+    crate::util::write_atomic(&servers_path(data), &serde_json::to_vec_pretty(all).map_err(|e| e.to_string())?)
+}
+
+/// Adds a server to the list, if it is not there yet.
+pub fn remember_server(data: &Path, server: &str) -> Res<()> {
+    let server = plain_server(server)?;
+    let mut all = servers(data);
+    if !all.iter().any(|s| server_key(s) == server_key(&server)) {
+        all.push(server);
+        save_servers(data, &all)?;
+    }
+    Ok(())
+}
+
+/// Takes a server off the list and signs out of it.
+pub fn forget_server(data: &Path, server: &str) -> Res<()> {
+    let mut all = servers(data);
+    all.retain(|s| server_key(s) != server_key(server));
+    save_servers(data, &all)?;
+    sign_out(data, server)
+}
+
+/// A server in Settings → Strata Mod Host: on the list, or signed in to.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "ModhostServer")]
+pub struct ServerEntry {
+    pub server: String,
+    pub account: Option<Account>,
+}
+
+/// The listed servers and the ones signed in to, by address.
+pub fn server_entries(data: &Path) -> Vec<ServerEntry> {
+    let accounts = accounts(data);
+    let mut out: Vec<ServerEntry> = servers(data).into_iter().map(|server| ServerEntry { account: accounts.iter().find(|a| server_key(&a.server) == server_key(&server)).cloned(), server }).collect();
+    for a in accounts {
+        if !out.iter().any(|e| server_key(&e.server) == server_key(&a.server)) {
+            out.push(ServerEntry { server: a.server.clone(), account: Some(a) });
+        }
+    }
+    out.sort_by_key(|e| server_key(&e.server));
+    out
+}
+
+#[derive(Deserialize)]
+struct Communities {
+    communities: Vec<CommunityName>,
+}
+
+#[derive(Deserialize)]
+struct CommunityName {
+    name: String,
+    #[serde(default)]
+    strata_modpacks: bool,
+}
+
+/// Checks that `server` is a Strata Mod Host server, then adds it. Returns the games it has
+/// modpacks for.
+pub fn add_server(data: &Path, server: &str) -> Res<Vec<String>> {
+    let server = plain_server(server)?;
+    let c: Communities = crate::net::get_json(&format!("{server}/api/v2/communities")).map_err(|e| format!("{server} is not a Strata Mod Host server, or did not answer: {e}"))?;
+    remember_server(data, &server)?;
+    Ok(c.communities.into_iter().filter(|c| c.strata_modpacks).map(|c| c.name).collect())
 }
 
 /// The server's own explanation of a refusal, when it gave one.
@@ -313,9 +405,10 @@ pub enum Pushed {
     Taken { latest: i64 },
 }
 
-/// Stores a new revision. Settings files the server lacks are uploaded from `blob` (by SHA-256).
-pub fn push(r: &PackRef, token: &str, base: Option<i64>, d: &Definition, changelog: &str, description: Option<&str>, blob: impl Fn(&str) -> Option<Vec<u8>>) -> Res<Pushed> {
-    let mut body = serde_json::json!({ "base_revision": base, "definition": d, "changelog": changelog });
+/// Stores a new revision, written in `format`. Settings files the server lacks are uploaded from
+/// `blob` (by SHA-256).
+pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definition, u32), changelog: &str, description: Option<&str>, blob: impl Fn(&str) -> Option<Vec<u8>>) -> Res<Pushed> {
+    let mut body = serde_json::json!({ "base_revision": base, "definition": d.to_wire(format)?, "changelog": changelog });
     if let Some(text) = description {
         body["description"] = text.into();
     }

@@ -1,6 +1,7 @@
 import type { StoreApi, UseBoundStore } from "zustand";
 import { api, type GameId, type Issue, type ModRow } from "../api";
 import { useShell } from "../shell/store";
+import { choose } from "../components/ui";
 
 export type ListName = "active" | "inactive";
 
@@ -36,6 +37,9 @@ export interface OrderedActions<E extends ListEntry = ListEntry> {
   loadList: (entries: E[]) => void;
   /** The working copy was saved as `entries`. */
   markSaved: (entries: E[]) => void;
+  /** Shows the saved list as a modpack left it. Unsaved changes to the list stay if the user
+   * says so; Revert then goes back to the modpack's list. */
+  takeList: (profileName: string, entries: E[]) => Promise<void>;
   /** Checks the working copy again, after something it depends on changed. */
   recheck: () => void;
   setSearch: (s: string) => void;
@@ -133,6 +137,19 @@ export function orderedSlice<E extends ListEntry>(
     markSaved: (list) => {
       const ids = list.map((e) => e.id);
       set({ saved: ids, active: ids, entryInfo: entries(list) });
+    },
+    takeList: async (profileName, list) => {
+      const ids = list.map((e) => e.id);
+      if (sameList(ids, get().saved)) return recheck();
+      const keep =
+        isDirty(get()) &&
+        (await choose("The modpack changed this profile", `The modpack just changed the mod list of ${profileName}, which has unsaved changes. If you keep them, saving them undoes the modpack's.`, [
+          { label: "Keep my changes", value: "keep" },
+          { label: "Load the new list", value: "load", kind: "primary" },
+        ])) !== "load";
+      if (!keep) return get().loadList(list);
+      set({ saved: ids, entryInfo: new Map([...get().entryInfo, ...entries(list)]) });
+      recheck();
     },
     recheck,
     setSearch: (search) => set({ search }),

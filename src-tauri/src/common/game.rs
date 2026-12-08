@@ -8,7 +8,9 @@ use super::import::Importer;
 use super::order::LoadOrder;
 use super::server::ServerOps;
 use super::profiles::{self, NewProfile};
+use super::trouble::LogFile;
 use crate::sources::curseforge::CURSEFORGE;
+use crate::sources::modrinth::MODRINTH;
 use crate::sources::ModSource;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
@@ -45,8 +47,11 @@ impl fmt::Display for GameId {
 pub struct GameDef {
     pub id: &'static str,
     pub name: &'static str,
-    /// The Thunderstore and Mod Host community whose packages are this game's mods.
+    /// Its community on Strata Mod Host (and Thunderstore), where its modpacks are; None while
+    /// it has no modpacks.
     pub community: Option<&'static str>,
+    /// Its mods come from Thunderstore-style package sources, which `strata://add-source` links add.
+    pub packages: bool,
     /// The sources any game can have that this one uses. A game with sources of its own, such as
     /// Valheim's package indexes, adds them in `Game::sources`.
     pub sources: &'static [SourceDef],
@@ -58,8 +63,9 @@ pub enum SourceDef {
     Workshop(u32),
     Nexus(NexusGame),
     /// The game's id on CurseForge.
-    #[allow(dead_code, reason = "no game uses CurseForge yet")]
     CurseForge(u32),
+    /// Modrinth, which is all Minecraft.
+    Modrinth,
 }
 
 impl SourceDef {
@@ -70,6 +76,7 @@ impl SourceDef {
             SourceDef::Workshop(_) => WORKSHOP,
             SourceDef::Nexus(_) => NEXUS,
             SourceDef::CurseForge(_) => CURSEFORGE,
+            SourceDef::Modrinth => MODRINTH,
         }
     }
 }
@@ -79,6 +86,7 @@ fn source_name(id: &str) -> &str {
         WORKSHOP => "Steam Workshop",
         NEXUS => "Nexus Mods",
         CURSEFORGE => "CurseForge",
+        MODRINTH => "Modrinth",
         other => other,
     }
 }
@@ -98,11 +106,6 @@ impl GameDef {
 
     pub fn nexus(&self) -> Option<NexusGame> {
         self.sources.iter().find_map(|s| if let SourceDef::Nexus(n) = s { Some(*n) } else { None })
-    }
-
-    /// Whether nxm:// and strata:// links can be for this game.
-    pub fn takes_links(&self) -> bool {
-        self.community.is_some() || self.nexus().is_some()
     }
 
     /// The sources it names, without the ones in `off`.
@@ -205,6 +208,11 @@ pub trait Game: Send + Sync {
     fn server(&self) -> Option<&dyn ServerOps> {
         None
     }
+    /// The logs and crash reports the game and its server leave for a profile, for a game that
+    /// can tell from them which mods are in trouble.
+    fn logs(&self, _app: &AppHandle, _profile: &str) -> Vec<LogFile> {
+        Vec::new()
+    }
     /// The ids of the sources the user turned off for this game.
     fn sources_off(&self, _app: &AppHandle) -> Vec<String> {
         Vec::new()
@@ -240,9 +248,9 @@ impl Games {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::{rimworld, valheim};
+    use crate::games::{minecraft, rimworld, valheim};
 
-    static ALL: GameDef = GameDef { id: "test", name: "Test", community: None, sources: &[SourceDef::Workshop(1), SourceDef::Nexus(NexusGame { domain: "test", id: 2 }), SourceDef::CurseForge(3)] };
+    static ALL: GameDef = GameDef { id: "test", name: "Test", community: None, packages: false, sources: &[SourceDef::Workshop(1), SourceDef::Nexus(NexusGame { domain: "test", id: 2 }), SourceDef::CurseForge(3)] };
 
     fn ids<'a>(s: impl Iterator<Item = &'a SourceDef>) -> Vec<&'static str> {
         s.map(|s| s.id()).collect()
@@ -252,6 +260,7 @@ mod tests {
     fn each_game_names_the_sources_it_uses() {
         assert_eq!(ids(rimworld::DEF.sources.iter()), [WORKSHOP]);
         assert_eq!(ids(valheim::DEF.sources.iter()), [NEXUS]);
+        assert_eq!(ids(minecraft::DEF.sources.iter()), [MODRINTH, CURSEFORGE]);
         assert_eq!((rimworld::DEF.workshop(), valheim::DEF.nexus().map(|n| n.domain)), (Some(294100), Some("valheim")));
     }
 

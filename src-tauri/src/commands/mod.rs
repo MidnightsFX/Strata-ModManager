@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod config;
 pub mod launch;
+pub mod logs;
 pub mod mods;
 pub mod order;
 pub mod packs;

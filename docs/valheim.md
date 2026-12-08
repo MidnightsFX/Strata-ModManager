@@ -22,11 +22,28 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   (double-click puts it back). *Change version* installs any other version its source offers (for a Nexus mod, any
   main or older file); updates then offer the newest again. Problems are checked as you go: BepInEx missing, a dependency missing, off or too old,
   the same mod installed twice, deprecated mods; most have a one-click fix.
+- **Problems from the log**: the profile's BepInEx log (`BepInEx/LogOutput.log`, which the game
+  and the dedicated server both write) is read when the game or server Strata started quits, and
+  when you come back to the app after it changed. These show with the other problems, marked
+  *Log* on the mod's row:
+  - mods BepInEx did not load: a mod they need is missing or did not load, they do not work with
+    another mod, or they failed while loading;
+  - mods installed twice, where BepInEx skipped one copy;
+  - mods made for another BepInEx version;
+  - errors and exceptions a mod logged, matched to the mod by its log name or by the code in the
+    stack trace.
+
+  The mod's details show the lines, and *Open log* shows the log at that line, with *Open in
+  editor*. Errors no mod in the profile is to blame for are left out. Problems go away when the
+  next run's log no longer has them, when the mod is turned off, or when it is installed again
+  or updated. A second copy of the game running at the same time writes `LogOutput.log.1` (up to
+  `.4`); it is read only when it was written since the profile last started.
 - **Browse**: search, sort and filter every source's mods in the app, with icons, downloads,
-  ratings, categories, README, changelog and every version. Installing works out the
-  dependencies and shows the list first when it brings more than the one mod. A mod that is
-  installed updates only from the source it came from. The details pane closes and resizes as on
-  the Mods page.
+  ratings, categories, README, changelog and every version. Every source's rows mark the mods
+  the profile has, and the ones with an update, and carry an *Install* or *Update* button.
+  Installing works out the dependencies and shows the list first when it brings more than the one
+  mod. A mod that is installed updates only from the source it came from. The details pane closes
+  and resizes as on the Mods page.
 - **Mod sources**, each with a switch in *Settings → Mod sources*; one turned off is not browsed,
   installed from or updated from:
   - **Thunderstore** and **Hexium** (hexium.gg, which uses Thunderstore's API). Their listings
@@ -69,29 +86,21 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
 - **Config**: every config file of the profile, BepInEx `.cfg` and `.ini` files as forms with each setting's
   description, type, allowed values and default (only the changed values are written back), or as
   text. A mod with more than one file shows as a folder: picking it opens the mod's `.cfg`, and
-  its other files and subfolders are listed under it.
-- **Modpacks**: a modpack names mods at exact versions (from Thunderstore, Hexium, Nexus Mods or
-  a Strata Mod Host server) and carries settings files. Following one makes a new profile from it.
-  - *Following*: the *Modpacks* page finds modpacks on your Strata Mod Host servers and follows one
-    by its *Subscribe in Strata* link or page address, adding the server as a source if needed.
-    Thunderstore modpack packages are followed from *Browse*. An update applies only what the
-    modpack changed since the version the profile has: mods it added are installed, mods it
-    dropped are removed, and changes you made yourself stay. Where you and the modpack changed
-    the same mod or setting, the update asks. Updates apply by themselves unless they conflict or
-    need a new source; *Match the modpack exactly* undoes your own changes instead. Launching with
-    an update waiting asks whether to update first. A modpack never puts an older BepInExPack in
-    place than the newest: old ones stop starting the game after a game update.
-  - *Publishing* (*Profiles → Publish as a modpack*, or the *Modpacks* page) needs a sign-in to the
-    Strata Mod Host server, through the browser or with an API token. The profile's later changes
-    are published by themselves 10 seconds after they settle, or after *Review*; settings files
-    shared for the first time always wait for your OK, since they can hold passwords. What BepInEx
-    rewrites on every start (comments, order, new settings at their default) is not a change.
-    *Choose what is shared* keeps mods and settings files out, and the button beside a setting on
-    the *Config* page keeps that one setting out. If the modpack was published from somewhere else
-    in the meantime, you replace that version or follow it from then on.
-- **Dedicated server**: run the Valheim Dedicated Server with a profile's mods: name, world, port,
-  password, public and crossplay, world preset and modifiers, save interval and backups, with the
-  live log. *Stop* asks the server to save and quit, the way Ctrl+C would; *Join from the game*
-  starts the game with the same profile and joins it. Without a server from Steam, *Install with
+  its other files and subfolders are listed under it. *Edit config* in a mod's details or menu
+  opens its file here, and the file links back to its mod. Edits wait in a bar with *Save* and
+  *Discard*; leaving the file, page, profile or game with edits asks which.
+- **[Modpacks](modpacks.md)** name mods at exact versions (from Thunderstore, Hexium, Nexus Mods or
+  a Strata Mod Host server) and carry the profile's `BepInEx/config` files.
+  - Thunderstore modpack packages are followed from *Browse*, in the Modpacks category.
+  - A modpack whose mods come from servers you have not added asks to add them as mod sources.
+  - A modpack never puts an older BepInExPack in place than the newest: old ones stop starting the
+    game after a game update.
+  - What BepInEx rewrites on every start (comments, order, new settings at their default) is not a
+    change, so it is never published.
+- **Dedicated server**: run the Valheim Dedicated Server with a profile's mods, chosen on the
+  Server page apart from the profile in use: name, world, port, password, public and crossplay,
+  world preset and modifiers, save interval and backups, with the live log. *Stop* asks the server
+  to save and quit, the way Ctrl+C would; *Join from the game* starts the game with the server's
+  profile and joins it. Without a server from Steam, *Install with
   SteamCMD* installs a copy of the app's own (setting up SteamCMD first), and *Update server*
   brings that copy up to date.

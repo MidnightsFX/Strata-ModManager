@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type ReactNode } from "react";
+import { memo, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Package } from "lucide-react";
@@ -258,4 +258,28 @@ export function fullIndex(active: string[], visibleIndex: number): number {
   }
   if (!visible.length) return active.length;
   return active.indexOf(visible[visible.length - 1]) + 1;
+}
+
+/** A mod's problems in its details, each with the game's button for it. */
+export function IssueList({ issues, Actions }: { issues: Issue[]; Actions?: ComponentType<{ issue: Issue }> }) {
+  if (!issues.length) return null;
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      {issues.map((i, n) => (
+        <div key={n} className="row" style={{ alignItems: "flex-start" }}>
+          <span style={{ marginTop: 2 }}>
+            <SeverityIcon severity={i.severity} />
+          </span>
+          <div className="grow">
+            <div>{i.message}</div>
+            {Actions && (
+              <div style={{ marginTop: 4 }}>
+                <Actions issue={i} />
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }

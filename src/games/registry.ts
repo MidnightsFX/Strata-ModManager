@@ -2,10 +2,16 @@ import type { ComponentType, ReactNode } from "react";
 import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SharedSource, SteamCmdInfo } from "../api";
 import type { MenuItem } from "../components/ui";
 import type { ModsStore } from "../mods/store";
-import type { ListName, OrderedStore } from "../mods/ordered";
+import type { ListEntry, ListName, OrderedStore } from "../mods/ordered";
+import type { WorkshopStore } from "../mods/workshop";
 import type { RowLook } from "../mods/OrderedList";
 import type { OpenDialog, Options } from "../pages/Profiles";
+import type { Compat } from "../pages/RemoteBrowse";
+import type { Fitting } from "../bindings/Fitting";
 import { useShell } from "../shell/store";
+import type { Summary } from "../shell/summary";
+import { conan } from "./conan";
+import { minecraft } from "./minecraft";
 import { rimworld } from "./rimworld";
 import { valheim } from "./valheim";
 
@@ -22,15 +28,13 @@ export interface Page {
 export interface SidebarParts {
   /** Under the profile's name, e.g. "164 active · unsaved". */
   profileMeta: string;
-  /** Shown next to a page's name, by page id. */
-  badges: Record<string, ReactNode>;
   launch: { label: string; title: string; disabled: boolean; run: () => void };
   /** Beside Launch: a single item is a button of its own, more make a menu. */
   launchMore: MenuItem[];
   footNote: string;
   /** Dialogs the sidebar opened. */
   dialogs?: ReactNode;
-  /** Follows the game's name in the game picker's tooltip. */
+  /** Under the game's name at the top of the sidebar. */
   version?: string;
 }
 
@@ -55,21 +59,25 @@ export interface ProfilesUi {
   copyNote?: string;
   /** Shown while a new profile that copies nothing is made. */
   creating: string;
-  /** The game's own fields in the new-profile dialog, and their first values. */
-  newOptions?: { defaults: Options; Component: ComponentType<{ options: Options; setOptions: (o: Options) => void }> };
+  /** The game's own fields in the new-profile dialog and their first values; `start` is the choice under "Start with". */
+  newOptions?: { defaults: Options; Component: ComponentType<{ options: Options; setOptions: (o: Options) => void; start: string }> };
   chips?: (p: ProfileSummary) => ReactNode;
   /** The game's own items in a profile's menu. */
   menu?: (p: ProfileSummary, open: OpenDialog) => MenuItem[];
   /** What deleting the profile does, for the confirmation. */
   deleteText: (p: ProfileSummary) => string;
-  Import: ComponentType<{ onClose: () => void }>;
-  LaunchOptions: ComponentType<{ profileId: string; onClose: () => void }>;
+  Import?: ComponentType<{ onClose: () => void }>;
+  LaunchOptions?: ComponentType<{ profileId: string; onClose: () => void }>;
 }
 
 /** What the modpack pages, bars and dialogs need from a game. */
 export interface ModpacksUi {
   /** The Mod Host community the game's modpacks are in. */
   community: string;
+  /** What the profile in use holds, as saved: a change to it may be something to publish. */
+  useContent: () => unknown;
+  /** Where else modpacks for the game can be found, for the Modpacks page. */
+  elsewhere?: string;
   /** After a modpack changed a profile: reloads the profile list, and the profile if it is in use. */
   changed: (profile: string) => Promise<void>;
   /** Adds the custom mod sources a modpack's mods come from; false when they were not added. */
@@ -91,6 +99,8 @@ export interface ModsUi {
   Toolbar?: ComponentType;
   /** Under the toolbar. */
   Banners?: ComponentType;
+  /** After "All mods". */
+  filters?: ModFilter[];
   /** The game's own items in a mod's menu. */
   menu?: (m: ModRow) => MenuItem[];
   /** A button for an issue that needs the game to fix it. */
@@ -132,14 +142,23 @@ export interface OrderedModsUi {
   IssueActions?: ComponentType<{ issue: Issue }>;
 }
 
+/** What Browse's Workshop tab and the Mods page's updates need from a game whose mods come from the Steam Workshop. */
+export interface WorkshopUi {
+  store: WorkshopStore;
+  /** The Workshop item an entry of the profile's list is, when it is one. */
+  entryItem: (e: ListEntry) => string | null;
+  /** Said once a mod is switched on from the Workshop tab. */
+  activated?: string;
+}
+
 /** What the Server page needs from a game with a dedicated server. */
 export interface ServerUi {
   /** Such as "Valheim Dedicated Server". */
   name: string;
   /** The form of a profile's server options. */
   Options: ComponentType<{ options: ServerOptions; set: (patch: ServerOptions) => void }>;
-  /** Beside Stop while the server runs. */
-  Running?: ComponentType<{ busy: boolean }>;
+  /** Beside Stop while the server runs, given the profile it runs with. */
+  Running?: ComponentType<{ busy: boolean; profile: string }>;
 }
 
 export interface ConfigUi {
@@ -150,7 +169,8 @@ export interface ConfigUi {
 /** The game's part of the Settings page, which edits a draft of its settings. */
 export interface SettingsUi<S extends { disabledSources: string[] }> {
   useSaved: () => S | null;
-  save: (draft: S, saved: S) => Promise<unknown>;
+  /** False when it was not saved. */
+  save: (draft: S, saved: S) => Promise<boolean>;
   Sections: ComponentType<{ draft: S; set: (s: S) => void }>;
   /** The game's own sources in the Mod sources section, with `shared`, the rows of the sources
    * any game can have, placed among them. */
@@ -166,28 +186,40 @@ export interface BrowseTab {
   title?: string;
   /** Shown only while this source is on. */
   source?: SharedSource;
-  /** Shows its toolbar, then `tabs`, then its list. */
-  Panel: ComponentType<{ tab: string; tabs: ReactNode }>;
+  /** Its toolbar and list, under the tabs. */
+  Panel: ComponentType<{ tab: string }>;
 }
 
 export interface BrowseUi {
   /** The game's own tabs, such as its package indexes. */
   useTabs: () => BrowseTab[];
-  /** Installs a CurseForge file into the profile in use; without it CurseForge is only browsed. */
-  installCurseForge?: (file: ModRef, name: string) => Promise<void>;
+  /** Installs a CurseForge or Modrinth project into the profile in use, the version `file` names or
+   * else the newest that fits; without it they are only browsed. */
+  install?: (file: ModRef, name: string) => Promise<void>;
+  /** What CurseForge and Modrinth searches keep to. */
+  useCompat?: () => Compat | null;
+  /** The only kinds of content (CurseForge class ids) offered, in this order, when the game installs no others. */
+  curseforgeKinds?: string[];
+  /** A CurseForge or Modrinth project's versions that fit the profile, listed while `useCompat`'s filter is on. */
+  versions?: (project: ModRef) => Promise<Fitting>;
 }
 
 export interface GameUi {
   id: GameId;
-  /** In nav order; the first is shown when switching to the game. */
+  /** The game's button in the game strip. */
+  Icon: ComponentType<{ size?: number }>;
+  /** In nav order; the first is shown the first time the game is. */
   pages: Page[];
   useLoaded: () => { ready: boolean; error: string | null };
   load: () => Promise<void>;
   loadingText: string;
   useSidebar: () => SidebarParts;
+  /** The profile in use's problems and updates, for the badges; null until the game has loaded. */
+  useSummary: () => Summary | null;
   profiles: ProfilesUi;
   mods?: ModsUi;
   ordered?: OrderedModsUi;
+  workshop?: WorkshopUi;
   modpacks?: ModpacksUi;
   config?: ConfigUi;
   server?: ServerUi;
@@ -201,13 +233,13 @@ export interface GameUi {
   canLeave?: () => Promise<boolean>;
   /** Why closing the app now needs a warning, if it does. */
   closeWarning?: () => Promise<string | null>;
-  /** Takes the links waiting for this game. */
-  takeLinks?: () => Promise<void>;
+  /** Opens the game's add-source and nxm:// links; the shell opens modpack links itself. */
+  handleLinks?: (links: string[]) => Promise<void>;
   /** Reloads the game's data, if it was loaded, after something else changed it. */
   reload?: () => Promise<void>;
 }
 
-export const GAMES: GameUi[] = [rimworld, valheim];
+export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];
@@ -227,7 +259,16 @@ export function usePages(ui: GameUi): Page[] {
   return ui.pages.filter((p) => !p.source || on.includes(p.source));
 }
 
-/** Makes `id` the active game, showing its first page. */
-export function switchGame(id: GameId) {
-  return useShell.getState().switchGame(id, gameUi(id).pages[0].id);
+/** The page the game shows: the one asked for, or its first when that is not among `pages`. */
+export function pageOf(pages: Page[], view: string): Page | undefined {
+  return pages.find((p) => p.id === view) ?? pages[0];
+}
+
+/** Makes `id` the active game, on the page it showed last, once the page and the game shown can be left. */
+export async function switchGame(id: GameId) {
+  const shell = useShell.getState();
+  if (id === shell.game || !(await shell.leavePage())) return;
+  const leave = gameUi(shell.game).canLeave;
+  if (leave && !(await leave())) return;
+  await shell.switchGame(id, pageOf(gameUi(id).pages, shell.views[id] ?? "")!.id);
 }

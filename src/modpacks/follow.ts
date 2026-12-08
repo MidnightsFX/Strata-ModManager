@@ -1,16 +1,11 @@
 import { create } from "zustand";
-import { api, errorText, type ModRow, type Origin, type PackApplied, type PackSource, type PackStatus } from "../api";
+import { api, errorText, type Origin, type PackApplied, type PackSource, type PackStatus } from "../api";
 import { packageName } from "../format";
 import { useShell } from "../shell/store";
 import { choose, confirmAction, prompt } from "../components/ui";
-import { gameUi } from "../games/registry";
+import { gameUi, type GameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { showPending } from "../mods/PendingDialog";
-
-/** The key a modpack knows an installed mod by. */
-export function packKey(m: ModRow): string {
-  return m.fetch?.source === "nexus" ? `nexus:${m.fetch.id}` : m.package.toLowerCase();
-}
 
 interface PackState {
   /** The active profile's modpack and what its newest revision changes; null when it follows none. */
@@ -39,7 +34,6 @@ const shell = () => useShell.getState();
 const game = () => gameUi(useShell.getState().game);
 /** The active game's profile in use. */
 export const active = () => game().profiles.active();
-export const gameName = () => useShell.getState().games.find((g) => g.id === useShell.getState().game)?.name ?? "The game";
 
 export function packTitle(o: Origin): string {
   return (o.kind === "package" ? packageName(o.fullName) : o.name).replace(/_/g, " ");
@@ -47,7 +41,8 @@ export function packTitle(o: Origin): string {
 
 export function changeCount(s: PackStatus | null): number {
   if (!s) return 0;
-  return s.plan.mods.length + s.plan.files.reduce((n, f) => n + (f.action === "settings" ? f.settings.length : 1), 0);
+  const p = s.plan;
+  return p.mods.length + p.files.reduce((n, f) => n + (f.action === "settings" ? f.settings.length : 1), 0) + (p.order ? 1 : 0) + (p.environment?.choice ? 1 : 0);
 }
 
 function hasUpdate(s: PackStatus | null): s is PackStatus & { latest: string } {
@@ -61,10 +56,16 @@ export function packLink(server: string, owner: string, name: string): string {
   return `strata://modpack?${q}`;
 }
 
-async function afterApply(r: PackApplied, quiet: boolean) {
-  await game().modpacks!.changed(r.profile);
+async function afterApply(ui: GameUi, r: PackApplied, quiet: boolean) {
+  await ui.modpacks!.changed(r.profile);
   if (r.problems.length) shell().toast("error", `Some changes did not work and will be offered again: ${r.problems.join("; ")}`);
-  if (!quiet) showPending(game().id, r.profile, r.pending);
+  if (!quiet) showPending(ui.id, r.profile, r.pending);
+}
+
+/** Starts the game the way every game does: first offers an update of the profile's modpack that is already known. */
+export async function launchWith(ui: GameUi, run: () => unknown) {
+  if (ui.modpacks && !(await usePacks.getState().beforeLaunch())) return;
+  await run();
 }
 
 export const usePacks = create<PackState>((set, get) => ({
@@ -110,15 +111,23 @@ export const usePacks = create<PackState>((set, get) => ({
   apply: async (choices, quiet = false) => {
     const s = get().status;
     const p = active();
+    const ui = game();
     if (!s?.latest || !p) return false;
-    const r = await shell().run(`Updating ${packTitle(s.origin)}…`, () => api.packApply(game().id, p.id, s.latest!, choices));
+    // The update rewrites the profile, so a draft of it would overwrite the update when saved.
+    const draft = shell().unsaved;
+    if (draft && (quiet || !(await draft.ask()))) return false;
+    const r = await shell().run(`Updating ${packTitle(s.origin)}…`, () => api.packApply(ui.id, p.id, s.latest!, choices));
     set({ reviewing: false });
     if (!r) {
       await get().check(true);
       return false;
     }
-    if (changeCount(s) > 0) shell().toast("success", `Updated ${packTitle(s.origin)} to version ${s.latest}.`);
-    await afterApply(r, quiet);
+    // Without the modpack's game version, the engine holds every install and update.
+    const env = s.plan.environment;
+    const held = env?.choice && !choices.environment ? s.plan.mods.filter((m) => m.version && choices[m.id]).length : 0;
+    if (held) shell().toast("success", `Version ${s.latest} of ${packTitle(s.origin)} is applied, except ${plural(held, "mod")} that ${held === 1 ? "waits" : "wait"} until you switch to ${env!.to}.`);
+    else if (changeCount(s) > 0) shell().toast("success", `Updated ${packTitle(s.origin)} to version ${s.latest}.`);
+    await afterApply(ui, r, quiet);
     await get().check(true);
     return true;
   },
@@ -156,7 +165,7 @@ export const usePacks = create<PackState>((set, get) => ({
     const ui = game();
     const r = await shell().run(`Setting up ${name}…`, () => api.packSubscribe(ui.id, origin, name));
     if (!r) return;
-    await afterApply(r, false);
+    await afterApply(ui, r, false);
     await switchProfile(ui, r.profile);
     shell().setView(ui.pages[0].id);
     const title = packTitle(origin);
@@ -177,7 +186,7 @@ export const usePacks = create<PackState>((set, get) => ({
       const names = missing.map((s) => `${s.name} (${s.api_base})`).join(", ");
       const ok = await confirmAction(
         `Add ${missing.length === 1 ? missing[0].name : plural(missing.length, "mod source")}?`,
-        `${title} has mods from ${names}. ${missing.length === 1 ? "It is" : "They are"} added to your mod sources, next to Thunderstore.`,
+        `${title} has mods from ${names}. ${missing.length === 1 ? "It is" : "They are"} added to your mod sources.`,
         missing.length === 1 ? "Add source" : "Add sources",
       );
       if (!ok) return;

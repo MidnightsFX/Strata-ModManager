@@ -17,14 +17,14 @@ import {
   ListOrdered,
   Minus,
   Plus,
-  Trash2,
 } from "lucide-react";
 import { api, workshopUrl } from "../../api";
-import { isOfficial, sourceOf, workshopId, type Issue, type ModRow, type ModSource } from "./api";
+import { isOfficial, sourceOf, type Issue, type ModRow, type ModSource } from "./api";
+import { workshopId, WorkshopButtons, WorkshopChip } from "../../mods/workshop";
+import { IssueList } from "../../mods/OrderedList";
 import { formatBytes, formatDate } from "../../format";
 import { plainText, useRimWorld, versionDismissed } from "./store";
 import { RulesDialog } from "./RulesDialog";
-import { confirmAction, SeverityIcon } from "../../components/ui";
 import { useShell } from "../../shell/store";
 
 const shell = () => useShell.getState();
@@ -53,22 +53,6 @@ export const sourceLabel: Record<ModSource, string> = {
   workshop: "Steam Workshop",
   steamCmd: "SteamCMD download",
 };
-
-/** Asks, then unsubscribes from the Workshop mods among `modIds`. */
-export async function confirmUnsubscribe(modIds: string[]) {
-  const s = useRimWorld.getState();
-  const mods = modIds.map((id) => s.byId.get(id)).filter((m) => m?.installedBy === "steam" && workshopId(m));
-  if (!mods.length) return;
-  const what = mods.length === 1 ? mods[0]!.name : `${mods.length} mods`;
-  const active = mods.filter((m) => s.active.includes(m!.key)).length;
-  const ok = await confirmAction(
-    `Unsubscribe from ${what}?`,
-    `Steam removes the files from your computer.${active ? " It is also taken off this profile's list." : ""} You can subscribe again at any time.`,
-    "Unsubscribe",
-    true,
-  );
-  if (ok) await s.unsubscribe(mods.map((m) => m!.key));
-}
 
 export function IssueActions({ issue }: { issue: Issue }) {
   const s = useRimWorld();
@@ -193,7 +177,7 @@ export function ModDetails() {
         <div className="chips">
           <span className="chip bad">Not installed</span>
         </div>
-        <IssueList issues={issues} />
+        <IssueList issues={issues} Actions={IssueActions} />
         <div className="kv">
           <span>Package id</span>
           <span className="mono">{id.startsWith("steam:") ? "unknown until installed" : id}</span>
@@ -248,6 +232,7 @@ export function ModDetails() {
             <span className={`chip${versionDismissed(s, m) ? "" : " bad"}`}>Made for {m.supportedVersions.join(", ") || "?"}</span>
           )}
           {m.version && <span className="chip">v{m.version}</span>}
+          <WorkshopChip store={useRimWorld} mod={m} />
         </div>
         <VersionNote mod={m} isActive={isActive} />
         <div className="actions">
@@ -271,13 +256,9 @@ export function ModDetails() {
           <button className="btn" onClick={() => setRulesFor(m)} title="Your own load order rules for this mod">
             <ListOrdered size={14} /> Rules
           </button>
-          {m.installedBy === "steam" && workshopId(m) && (
-            <button className="btn ghost danger" disabled={!!busy} onClick={() => confirmUnsubscribe([m.key])} title="Unsubscribe through Steam">
-              <Trash2 size={14} /> Unsubscribe
-            </button>
-          )}
+          <WorkshopButtons store={useRimWorld} mod={m} />
         </div>
-        <IssueList issues={issues} />
+        <IssueList issues={issues} Actions={IssueActions} />
         {m.dependencies.length > 0 && (
           <div>
             <div className="section-title">Requires</div>
@@ -376,27 +357,6 @@ function Preview({ mod }: { mod: ModRow }) {
       ) : (
         <ImageOff size={28} />
       )}
-    </div>
-  );
-}
-
-function IssueList({ issues }: { issues: Issue[] }) {
-  if (!issues.length) return null;
-  return (
-    <div className="col" style={{ gap: 6 }}>
-      {issues.map((i, n) => (
-        <div key={n} className="row" style={{ alignItems: "flex-start" }}>
-          <span style={{ marginTop: 2 }}>
-            <SeverityIcon severity={i.severity} />
-          </span>
-          <div className="grow">
-            <div>{i.message}</div>
-            <div style={{ marginTop: 4 }}>
-              <IssueActions issue={i} />
-            </div>
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

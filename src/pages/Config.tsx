@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, Layers, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { api, errorText, type SettingEntry, type ConfigContent, type ConfigFile, type SettingRef } from "../api";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
+import { useUnsaved } from "../shell/unsaved";
 import { gameUi } from "../games/registry";
 import { Switch } from "../components/parts";
 import { packTitle } from "../modpacks/follow";
@@ -29,6 +30,59 @@ type TreeNode = FileNode | DirNode;
 
 const byLabel = (a: TreeNode, b: TreeNode) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
 
+/** A mod's own settings file among its files: the shortest .cfg at the top of the folder. */
+function mainFile(files: ConfigFile[]): ConfigFile | undefined {
+  return files.filter((f) => !f.path.includes("/") && /\.cfg$/i.test(f.path)).sort((a, b) => a.path.length - b.path.length)[0];
+}
+
+/** The keys of the folders to open to show the file `path`; null when the tree has no such file. */
+function foldersOf(nodes: TreeNode[], path: string): string[] | null {
+  for (const n of nodes) {
+    if (n.kind === "file") {
+      if (n.file.path === path) return [];
+      continue;
+    }
+    if (n.main?.path === path) return [n.key];
+    const inner = foldersOf(n.children, path);
+    if (inner) return [n.key, ...inner];
+  }
+  return null;
+}
+
+let wanted: string | null = null;
+
+/** Shows the Config page with the file `path` open. */
+export async function openConfig(path: string) {
+  const shell = useShell.getState();
+  if (!(await shell.leavePage())) return;
+  wanted = path;
+  await shell.setView("config");
+}
+
+/** The config file each mod of the profile most likely owns, by mod name, for "Edit config".
+ * `names` changes when the profile's mods do. */
+export function useModConfigs(profile: string | null, names: string): Map<string, ConfigFile> {
+  const game = useShell((s) => s.game);
+  const [owned, setOwned] = useState(() => new Map<string, ConfigFile>());
+  useEffect(() => {
+    if (!profile) return;
+    let live = true;
+    api
+      .configFiles(game, profile)
+      .then((l) => {
+        if (!live) return;
+        const byOwner = new Map<string, ConfigFile[]>();
+        for (const f of l.files) if (f.owner) byOwner.set(f.owner, [...(byOwner.get(f.owner) ?? []), f]);
+        setOwned(new Map([...byOwner].map(([owner, files]) => [owner, mainFile(files) ?? files[0]])));
+      })
+      .catch(() => live && setOwned(new Map()));
+    return () => {
+      live = false;
+    };
+  }, [game, profile, names]);
+  return owned;
+}
+
 /** Config files grouped by the mod they belong to: one folder per mod with more than one file. */
 function configTree(files: ConfigFile[]): TreeNode[] {
   const top: TreeNode[] = [];
@@ -53,7 +107,7 @@ function configTree(files: ConfigFile[]): TreeNode[] {
       top.push({ kind: "file", label: g.label, file: g.files[0] });
       continue;
     }
-    const main = g.files.filter((f) => !f.path.includes("/") && /\.cfg$/i.test(f.path)).sort((a, b) => a.path.length - b.path.length)[0];
+    const main = mainFile(g.files);
     const rest = g.files.filter((f) => f !== main);
     // A mod's own folder (Clans/…) is the mod's folder here, not a level below it.
     const folders = new Set(rest.filter((f) => f.path.includes("/")).map((f) => f.path.slice(0, f.path.indexOf("/") + 1)));
@@ -96,7 +150,11 @@ export function ConfigPage() {
   const id = ui.profiles.useProfiles().current;
   const [files, setFiles] = useState<ConfigFile[] | null>(null);
   const [dir, setDir] = useState("");
-  const [path, setPath] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(() => wanted);
+  const arrivedAt = useRef(path);
+  useEffect(() => {
+    wanted = null;
+  }, []);
   const [content, setContent] = useState<ConfigContent | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [raw, setRaw] = useState<string | null>(null);
@@ -129,18 +187,32 @@ export function ConfigPage() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const dirty = Object.keys(edits).length > 0 || (raw !== null && raw !== content?.text);
 
+  useEffect(() => {
+    const target = arrivedAt.current;
+    if (!target || !files) return;
+    arrivedAt.current = null;
+    const keys = foldersOf(tree, target);
+    if (keys?.length) setOpen((o) => new Set([...o, ...keys]));
+    requestAnimationFrame(() => document.querySelector(".config .entry.selected")?.scrollIntoView({ block: "center" }));
+  }, [files]);
+
   const isOpen = (d: DirNode) => !!q || open.has(d.key);
-  const toggle = (d: DirNode, to = !open.has(d.key)) => {
-    const next = new Set(open);
-    if (to) next.add(d.key);
-    else next.delete(d.key);
-    setOpen(next);
+  const toggle = (d: DirNode, to?: boolean) =>
+    setOpen((o) => {
+      const next = new Set(o);
+      if (to ?? !o.has(d.key)) next.add(d.key);
+      else next.delete(d.key);
+      return next;
+    });
+  /** Opens another file, once the edits of this one are saved or discarded. */
+  const showFile = async (p: string) => {
+    if (p === path || (dirty && !(await shell.leavePage()))) return false;
+    setPath(p);
+    return true;
   };
-  const pickDir = (d: DirNode) => {
-    if (d.main && d.main.path !== path && !dirty) {
-      setPath(d.main.path);
-      toggle(d, true);
-    } else toggle(d);
+  const pickDir = async (d: DirNode) => {
+    if (!d.main || d.main.path === path) toggle(d);
+    else if (await showFile(d.main.path)) toggle(d, true);
   };
 
   const rows = (nodes: TreeNode[], depth: number): React.ReactNode[] =>
@@ -148,19 +220,18 @@ export function ConfigPage() {
       const indent = { paddingLeft: 10 + depth * 16 };
       if (n.kind === "file") {
         const f = n.file;
-        const pick = () => !dirty && setPath(f.path);
+        const pick = () => showFile(f.path);
         const cls = `entry${depth ? " tree" : ""}${f.path === path ? " selected" : ""}`;
-        const hint = dirty ? "Save or discard first" : f.path;
         if (depth)
           return (
-            <div key={f.path} className={cls} style={indent} onClick={pick} title={hint}>
+            <div key={f.path} className={cls} style={indent} onClick={pick} title={f.path}>
               <span className="tree-twist" />
               <span className="ellipsis grow">{n.label}</span>
               <span className="faint">{timeAgo(f.modified)}</span>
             </div>
           );
         return (
-          <div key={f.path} className={`${cls} tree-mod`} onClick={pick} title={dirty ? hint : undefined}>
+          <div key={f.path} className={`${cls} tree-mod`} onClick={pick}>
             <span className="tree-twist" />
             <div className="entry-text">
               <div className="entry-title">
@@ -193,7 +264,7 @@ export function ConfigPage() {
           <span className="faint">{n.count}</span>
         </div>
       ) : (
-        <div key={n.key} className={`${cls} tree-mod`} onClick={() => pickDir(n)} title={dirty && n.main && n.main.path !== path ? "Save or discard first" : undefined}>
+        <div key={n.key} className={`${cls} tree-mod`} onClick={() => pickDir(n)}>
           {twist}
           <div className="entry-text">
             <div className="entry-title">
@@ -208,18 +279,28 @@ export function ConfigPage() {
     });
 
   const save = async () => {
-    if (!id || !path || !content) return;
+    if (!id || !path || !content) return false;
     const changes: [string, string, string][] = Object.entries(edits).map(([k, value]) => {
       const [section, key] = JSON.parse(k) as [string, string];
       return [section, key, value];
     });
     const r = await shell.run("Saving…", () => api.configWrite(ui.id, id, path, changes, raw));
-    if (!r) return;
+    if (!r) return false;
     useAuthor.getState().schedule();
     setContent(r);
     setEdits({});
     setRaw(null);
     shell.toast("success", `Saved ${path}. The game reads it the next time it starts.`);
+    return true;
+  };
+  useUnsaved(dirty ? path : null, save, () => (setEdits({}), setRaw(null)));
+
+  const owner = files?.find((f) => f.path === path)?.owner;
+  const ownerMod = owner ? ui.mods?.store.getState().scan?.mods.find((m) => m.name === owner || m.package === owner) : undefined;
+  const showMod = async (key: string) => {
+    if (!(await shell.leavePage())) return;
+    ui.mods!.store.getState().select(key);
+    await shell.setView("mods");
   };
 
   const keepOut = async (x: SettingRef) => {
@@ -259,12 +340,6 @@ export function ConfigPage() {
             <FileCode2 size={14} /> {raw === null ? "Edit as text" : "Edit as form"}
           </button>
         )}
-        <button className="btn ghost" disabled={!dirty} onClick={() => (setEdits({}), setRaw(null))}>
-          Discard
-        </button>
-        <button className="btn primary" disabled={!dirty} onClick={save}>
-          Save
-        </button>
       </div>
       <div className="split-body config">
         <div className="pane">
@@ -283,6 +358,11 @@ export function ConfigPage() {
             <div className="details-body">
               <div className="row">
                 <h2 className="grow ellipsis">{path}</h2>
+                {ownerMod && (
+                  <button className="btn ghost small" title="Show the mod on the Mods page" onClick={() => showMod(ownerMod.key)}>
+                    <Layers size={13} /> {ownerMod.name}
+                  </button>
+                )}
                 <button className="btn ghost icon" title="Open the folder" onClick={() => dir && api.openFolder(dir)}>
                   <FolderOpen size={15} />
                 </button>

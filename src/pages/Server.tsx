@@ -4,18 +4,25 @@ import { Download, Loader2, Play, Square } from "lucide-react";
 import { api, errorText, FOREIGN, type ServerOptions, type ServerStatus } from "../api";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
+import { useUnsaved } from "../shell/unsaved";
 import { confirmAction } from "../components/ui";
 import { gameUi } from "../games/registry";
 
 const MAX_LOG = 400_000;
 
-/** A game's dedicated server, run with the profile in use: its options, start and stop, and its log. */
+const chosenKey = (game: string) => `strata.serverProfile.${game}`;
+
+/** A game's dedicated server: the profile it runs with, that profile's server options, start and stop, and its log. */
 export function ServerPage() {
   const game = useShell((s) => s.game);
   const ui = gameUi(game);
   const server = ui.server!;
   const shell = useShell();
-  const { profiles, current } = ui.profiles.useProfiles();
+  const { profiles, current: inUse } = ui.profiles.useProfiles();
+  // The server's profile is its own choice, kept apart from the profile the game uses.
+  const [chosen, setChosen] = useState(() => localStorage.getItem(chosenKey(game)));
+  const picked = useRef(false);
+  const current = profiles.some((p) => p.id === chosen) ? chosen : inUse;
   const profile = profiles.find((p) => p.id === current);
   const [saved, setSaved] = useState<ServerOptions | null>(null);
   const [draft, setDraft] = useState<ServerOptions | null>(null);
@@ -59,6 +66,8 @@ export function ServerPage() {
         const s = await api.serverStatus(game);
         if (!live) return;
         setStatus(s);
+        useShell.getState().setServerRunning(game, s.running);
+        if (s.running && s.profile && !picked.current) setChosen(s.profile);
         const chunk = await api.serverLog(game, next.current);
         if (!live) return;
         if (chunk.next < next.current) setLog(chunk.text);
@@ -80,18 +89,28 @@ export function ServerPage() {
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
   }, [log]);
 
-  if (!profile || !draft || !saved) return null;
-  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
-  const runningHere = status?.running && status.profile === profile.id;
-
+  const changed = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
   const saveOptions = async () => {
-    const r = await shell.run("Saving…", () => api.serverSetOptions(game, profile.id, draft));
+    if (!current || !draft) return false;
+    const r = await shell.run("Saving…", () => api.serverSetOptions(game, current, draft));
     if (r) {
       setSaved(r);
       setDraft(r);
     }
     return !!r;
   };
+  useUnsaved(changed ? "the server options" : null, saveOptions, () => setDraft(saved));
+
+  const choose = async (id: string) => {
+    if (!(await useShell.getState().leavePage())) return;
+    picked.current = true;
+    localStorage.setItem(chosenKey(game), id);
+    setChosen(id);
+  };
+
+  if (!profile || !draft || !saved) return null;
+  const runningHere = status?.running && status.profile === profile.id;
+  const runningName = profiles.find((p) => p.id === status?.profile)?.name ?? "another profile";
 
   const start = async () => {
     if (changed && !(await saveOptions())) return;
@@ -142,15 +161,17 @@ export function ServerPage() {
 
   const install = async () => {
     const update = !!status?.ownCopy;
-    const unlisten = await listen<{ line: string }>("steamcmd-line", (e) => useShell.setState({ busy: e.payload.line.slice(0, 140) }));
-    try {
-      const s = await shell.run(update ? "Updating the server…" : `Installing the ${server.name}…`, () => api.serverInstall(game));
-      if (s) {
-        setStatus(s);
-        shell.toast("success", update ? "The server is up to date." : `The ${server.name} is installed.`);
+    const s = await shell.run(update ? "Updating the server…" : `Installing the ${server.name}…`, async (job) => {
+      const unlisten = await listen<{ line: string }>("steamcmd-line", (e) => job.update({ detail: e.payload.line }));
+      try {
+        return await api.serverInstall(game);
+      } finally {
+        unlisten();
       }
-    } finally {
-      unlisten();
+    });
+    if (s) {
+      setStatus(s);
+      shell.toast("success", update ? "The server is up to date." : `The ${server.name} is installed.`);
     }
   };
 
@@ -158,9 +179,14 @@ export function ServerPage() {
     <>
       <div className="toolbar">
         <h1>Dedicated server</h1>
-        <span className="dim">
-          {profile.name}'s mods, on the {server.name}
-        </span>
+        <select className="select" value={profile.id} onChange={(e) => choose(e.target.value)} title="The profile whose mods and options the server runs with">
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.id === inUse ? `${p.name} (in use)` : p.name}
+            </option>
+          ))}
+        </select>
+        <span className="dim">on the {server.name}</span>
         <span className="grow" />
         {status?.ownCopy && !status.running && (
           <button className="btn" disabled={busy || !!shell.busy} onClick={install} title="Download the latest server with SteamCMD">
@@ -170,7 +196,7 @@ export function ServerPage() {
         {status?.running ? (
           <>
             <span className="chip good">Running{status.started ? ` since ${timeAgo(status.started)}` : ""}</span>
-            {server.Running && <server.Running busy={busy} />}
+            {server.Running && status.profile && <server.Running busy={busy} profile={status.profile} />}
             <button className="btn danger" disabled={busy} onClick={() => stop(false)}>
               {busy ? <Loader2 size={14} className="spin" /> : <Square size={13} />} Stop
             </button>
@@ -193,20 +219,11 @@ export function ServerPage() {
           )}
         </div>
       )}
-      {status?.running && !runningHere && <div className="banner">The running server uses another profile.</div>}
+      {status?.running && !runningHere && <div className="banner">The server is running with {runningName}. Stop it to start it with {profile.name}.</div>}
       <div className="split-body server">
         <div className="pane details">
           <div className="details-body">
             <server.Options options={draft} set={(patch) => setDraft({ ...draft, ...patch })} />
-            <div className="row">
-              <span className="grow" />
-              <button className="btn ghost" disabled={!changed} onClick={() => setDraft(saved)}>
-                Discard
-              </button>
-              <button className="btn primary" disabled={!changed} onClick={saveOptions}>
-                Save
-              </button>
-            </div>
             <div>
               <div className="label">Starts as</div>
               <div className="command-preview mono">{command}</div>

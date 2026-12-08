@@ -4,8 +4,9 @@ import { Copy, Share2, Upload } from "lucide-react";
 import { errorText, type ProfileSummary } from "../../api";
 import { rw } from "./api";
 import { useRimWorld } from "./store";
-import { isDirty } from "../../mods/ordered";
-import { choose, Modal } from "../../components/ui";
+import { Modal } from "../../components/ui";
+import { confirmLeave } from "../../pages/OrderedMods";
+import { orderedUi } from "./ordered";
 import { LaunchArgsDialog } from "./LaunchArgsDialog";
 import { useShell } from "../../shell/store";
 import type { ProfilesUi } from "../registry";
@@ -13,21 +14,7 @@ import type { OpenDialog, Options } from "../../pages/Profiles";
 
 const shell = () => useShell.getState();
 
-/** Before leaving the current profile: offers to save unsaved changes. False means stay. */
-export async function askToLeave(): Promise<boolean> {
-  const s = useRimWorld.getState();
-  if (!isDirty(s)) return true;
-  const answer = await choose(
-    "Unsaved changes",
-    `${s.profile?.name ?? "This profile"} has changes that are not saved.`,
-    [
-      { label: "Discard", value: "discard", kind: "danger" },
-      { label: "Save", value: "save", kind: "primary" },
-    ],
-  );
-  if (answer === "save") return await s.save();
-  return answer === "discard";
-}
+export const askToLeave = () => confirmLeave(orderedUi, useRimWorld.getState().profile?.name);
 
 const isolated = (p: ProfileSummary) => p.extra.isolated === true;
 

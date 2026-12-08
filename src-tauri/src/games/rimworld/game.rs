@@ -68,6 +68,10 @@ pub fn default_config_dir() -> Option<PathBuf> {
     }
 }
 
+pub fn running() -> bool {
+    !crate::common::process::running(&["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]).is_empty()
+}
+
 fn find_exe(game_dir: &Path) -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe"]

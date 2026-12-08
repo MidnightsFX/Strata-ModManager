@@ -9,7 +9,7 @@ use tauri::AppHandle;
 use ts_rs::TS;
 
 /// The extensions of settings files: the ones the Config page lists and a modpack can carry.
-pub const EXTENSIONS: [&str; 6] = ["cfg", "yml", "yaml", "json", "txt", "ini"];
+pub const EXTENSIONS: [&str; 9] = ["cfg", "yml", "yaml", "json", "json5", "toml", "properties", "txt", "ini"];
 
 pub trait ConfigOps: Send + Sync {
     /// The folder of a profile's settings files.

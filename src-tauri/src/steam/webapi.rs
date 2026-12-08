@@ -137,9 +137,13 @@ struct RawChild {
     publishedfileid: String,
     #[serde(default)]
     sortorder: i64,
+    /// 0 for an item; 2 for a collection the collection links to.
+    #[serde(default)]
+    filetype: u32,
 }
 
-/// The item ids in a Workshop collection, in the collection's order.
+/// The item ids in a Workshop collection, in the collection's order. Collections it links to are
+/// left out.
 pub fn collection_items(collection_id: &str) -> Result<Vec<String>, String> {
     let env: CollectionEnvelope = agent()
         .post(COLLECTION_URL)
@@ -156,7 +160,7 @@ pub fn collection_items(collection_id: &str) -> Result<Vec<String>, String> {
         .ok_or_else(|| format!("{collection_id} is not a public Workshop collection"))?;
     let mut children = col.children;
     children.sort_by_key(|c| c.sortorder);
-    Ok(children.into_iter().map(|c| c.publishedfileid).collect())
+    Ok(children.into_iter().filter(|c| c.filetype == 0).map(|c| c.publishedfileid).collect())
 }
 
 /// Downloads a text file such as the community rules database.

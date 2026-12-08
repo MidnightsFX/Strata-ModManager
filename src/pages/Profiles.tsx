@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Boxes, Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, type ProfileSummary } from "../api";
 import type { JsonValue } from "../bindings/serde_json/JsonValue";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
 import { confirmAction, Dropdown, Modal, prompt } from "../components/ui";
 import { gameUi, type GameUi } from "../games/registry";
+import { launchWith } from "../modpacks/follow";
+import { useAuthor } from "../modpacks/publish";
 
 const shell = () => useShell.getState();
 
@@ -14,8 +16,9 @@ export type Options = { [key: string]: JsonValue };
 /** Opens a dialog on the Profiles page; `render` gets the function that closes it. */
 export type OpenDialog = (render: (close: () => void) => ReactNode) => void;
 
-/** Asks the game whether its profile can be left (unsaved changes), then switches. */
+/** Asks about unsaved changes to the page and the profile, then switches. */
 export async function switchProfile(ui: GameUi, id: string): Promise<boolean> {
+  if (!(await shell().leavePage())) return false;
   if (ui.canLeave && !(await ui.canLeave())) return false;
   await ui.profiles.switchTo(id);
   return true;
@@ -54,7 +57,7 @@ export function ProfilesPage() {
 
   const launch = async (x: ProfileSummary) => {
     if (x.id !== current && !(await switchProfile(ui, x.id))) return;
-    await p.launch();
+    await launchWith(ui, p.launch);
   };
 
   return (
@@ -63,9 +66,11 @@ export function ProfilesPage() {
         <h1>Profiles</h1>
         <span className="dim">{p.blurb}</span>
         <span className="grow" />
-        <button className="btn" onClick={() => open((close) => <p.Import onClose={close} />)}>
-          <Download size={14} /> Import
-        </button>
+        {p.Import && (
+          <button className="btn" onClick={() => open((close) => p.Import && <p.Import onClose={close} />)}>
+            <Download size={14} /> Import
+          </button>
+        )}
         <button className="btn primary" onClick={() => open((close) => <NewProfileDialog ui={ui} onClose={close} />)}>
           <Plus size={14} /> New profile
         </button>
@@ -94,8 +99,11 @@ export function ProfilesPage() {
                     items={[
                       { label: "Rename…", icon: <Pencil size={14} />, onClick: () => rename(x) },
                       { label: "Duplicate…", icon: <Files size={14} />, onClick: () => duplicate(x) },
-                      { label: "Launch options…", icon: <SlidersHorizontal size={14} />, onClick: () => open((close) => <p.LaunchOptions profileId={x.id} onClose={close} />) },
+                      ...(p.LaunchOptions
+                        ? [{ label: "Launch options…", icon: <SlidersHorizontal size={14} />, onClick: () => open((close) => p.LaunchOptions && <p.LaunchOptions profileId={x.id} onClose={close} />) }]
+                        : []),
                       ...(p.menu?.(x, open) ?? []),
+                      ...(ui.modpacks ? [{ label: "Publish as a modpack…", icon: <Boxes size={14} />, disabled: !!x.modpack, onClick: () => useAuthor.getState().setPublishing(x.id) }] : []),
                       { label: "Open profile folder", icon: <FolderOpen size={14} />, onClick: () => api.openProfileFolder(ui.id, x.id) },
                       { separator: true },
                       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, disabled: profiles.length <= 1, onClick: () => remove(x) },
@@ -181,7 +189,7 @@ function NewProfileDialog({ ui, onClose }: { ui: GameUi; onClose: () => void }) 
           ))}
         </select>
       </div>
-      {p.newOptions && <p.newOptions.Component options={options} setOptions={setOptions} />}
+      {p.newOptions && <p.newOptions.Component options={options} setOptions={setOptions} start={start} />}
     </Modal>
   );
 }

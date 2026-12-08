@@ -4,7 +4,7 @@ import { Boxes, Check, MoreHorizontal } from "lucide-react";
 import { useShell } from "../shell/store";
 import { Dropdown, Modal } from "../components/ui";
 import { gameUi } from "../games/registry";
-import { changeCount, gameName, packTitle, plural, usePacks } from "./follow";
+import { changeCount, packTitle, plural, usePacks } from "./follow";
 import { useAuthor } from "./publish";
 import type { FileChange, ModChange, PackStatus } from "../api";
 
@@ -80,7 +80,7 @@ export function PackBar() {
         </button>
       )}
       {n > 0 && (
-        <button className="btn small primary" disabled={s.inUse} title={s.inUse ? `${gameName()} is running with this profile` : undefined} onClick={() => p.review()}>
+        <button className="btn small primary" disabled={!!s.inUse} title={s.inUse ? `${s.inUse} is running with this profile` : undefined} onClick={() => p.review()}>
           Review
         </button>
       )}
@@ -127,6 +127,11 @@ function modText(c: ModChange): React.ReactNode {
   }
 }
 
+/** A few names, then how many more. */
+function someOf(names: string[], shown = 4): string {
+  return names.length > shown ? `${names.slice(0, shown).join(", ")} and ${names.length - shown} more` : names.join(", ");
+}
+
 function fileText(f: FileChange): React.ReactNode {
   return f.action === "create" ? <>Add <b>{f.path}</b></> : <>Replace <b>{f.path}</b>{f.conflict ? <span className="faint"> (you edited it too)</span> : null}</>;
 }
@@ -143,6 +148,7 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
     </label>
   );
   const newer = status.latest && status.latest !== status.applied;
+  const { order, environment: env } = status.plan;
   return (
     <Modal
       wide
@@ -153,7 +159,7 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
           <button className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={status.inUse} onClick={() => onApply(choices)}>
+          <button className="btn primary" disabled={!!status.inUse} onClick={() => onApply(choices)}>
             {taken ? `Apply ${plural(taken, "change")}` : "Skip these changes"}
           </button>
         </>
@@ -162,14 +168,43 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
       <div className="dim">
         {status.mirror
           ? "This profile matches the modpack exactly, so everything different from it is changed."
-          : "Changes you made yourself stay. Ticked changes are applied; unticked ones are skipped for good. Where you and the modpack changed the same thing, the modpack's change is ticked."}
+          : `Changes you made yourself stay. Ticked changes are applied; unticked ones are skipped for good${env?.choice ? ", except the game switch, which is offered again" : ""}. Where you and the modpack changed the same thing, the modpack's change is ticked.`}
       </div>
-      {status.inUse && <div className="sev-warning">{gameName()} is running with this profile. Close it to apply the update.</div>}
+      {status.inUse && <div className="sev-warning">{status.inUse} is running with this profile. Close it to apply the update.</div>}
+      {env && !env.choice && (
+        <div className="sev-warning">
+          The modpack is made for {env.to}, and this profile has {env.from}.
+        </div>
+      )}
+      {env?.choice && (
+        <div className="plan-list">
+          <div className="plan-group">Game</div>
+          {row(
+            "environment",
+            <>
+              Switch to <b>{env.to}</b> <span className="faint">(this profile has {env.from}; until it switches, the mods this version adds or updates wait)</span>
+            </>,
+            false,
+          )}
+        </div>
+      )}
       {status.plan.mods.length > 0 && (
         <div className="plan-list">
           <div className="plan-group">Mods</div>
           {status.plan.mods.map((c) =>
             row(c.id, <>{modText(c)}{c.conflict && c.local ? <span className="faint"> · yours is {c.local}</span> : null}</>, c.conflict),
+          )}
+        </div>
+      )}
+      {order && (
+        <div className="plan-list">
+          <div className="plan-group">Load order</div>
+          {row(
+            "order",
+            <>
+              Take the modpack's load order <span className="faint">(moves {someOf(order.moved)})</span>
+            </>,
+            order.conflict,
           )}
         </div>
       )}

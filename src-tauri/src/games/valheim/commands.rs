@@ -8,7 +8,8 @@ use crate::common::game::{source_on, LaunchRequest, Launched};
 use super::settings::VSettings;
 use super::local::{self, LocalKind};
 use super::import;
-use super::{deploy, process, SourceStatus, ValheimState};
+use super::{deploy, logs, process, SourceStatus, ValheimState};
+use crate::common::trouble::{self, LogFile, Watch};
 use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
 use crate::common::profiles::{NewProfile, ProfileSummary};
 use crate::formats::ini::{self, Dialect};
@@ -43,10 +44,19 @@ fn summaries(st: &ValheimState) -> Vec<ProfileSummary> {
     crate::common::profiles::summaries(&st.data_dir, &[])
 }
 
-/// The scan plus what the indexes know: newer versions and deprecated packages.
+/// The profile's BepInEx logs, current since the game or server last started with it.
+pub(super) fn log_files(st: &ValheimState, p: &VProfile) -> Res<Vec<LogFile>> {
+    let since = p.header.last_launched.max(crate::common::server::last_start(&st.data_dir, &p.header.id));
+    Ok(logs::files(&profile_dir(st, &p.header.id)?, since.map(|t| t - 5)))
+}
+
+/// The scan plus what the indexes know (newer versions and deprecated packages) and what the
+/// logs say.
 pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
     let dir = profile_dir(st, &p.header.id)?;
     let mut s = scan::scan(&dir, p);
+    let logged = trouble::issues(&log_files(st, p)?, &s.mods);
+    s.issues.extend(logged);
     let indexes = st.indexes();
     for m in s.mods.iter_mut().filter(|m| m.installed_by == InstalledBy::Strata) {
         let Some(f) = &m.fetch else { continue };
@@ -239,6 +249,7 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
             let v = &p.versions[0];
             return Ok(PlanItem {
                 full_name: LOADER.into(),
+                name: None,
                 version: v.number.to_string(),
                 source: idx.source.id.clone(),
                 url: idx.download_url(p, v),
@@ -260,6 +271,7 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
     let p: Pkg = crate::net::get_json("https://thunderstore.io/api/experimental/package/denikson/BepInExPack_Valheim/")?;
     Ok(PlanItem {
         full_name: LOADER.into(),
+        name: None,
         version: p.latest.version_number,
         source: crate::sources::THUNDERSTORE.into(),
         url: p.latest.download_url,
@@ -556,7 +568,7 @@ pub async fn valheim_get_profile(app: AppHandle, id: String) -> Res<VProfile> {
     profile::load(&st(&app).data_dir, &id)
 }
 
-pub(super) fn launch(st: &ValheimState, id: &str, req: &LaunchRequest) -> Res<Launched> {
+pub(super) fn launch(app: &AppHandle, st: &ValheimState, id: &str, req: &LaunchRequest) -> Res<Launched> {
     let vanilla = req.vanilla;
     let (plan, dir, game_dir, mode) = launch_plan(st, id, vanilla, None, None, req.join)?;
     // Started directly, another copy of the game elsewhere (a test run) is no obstacle.
@@ -579,7 +591,9 @@ pub(super) fn launch(st: &ValheimState, id: &str, req: &LaunchRequest) -> Res<La
             warnings.push("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting Valheim from Steam loads it.".into());
         }
     }
-    plan.command().spawn().map_err(|e| format!("Could not start {}: {e}", plan.program.display()))?;
+    let through_steam = (mode == LaunchMode::Steam).then(|| Watch::started(game::EXE));
+    let child = plan.command().spawn().map_err(|e| format!("Could not start {}: {e}", plan.program.display()))?;
+    trouble::after_exit(app, super::DEF.id, id, through_steam.unwrap_or(Watch::Pid(child.id())));
     let mut p = profile::load(&st.data_dir, id)?;
     p.header.last_launched = Some(now());
     profile::save(&st.data_dir, &mut p)?;

@@ -59,17 +59,28 @@ pub struct FileEdit {
     pub settings: Vec<SettingEdit>,
 }
 
+/// The game the modpack is made for, before and after, as the game describes it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct EnvironmentEdit {
+    pub from: String,
+    pub to: String,
+}
+
 /// How an author's profile differs from what was published last.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 #[ts(export, rename = "PackEdits")]
 pub struct Edits {
     pub mods: Vec<ModEdit>,
     pub files: Vec<FileEdit>,
+    /// Mods that stay in the modpack are in a different load order.
+    pub order: bool,
+    pub environment: Option<EnvironmentEdit>,
 }
 
 impl Edits {
     pub fn is_empty(&self) -> bool {
-        self.mods.is_empty() && self.files.is_empty()
+        self.mods.is_empty() && self.files.is_empty() && !self.order && self.environment.is_none()
     }
 
     /// Settings files that would be shared for the first time.
@@ -102,19 +113,23 @@ fn setting_edits(d: Dialect, before: Option<&str>, now: &str) -> Vec<SettingEdit
 /// settings files `base_text` reads by SHA-256). A settings file that differs only in what
 /// BepInEx rewrites (order, comments, line endings, number formatting, new settings at their
 /// default) keeps the published copy, and a new .cfg file holding only defaults stays out: the
-/// game writes it for every subscriber anyway.
-pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -> Option<String>) -> (Definition, Edits) {
+/// game writes it for every subscriber anyway. A mod a revision cannot pin keeps its published
+/// version, so Steam updating it is no reason for a revision.
+pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -> Option<String>, dialect: impl Fn(&str) -> Option<Dialect>) -> (Definition, Edits) {
     let mut d = snap.definition.clone();
     let mut edits = Edits::default();
     let old: HashMap<String, &PackMod> = base.mods.iter().map(|m| (m.key(), m)).collect();
-    for m in &d.mods {
+    for m in &mut d.mods {
         let key = m.key();
         let name = m.label().to_string();
         match old.get(&key) {
             None => edits.mods.push(ModEdit { key, name, from: None, to: Some(m.version.clone()), enabled: Some(m.enabled) }),
             Some(o) => {
+                if !m.pinned() {
+                    m.version = o.version.clone();
+                }
                 let toggled = o.enabled != m.enabled;
-                if o.version != m.version || o.file_id != m.file_id || toggled {
+                if o.version != m.version || o.file != m.file || toggled {
                     edits.mods.push(ModEdit { key, name, from: Some(o.version.clone()), to: Some(m.version.clone()), enabled: toggled.then_some(m.enabled) });
                 }
             }
@@ -126,12 +141,18 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
         }
     }
     edits.mods.sort_by_key(|m| m.name.to_lowercase());
+    if d.ordered {
+        let keys = |l: &[PackMod]| l.iter().map(PackMod::key).collect::<Vec<_>>();
+        let (before, now) = (keys(&base.mods), keys(&d.mods));
+        let shared = |l: &[String], other: &[String]| l.iter().filter(|k| other.contains(k)).cloned().collect::<Vec<_>>();
+        edits.order = shared(&before, &now) != shared(&now, &before);
+    }
 
     let text = |sha: &str| snap.blobs.get(sha).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let mut config = Vec::new();
     for c in &d.config {
         let file = |action, settings| FileEdit { path: c.path.clone(), action, settings };
-        let dialect = Dialect::of(&c.path);
+        let dialect = dialect(&c.path);
         match base.config.iter().find(|o| o.path == c.path) {
             Some(o) if o.sha256 == c.sha256 => config.push(c.clone()),
             Some(o) => {
@@ -141,7 +162,7 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
                         let s = setting_edits(d, Some(&before), &now);
                         (s.is_empty(), s)
                     }
-                    Some(before) => (same_file(&c.path, &before, &now), vec![]),
+                    Some(before) => (same_file(dialect, &c.path, &before, &now), vec![]),
                     None => (false, vec![]),
                 };
                 if same {
@@ -174,6 +195,9 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
 /// The revision's notes, with settings files named relative to `config_dir`.
 pub fn changelog(e: &Edits, config_dir: &str) -> String {
     let mut lines = Vec::new();
+    if let Some(env) = &e.environment {
+        lines.push(format!("Moves to {}", env.to));
+    }
     for m in &e.mods {
         let on = |prefix: &str| match m.enabled {
             Some(true) => format!("{prefix}turns it on"),
@@ -186,6 +210,9 @@ pub fn changelog(e: &Edits, config_dir: &str) -> String {
             (Some(a), Some(b)) if a != b || m.enabled.is_none() => format!("Updates {} to {b}{}", m.name, on(" and ")),
             _ => format!("Turns {} {}", m.name, if m.enabled == Some(true) { "on" } else { "off" }),
         });
+    }
+    if e.order {
+        lines.push("Changes the load order".to_string());
     }
     for f in &e.files {
         let name = f.path.strip_prefix(config_dir).unwrap_or(&f.path);

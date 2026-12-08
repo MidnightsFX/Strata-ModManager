@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
-import { Globe, Layers, Save, Settings2, SlidersHorizontal, Users } from "lucide-react";
-import type { GameUi, SidebarParts } from "../registry";
-import { useShell } from "../../shell/store";
-import { useRimWorld } from "./store";
+import { Boxes, Compass, Layers, Rocket, Save, Settings2, SlidersHorizontal, Users } from "lucide-react";
+import type { GameUi, ModpacksUi, SidebarParts } from "../registry";
+import { summarize, type Summary } from "../../shell/summary";
+import { entryItem, useRimWorld } from "./store";
 import { isDirty } from "../../mods/ordered";
-import { OrderedModsPage } from "../../pages/OrderedMods";
+import { orderedKeys, OrderedModsPage } from "../../pages/OrderedMods";
 import { orderedUi, RulesHost } from "./ordered";
 import { SavesView } from "./SavesView";
-import { WorkshopView } from "./WorkshopView";
+import { BrowsePage } from "../../pages/Browse";
 import { askToLeave, profilesUi } from "./profiles";
 import { ProfilesPage } from "../../pages/Profiles";
+import { ModpacksPage } from "../../pages/Modpacks";
 import { SettingsPage } from "../../pages/Settings";
 import { settingsUi } from "./settings";
 import { LaunchArgsDialog } from "./LaunchArgsDialog";
@@ -17,14 +18,9 @@ import { LaunchArgsDialog } from "./LaunchArgsDialog";
 function useSidebar(): SidebarParts {
   const s = useRimWorld();
   const [options, setOptions] = useState(false);
-  const errors = useMemo(() => s.issues.filter((i) => i.severity === "error").length, [s.issues]);
-  const warnings = useMemo(() => s.issues.filter((i) => i.severity === "warning").length, [s.issues]);
   const profile = s.profile;
   return {
     profileMeta: `${s.active.length} active${isDirty(s) ? " · unsaved" : ""}`,
-    badges: {
-      mods: errors ? <span className="nav-badge">{errors}</span> : warnings ? <span className="nav-badge warn">{warnings}</span> : null,
-    },
     launch: { label: "Launch RimWorld", title: "Save, write the mod list and start RimWorld", disabled: !s.env?.exe || !profile, run: () => s.launch() },
     launchMore: [{ label: "Launch options", icon: <SlidersHorizontal size={15} />, onClick: () => setOptions(true) }],
     footNote: profile?.isolated ? "Own saves & mod settings" : "Uses the game's saves & settings",
@@ -33,37 +29,28 @@ function useSidebar(): SidebarParts {
   };
 }
 
-function keys(e: KeyboardEvent) {
-  const s = useRimWorld.getState();
-  if (!s.ready) return;
-  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "s") {
-    e.preventDefault();
-    if (isDirty(s)) s.save();
-  } else if (mod && e.key.toLowerCase() === "f") {
-    e.preventDefault();
-    useShell.getState().setView("mods");
-    setTimeout(() => document.getElementById("page-search")?.focus(), 0);
-  } else if (e.key === "F5") {
-    e.preventDefault();
-    s.rescan();
-  } else if (!inField && mod && e.key.toLowerCase() === "z") {
-    e.preventDefault();
-    if (e.shiftKey) s.redo();
-    else s.undo();
-  } else if (!inField && mod && e.key.toLowerCase() === "y") {
-    e.preventDefault();
-    s.redo();
-  }
+function useSummary(): Summary | null {
+  const ready = useRimWorld((s) => s.ready);
+  const issues = useRimWorld((s) => s.issues);
+  const updates = useRimWorld((s) => s.workshopUpdates.length);
+  return useMemo(() => (ready ? summarize(issues, updates) : null), [ready, issues, updates]);
 }
+
+const modpacks: ModpacksUi = {
+  community: "rimworld",
+  useContent: () => useRimWorld((s) => s.profile?.mods),
+  changed: (id) => useRimWorld.getState().reloadProfiles(id),
+  addSources: async () => false,
+};
 
 export const rimworld: GameUi = {
   id: "rimworld",
+  Icon: Rocket,
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: OrderedModsPage },
     { id: "saves", label: "Saves", icon: <Save size={16} />, Component: SavesView },
-    { id: "workshop", label: "Workshop", icon: <Globe size={16} />, Component: WorkshopView, source: "workshop" },
+    { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage, source: "workshop" },
+    { id: "modpacks", label: "Modpacks", icon: <Boxes size={16} />, Component: ModpacksPage },
     { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
     { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
   ],
@@ -71,11 +58,14 @@ export const rimworld: GameUi = {
   load: () => useRimWorld.getState().init(),
   loadingText: "Reading your mods…",
   useSidebar,
+  useSummary,
   profiles: profilesUi,
   ordered: orderedUi,
+  workshop: { store: useRimWorld, entryItem, activated: "Auto-sort puts it in place." },
+  modpacks,
   settings: settingsUi,
   Hosts: RulesHost,
-  keys,
+  keys: (e) => useRimWorld.getState().ready && orderedKeys(e, orderedUi),
   canLeave: askToLeave,
   closeWarning: async () => {
     const s = useRimWorld.getState();

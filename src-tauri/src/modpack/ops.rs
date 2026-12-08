@@ -19,7 +19,7 @@ pub trait ModpackOps: Send + Sync {
     fn subscribe(&self, app: &AppHandle, origin: Origin, name: &str) -> Res<PackApplied>;
     /// What a modpack link or page address points at.
     fn link_info(&self, app: &AppHandle, link: &str) -> Res<PackLinkInfo>;
-    /// The turned-on mod sources that are Strata Mod Host servers, with how many modpacks each has.
+    /// The Strata Mod Host servers that may have the game's modpacks, with how many each has.
     fn servers(&self, app: &AppHandle) -> Res<Vec<PackServer>>;
     /// What a profile could put in a modpack, for choosing what to leave out.
     fn contents(&self, app: &AppHandle, profile: &str) -> Res<PackContents>;
@@ -53,8 +53,8 @@ pub struct PackStatus {
     /// without asking.
     pub conflicts: bool,
     pub error: Option<String>,
-    /// The game is running with the profile, so nothing can be applied now.
-    pub in_use: bool,
+    /// What runs with the profile (the game or its server, by name), so nothing can be applied now.
+    pub in_use: Option<String>,
     /// Mod sources the newest revision uses that Strata does not have.
     pub missing_sources: Vec<PackSource>,
 }
@@ -144,7 +144,7 @@ pub struct AuthorStatus {
     /// are never published without asking.
     pub new_files: Vec<String>,
     pub changelog: String,
-    pub in_use: bool,
+    pub in_use: Option<String>,
     pub signed_in: bool,
     pub unshareable: Vec<String>,
     pub too_big: Vec<String>,

@@ -5,4 +5,5 @@ pub mod source;
 pub mod steamcmd;
 pub mod vdf;
 pub mod webapi;
+pub mod workshop_jobs;
 pub mod workshop_view;

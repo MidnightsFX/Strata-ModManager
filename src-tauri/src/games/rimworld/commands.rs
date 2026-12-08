@@ -26,6 +26,8 @@ pub struct AppState {
     /// `<app data>/rimworld`: settings, profiles and rules for this game.
     pub data_dir: PathBuf,
     pub inner: Mutex<Inner>,
+    /// Held while a command changes a profile's files.
+    ops: Mutex<()>,
 }
 
 pub struct Inner {
@@ -33,6 +35,8 @@ pub struct Inner {
     pub env: GameEnv,
     pub catalog: Arc<Catalog>,
     pub rules: Arc<crate::games::rimworld::rules::Rules>,
+    /// Whether the game was detected and its mods found since the app started.
+    loaded: bool,
 }
 
 impl AppState {
@@ -47,12 +51,18 @@ impl AppState {
                 settings,
                 catalog: Arc::new(Catalog::default()),
                 rules: Arc::new(rules),
+                loaded: false,
             }),
+            ops: Mutex::new(()),
         }
     }
 
     pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn lock_ops(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.ops.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn save_settings(&self, s: &Settings) -> Res<()> {
@@ -92,12 +102,34 @@ fn allow_assets(app: &AppHandle, env: &GameEnv) {
 }
 
 fn do_scan(app: &AppHandle) -> scan::ScanResult {
-    let state = app_state(app);
+    rescan_with(&app_state(app), Some(&steamcmd::content_dir(&steamcmd_exe(app), APP_ID)))
+}
+
+/// Finds the installed mods again, with the items SteamCMD downloaded into `steamcmd_content`.
+pub fn rescan_with(state: &AppState, steamcmd_content: Option<&Path>) -> scan::ScanResult {
     let env = state.lock().env.clone();
-    let exe = steamcmd_exe(app);
-    let result = scan::scan(&env, Some(&steamcmd::content_dir(&exe, APP_ID)));
+    let result = scan::scan(&env, steamcmd_content);
     state.lock().catalog = Arc::new(Catalog::new(result.mods.clone()));
     result
+}
+
+/// Detects the game and finds its mods.
+pub fn load(state: &AppState, steamcmd_content: Option<&Path>) -> scan::ScanResult {
+    {
+        let mut g = state.lock();
+        g.env = game::detect(&g.settings);
+        g.loaded = true;
+    }
+    rescan_with(state, steamcmd_content)
+}
+
+/// The installed mods, loading the game first if nothing has: a modpack link can change a profile
+/// before the game's pages were ever opened.
+pub fn catalog(state: &AppState, steamcmd_content: Option<&Path>) -> Arc<Catalog> {
+    if !state.lock().loaded {
+        load(state, steamcmd_content);
+    }
+    state.lock().catalog.clone()
 }
 
 fn game_list(env: &GameEnv) -> Option<Vec<String>> {
@@ -122,13 +154,9 @@ fn ids_to_entries(ids: &[String]) -> Vec<ProfileEntry> {
 pub async fn rimworld_init(app: AppHandle) -> Res<InitData> {
     blocking(move || {
         let state = app_state(&app);
-        let env = {
-            let mut g = state.lock();
-            g.env = game::detect(&g.settings);
-            g.env.clone()
-        };
+        let scan = load(&state, Some(&steamcmd::content_dir(&steamcmd_exe(&app), APP_ID)));
+        let env = state.lock().env.clone();
         allow_assets(&app, &env);
-        let scan = do_scan(&app);
         let (catalog, mut settings, rules_info) = {
             let g = state.lock();
             (g.catalog.clone(), g.settings.clone(), g.rules.info())
@@ -287,29 +315,36 @@ pub async fn rimworld_get_profile(state: State<'_, AppState>, id: String) -> Res
     Ok(p)
 }
 
+/// Saves the profile's mod list, and writes it for the game when it is the profile in use and the
+/// settings say to.
 #[tauri::command]
-pub async fn rimworld_save_profile(app: AppHandle, profile: Profile) -> Res<ProfileChange> {
+pub async fn rimworld_save_profile(app: AppHandle, id: String, mods: Vec<ProfileEntry>) -> Res<ProfileChange> {
     blocking(move || {
         let state = app_state(&app);
-        let mut p = profile;
-        let (catalog, settings) = {
-            let g = state.lock();
-            (g.catalog.clone(), g.settings.clone())
-        };
-        profiles::enrich(&mut p.mods, &catalog);
-        profiles::save(&state.data_dir, &mut p)?;
-        let applied_to = if settings.apply_on_save && settings.active_profile.as_deref() == Some(p.header.id.as_str()) {
-            Some(apply(&state, &p)?)
-        } else {
-            None
-        };
-        Ok(ProfileChange { profiles: summaries(&state.data_dir), profile: p, applied_to })
+        let (profile, applied_to) = save_mods(&state, &id, mods)?;
+        Ok(ProfileChange { profiles: summaries(&state.data_dir), profile, applied_to })
     })
     .await
 }
 
+/// Everything but the mod list comes from disk: the page's copy of the profile may be older than
+/// a modpack update, a launch or a change to its launch options.
+fn save_mods(state: &AppState, id: &str, mods: Vec<ProfileEntry>) -> Res<(Profile, Option<String>)> {
+    let _ops = state.lock_ops();
+    let (catalog, settings) = {
+        let g = state.lock();
+        (g.catalog.clone(), g.settings.clone())
+    };
+    let mut p = profiles::load(&state.data_dir, id)?;
+    p.mods = mods;
+    profiles::enrich(&mut p.mods, &catalog);
+    profiles::save(&state.data_dir, &mut p)?;
+    let applied_to = if settings.apply_on_save && settings.active_profile.as_deref() == Some(id) { Some(apply(state, &p)?) } else { None };
+    Ok((p, applied_to))
+}
+
 /// Writes the profile's list where the game will read it. Returns the file written.
-fn apply(state: &AppState, p: &Profile) -> Res<String> {
+pub(super) fn apply(state: &AppState, p: &Profile) -> Res<String> {
     let (env, catalog) = {
         let g = state.lock();
         (g.env.clone(), g.catalog.clone())
@@ -351,6 +386,7 @@ pub async fn rimworld_apply_profile(app: AppHandle, id: String) -> Res<String> {
 
 /// Writes the profile's list for the game and starts it.
 pub(super) fn launch(state: &AppState, id: &str) -> Res<Launched> {
+    let _ops = state.lock_ops();
     let mut p = profiles::load(&state.data_dir, id)?;
     apply(state, &p)?;
     let (env, settings) = {
@@ -369,6 +405,7 @@ pub(super) fn launch(state: &AppState, id: &str) -> Res<Launched> {
 /// Sets a profile's own launch options without touching its mod list.
 #[tauri::command]
 pub async fn rimworld_set_profile_launch_args(state: State<'_, AppState>, id: String, args: String) -> Res<Profile> {
+    let _ops = state.lock_ops();
     let mut p = profiles::load(&state.data_dir, &id)?;
     p.launch_args = args.trim().to_string();
     profiles::save(&state.data_dir, &mut p)?;
@@ -408,7 +445,7 @@ pub fn create_profile(state: &AppState, req: &NewProfile) -> Res<String> {
         (None, None) => base_entries(&catalog),
     };
     profiles::enrich(&mut mods, &catalog);
-    let isolated = opts.isolated.unwrap_or(source.as_ref().map_or(true, |s| s.isolated));
+    let isolated = opts.isolated.unwrap_or(source.as_ref().is_none_or(|s| s.isolated));
     let p = profiles::create(&state.data_dir, &req.name, mods, isolated)?;
     let own_data = profiles::save_data_dir(&state.data_dir, &p.header.id);
     if isolated && opts.copy_settings.unwrap_or(true) {
@@ -658,4 +695,32 @@ pub async fn rimworld_steamcmd_download(app: AppHandle, ids: Vec<String>) -> Res
         Ok(result)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_mods_keeps_the_rest_from_disk() {
+        let root = std::env::temp_dir().join(format!("strata-rimworld-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let state = AppState::new(root.clone());
+        let id = profiles::create(&state.data_dir, "Main", vec![], false).unwrap().header.id;
+        let mut p = profiles::load(&state.data_dir, &id).unwrap();
+        p.header.modpack = Some(serde_json::from_value(serde_json::json!({ "origin": { "kind": "modhost", "server": "https://example.test", "community": "c", "owner": "o", "name": "p" }, "applied": "3" })).unwrap());
+        p.launch_args = "-quicktest".into();
+        profiles::save(&state.data_dir, &mut p).unwrap();
+
+        let entry = ProfileEntry { id: "ludeon.rimworld".into(), ..Default::default() };
+        let (saved, applied) = save_mods(&state, &id, vec![entry.clone()]).unwrap();
+        assert_eq!(applied, None);
+        let disk = profiles::load(&state.data_dir, &id).unwrap();
+        for q in [&saved, &disk] {
+            assert_eq!(q.mods, std::slice::from_ref(&entry));
+            assert_eq!(q.header.modpack.as_ref().map(|l| l.applied.as_str()), Some("3"));
+            assert_eq!(q.launch_args, "-quicktest");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

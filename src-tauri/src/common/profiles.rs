@@ -198,7 +198,9 @@ pub fn delete(data: &Path, id: &str) -> Res<()> {
     let from = path(data, id)?;
     let trash = data.join("deleted-profiles");
     fs::create_dir_all(&trash).ctx(|| format!("Could not create {}", trash.display()))?;
-    fs::rename(&from, trash.join(format!("{id}-{}", now()))).ctx(|| format!("Could not remove profile {id}"))
+    let stamp = now();
+    let to = (0..).map(|n| trash.join(if n == 0 { format!("{id}-{stamp}") } else { format!("{id}-{stamp}-{n}") })).find(|p| !p.exists()).unwrap_or_default();
+    fs::rename(&from, to).ctx(|| format!("Could not remove profile {id}"))
 }
 
 #[cfg(test)]
@@ -255,6 +257,11 @@ mod tests {
         assert_eq!((s[0].mod_count, s[0].extra.get("isolated")), (2, Some(&Value::Bool(true))));
         delete(&data, &b.header.id).unwrap();
         assert_eq!(list::<TestProfile>(&data).len(), 1);
+        // The same profile made and deleted again within a second.
+        for _ in 0..2 {
+            let again: TestProfile = create(&data, "Again", |_, folder| fs::write(folder.join("x.txt"), "x").map_err(|e| e.to_string())).unwrap();
+            delete(&data, &again.header.id).unwrap();
+        }
         assert!(load::<TestProfile>(&data, "../etc").is_err());
         fs::remove_dir_all(&data).unwrap();
     }

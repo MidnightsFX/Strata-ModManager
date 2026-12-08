@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
+import { Axe, Boxes, Compass, FileCog, Layers, Server, Settings2, Users } from "lucide-react";
 import type { GameUi, ModpacksUi, SidebarParts } from "../registry";
 import { api } from "../../api";
-import { useShell } from "../../shell/store";
+import { summarize, type Summary } from "../../shell/summary";
 import { useValheim, useValheimMods } from "./store";
 import { ModsPage } from "../../pages/Mods";
 import { modsUi } from "./mods";
@@ -19,37 +19,33 @@ import { ConfigPage } from "../../pages/Config";
 import { ServerPage } from "../../pages/Server";
 import { serverUi } from "./server";
 import { ModpacksPage } from "../../pages/Modpacks";
-import { ModpackWatch, PackReviewHost } from "../../modpacks/PackUpdate";
-import { AuthorHost } from "../../modpacks/PublishDialogs";
 import { sourceId } from "./api";
 
 function useSidebar(): SidebarParts {
   const v = useValheim();
   const scan = useValheimMods((s) => s.scan);
-  const view = useShell((s) => s.view);
   const [options, setOptions] = useState(false);
-  const errors = useMemo(() => scan?.issues.filter((i) => i.severity === "error").length ?? 0, [scan]);
-  const updates = useMemo(() => scan?.issues.filter((i) => i.kind === "updateAvailable").length ?? 0, [scan]);
   const p = v.profile;
   const enabled = scan?.mods.filter((m) => m.enabled).length ?? 0;
   return {
     profileMeta: scan ? `${enabled} of ${scan.mods.length} on` : "",
-    badges: {
-      mods: errors ? <span className="nav-badge">{errors}</span> : updates ? <span className="nav-badge info">{updates}</span> : null,
-    },
     launch: { label: "Launch Valheim", title: "Start Valheim with this profile's mods", disabled: !v.env?.exe || !p, run: () => v.launch() },
     launchMore: [
       { label: "Launch options…", onClick: () => setOptions(true) },
       { label: "Launch vanilla (no mods)", disabled: !v.env?.exe, onClick: () => v.launch(true) },
     ],
-    footNote: view === "server" ? "The server uses this profile too" : scan?.loader?.present ? `BepInEx ${scan.loader.version ?? ""}` : "BepInEx not installed",
+    footNote: scan?.loader?.present ? `BepInEx ${scan.loader.version ?? ""}` : "BepInEx not installed",
     dialogs: options && p && <LaunchDialog profileId={p.id} onClose={() => setOptions(false)} />,
   };
 }
 
+function useSummary(): Summary | null {
+  const scan = useValheimMods((s) => s.scan);
+  return useMemo(() => (scan ? summarize(scan.issues, scan.issues.filter((i) => i.kind === "updateAvailable").length) : null), [scan]);
+}
+
 function Hosts() {
   const name = useValheim((s) => s.profile?.name);
-  const scan = useValheimMods((s) => s.scan);
 
   // A build or another tool may have changed the profile while the app was in the background.
   useEffect(() => {
@@ -75,9 +71,6 @@ function Hosts() {
 
   return (
     <>
-      <ModpackWatch content={scan} />
-      <PackReviewHost />
-      <AuthorHost />
       {dragging && <div className="drop-overlay">Drop mod archives or folders to install them into {name}</div>}
     </>
   );
@@ -96,6 +89,8 @@ function keys(e: KeyboardEvent) {
 
 const modpacks: ModpacksUi = {
   community: "valheim",
+  useContent: () => useValheimMods((s) => s.scan),
+  elsewhere: "Thunderstore modpacks can be followed from Browse, in the Modpacks category.",
   changed: (id) => useValheim.getState().reloadProfiles(id),
   addSources: async (sources) => {
     const v = useValheim.getState();
@@ -113,6 +108,7 @@ const modpacks: ModpacksUi = {
 
 export const valheim: GameUi = {
   id: "valheim",
+  Icon: Axe,
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage },
@@ -126,6 +122,7 @@ export const valheim: GameUi = {
   load: () => useValheim.getState().init(),
   loadingText: "Reading your Valheim profiles…",
   useSidebar,
+  useSummary,
   profiles: profilesUi,
   mods: modsUi,
   modpacks,
@@ -143,7 +140,7 @@ export const valheim: GameUi = {
       return null;
     }
   },
-  takeLinks: () => useValheim.getState().handleLinks(),
+  handleLinks: (links) => useValheim.getState().handleLinks(links),
   reload: async () => {
     if (useValheim.getState().ready) await useValheim.getState().init();
   },

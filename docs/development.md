@@ -31,7 +31,11 @@ npm run build
 ```
 
 - `npm run dev` starts the app with hot reload.
-- `npm test` runs the Rust unit tests.
+- `npm test` runs the Rust unit tests. They include the modpack definitions in
+  `src-tauri/tests/fixtures/modpack-definitions.json`, a file Strata Mod Host keeps an identical copy
+  of: change both together. The log readers' tests read the sample logs in
+  `src-tauri/tests/fixtures/logs/`, written in the exact words BepInEx, Fabric, Forge and
+  Minecraft's crash reports use.
 - `npm run build` builds for the system it runs on: the Windows installer in
   `src-tauri/target/release/bundle/nsis/`, or on Linux a `.deb` and an AppImage in
   `src-tauri/target/release/bundle/`. A build made in WSL is a Linux build.
@@ -52,14 +56,18 @@ another build or `npm run dev` has them open. `-SkipInstall` keeps `node_modules
 
 `cargo test --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
-downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a
-few mods, imports a Gale and an r2modman profile, searches Nexus Mods, stores a test secret in
-Windows' Credential Manager, sets up SteamCMD and installs a small Steam app with it, and, when a
-CurseForge key is saved in Settings (or set in `CURSEFORGE_API_KEY`), searches CurseForge, reads a
-mod's files and dependencies, checks a downloaded file's fingerprint and finds a file only the
-user can download. The Valheim and SteamCMD ones write only into `STRATA_TEST_DIR` (or a temp
-folder); the test profile they build carries a `valheim-autotest.txt`, so ValheimAutoTest can start
-the game or a dedicated server with it.
+downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a few
+mods, imports a Gale and an r2modman profile, searches Nexus Mods, stores a test secret in Windows'
+Credential Manager, sets up SteamCMD and installs a small Steam app with it, reads the Conan Exiles
+install and its `modlist.txt` (read only), asks Steam what its Workshop mods require and downloads
+one with SteamCMD, writes Fabric and Quilt version files, installs a Minecraft mod with what it
+needs from Modrinth and finds an update for it, and, when a CurseForge key is saved in Settings (or
+set in `CURSEFORGE_API_KEY`, or as a `CURSEFORGE_API_KEY='…'` line in a `.env` at the repo root,
+which git ignores), searches CurseForge, reads a mod's files and dependencies, checks a downloaded
+file's fingerprint, finds a file only the user can download, and installs an old NeoForge mod into a
+Minecraft profile and finds its update. The Valheim, Conan, Minecraft and SteamCMD ones write only
+into `STRATA_TEST_DIR` (or a temp folder); the test profile they build carries a
+`valheim-autotest.txt`, so ValheimAutoTest can start the game or a dedicated server with it.
 
 ## Releases
 
@@ -84,18 +92,29 @@ src/                     UI (React + TypeScript)
   api.ts                 typed wrappers for the commands every game shares
   bindings/              types written from the Rust structs by `cargo test` (ts-rs); delete a file
                          by hand when its type goes away
-  shell/                 the window: the game shown, the page, toasts and the busy pill (store.ts),
-                         the sidebar, and the start-up import from other mod managers
+  shell/                 the window: the game shown, the page last shown in each game, jobs and
+                         messages (store.ts), which the sidebar's activity area shows above Launch
+                         (Activity.tsx; the Workshop webview never covers the sidebar), the strip
+                         of game icons with each game's problems, updates and running server
+                         (GameStrip.tsx, summary.tsx), the start-up import from other mod
+                         managers, and a page's
+                         unsaved edits (unsaved.tsx: `useUnsaved` shows the Save bar and asks before
+                         the page, profile or game is left)
   pages/                 the pages games share: Mods, OrderedMods (a list whose order matters),
-                         Browse (each game's tabs, and CurseForge), Profiles, Modpacks, Config,
-                         Server and Settings
-  mods/                  mod list stores (store.ts; ordered.ts with undo and live checks), drag and
-                         drop, the install plan and the dialog for downloads only the user can start
+                         Browse (each game's tabs, then the Steam Workshop site with a bar for the
+                         mod shown from Workshop.tsx, then Modrinth and CurseForge from RemoteBrowse.tsx),
+                         Profiles, Modpacks, Config, Server and Settings
+  mods/                  mod list stores (store.ts; ordered.ts with undo and live checks;
+                         workshop.tsx with Steam subscriptions and SteamCMD downloads), drag and
+                         drop, the install plan, the dialog for downloads only the user can start,
+                         and the log a problem was found in (LogDialog.tsx)
   modpacks/              following and publishing modpacks
   components/            dialogs, menus and the settings sections games share
   games/registry.ts      every game the UI knows, and what each shared page needs from it
   games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
   games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
+  games/conan/           Conan Exiles' commands, store, Mods-page parts and server options
+  games/minecraft/       Minecraft's commands, store, version and loader dialog, Mods-page parts
 src-tauri/src/
   lib.rs                 start-up, and the command table: the shared commands take a game; each
                          game's own commands start with its id
@@ -105,27 +124,40 @@ src-tauri/src/
   common/                what every game shares: the Game trait and registry (game.rs), profiles,
                          mods (mods.rs), load order (order.rs), settings files (config.rs), the
                          dedicated server (server.rs), processes and launch plans (process.rs),
-                         imports
+                         imports, and what a game's logs say about its mods (trouble.rs: problems
+                         from findings, matching names in a log to mods, the log viewer, and
+                         noticing when a game or server Strata started quits)
   games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
                          (rules.rs), problem checks (issues.rs), profiles and share codes
                          (profiles.rs), and its commands (commands.rs)
   games/valheim/         profiles, install rules, scanning, launching, the loader copy, local mods,
-                         imports, config files, the dedicated server, and its commands (commands.rs);
-                         modpacks: Valheim's side (modpack.rs), following (pack_commands.rs),
-                         publishing (pack_publish.rs)
-  modpack/               the modpack definition, the 3-way merge (merge.rs) and what a new revision
-                         changes (publish.rs)
+                         imports, config files, the dedicated server, the BepInEx log (logs.rs),
+                         and its commands (commands.rs)
+  games/conan/           game paths and edition (game.rs), what a pak says about itself (pak.rs),
+                         scanning (scan.rs), modlist.txt, required mods from Steam (required.rs),
+                         problem checks, the dedicated server, and its commands (commands.rs)
+  games/minecraft/       launcher detection and loaders (game.rs), what a jar or pack says about
+                         itself (jar.rs), scanning and problem checks (scan.rs), choosing files on
+                         Modrinth and CurseForge (install.rs), Mojang, Fabric and Quilt versions
+                         and the launcher's installations (launcher.rs), the game log and crash
+                         reports (logs.rs), and its commands
+  games/*/modpack.rs     each game's side of modpacks, its PackGame
+  modpack/               the modpack definition and the two formats Mod Host stores (wire.rs), the
+                         3-way merge (merge.rs), what a new revision changes (publish.rs), and the
+                         engine that follows and publishes for any PackGame (engine.rs)
   sources/               where mods come from, each a ModSource (mod.rs): package listings
                          (index.rs), search, dependencies, Thunderstore, Nexus Mods, CurseForge
-                         (curseforge.rs), downloads only the user can start (pending.rs), READMEs,
+                         (curseforge.rs), Modrinth (modrinth.rs), downloads only the user can
+                         start (pending.rs), READMEs,
                          Strata Mod Host modpacks and sign-in (modhost.rs)
   formats/               settings files: BepInEx .cfg and Unreal-style .ini (ini.rs)
   files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs),
+                         getting a modpack's Workshop items (workshop_jobs.rs),
                          the embedded Workshop webview, and the Steam commands every game shares
                          (commands.rs)
 src-tauri/data/          bundled community rules (CC0)
@@ -150,7 +182,18 @@ that has the capabilities they need, so a new game writes only what is its own.
      (`ModsOps`: a profile holds its own copy of each mod), `load_order()` (`LoadOrder`: check and
      sort a list whose order matters), `config()` (`ConfigOps`: settings files), `server()`
      (`ServerOps`: the server program, its Steam app for SteamCMD, how it starts with a profile,
-     its options), `modpacks()` and `importer()`.
+     its options; Strata starts the program hidden and stops it with Ctrl+C to its console, so it
+     must be the program that owns the console), `modpacks()` and `importer()`.
+   - Logs: `logs()` lists a profile's log files from its newest run, each with a parser that turns
+     the text into `Finding`s (`common/trouble.rs`): the mod to blame by file, id, name or code
+     namespace, a severity, a short text and the lines. The game's scan adds
+     `trouble::issues(&files, &mods)` to its problems, which matches findings to the profile's
+     mods and caches each file's findings until it changes. `launch` calls `trouble::after_exit`
+     so the Mods page reads the log when the game quits; a dedicated server gets this from
+     `common/server.rs`. Without `logs()`, a game simply has no problems from logs.
+   - Modpacks: the game implements `PackGame` (`modpack/engine.rs`) in its `modpack.rs`, and the
+     engine gives it `ModpackOps`. Its Mod Host community needs to be among Mod Host's Strata games,
+     and in the communities of the shared `modpack-definitions.json`.
    - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
      names, less those the user turned off (`sources_off`, the `disabledSources` of its
      settings). A game with sources of its own, such as Valheim's package indexes, puts them
@@ -160,7 +203,11 @@ that has the capabilities they need, so a new game writes only what is its own.
 2. **UI:** `src/games/<id>/index.tsx` exports a `GameUi`, added to `GAMES` in
    `games/registry.ts`. It lists the game's pages, shared ones from `src/pages/` and its own, and
    gives each shared page its part: `profiles`, `mods` or `ordered`, `browse`, `modpacks`,
-   `config`, `server` and `settings`. Settings' *Mod sources* section lists the game's own sources
+   `config`, `server`, `workshop` and `settings`, and its `Icon` and `useSummary` (the problems
+   and updates its icon and Mods page count). A game whose mods depend on its version or
+   loader gives `browse.useCompat`, which the Modrinth and CurseForge tabs filter by, and
+   `browse.install`, and `browse.versions` to list only a project's versions that fit; one that
+   installs only some kinds of CurseForge content lists them in `browse.curseforgeKinds`. Settings' *Mod sources* section lists the game's own sources
    (`settings.Sources`) and then its `GameDef` ones, each with a switch. A page or Browse tab with a
    `source` shows only while that source is on, as do the Nexus Mods and CurseForge sections of
    Settings.
@@ -176,8 +223,15 @@ that has the capabilities they need, so a new game writes only what is its own.
 - Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
   your personal API key. Nexus collections are not supported.
 - Uploading a profile as a Thunderstore profile code (importing codes works).
-- Games beyond RimWorld and Valheim; see *Adding a game*. The CurseForge source and its Browse tab
-  are ready, but no game uses them yet.
+- More games; see *Adding a game*.
+- Problems from logs for RimWorld (`Player.log` in
+  `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios`) and Conan Exiles
+  (`ConanSandbox\Saved\Logs`). Both use the OrderedMods page, which does not show log problems
+  yet. Valheim's own `Player.log` in `LocalLow\IronGate\Valheim` is shared by every profile, and
+  the dedicated server's log repeats what the BepInEx log already has, so neither is read.
+- Minecraft: installing NeoForge and Forge, the order of resource packs, Modrinth and CurseForge
+  modpacks (`.mrpack` and CurseForge zips), imports from other launchers, the server, and holding
+  modpack updates while the game runs.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

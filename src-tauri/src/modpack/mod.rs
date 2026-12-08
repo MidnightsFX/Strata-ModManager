@@ -1,42 +1,52 @@
 //! Modpacks: a shared definition of a profile (its mods at exact versions, where each comes
 //! from, and its settings files), and the 3-way merge that brings a subscriber's profile to a
 //! new revision while keeping what the subscriber changed since the revision applied before.
-//! A game supplies what differs: where its settings files live and which mod is its loader.
+//! A game supplies its mods and how to get them through [`engine::PackGame`].
 
+pub mod engine;
 mod merge;
 mod ops;
 mod publish;
+mod wire;
 
 pub use merge::*;
 pub use ops::*;
 pub use publish::*;
 
+pub use crate::common::mods::{NEXUS, WORKSHOP};
+use crate::sources::curseforge::CURSEFORGE;
 use crate::sources::modhost::PackRef;
+use crate::sources::modrinth::MODRINTH;
 use crate::sources::{SourceConfig, HEXIUM, THUNDERSTORE};
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
-pub const FORMAT: u32 = 1;
-pub use crate::common::mods::NEXUS;
+/// Content that ships with the game, such as RimWorld's expansions.
+pub const OFFICIAL: &str = "official";
 /// Sources every subscriber has, so a definition names them by id alone.
-pub const RESERVED: [&str; 3] = [THUNDERSTORE, HEXIUM, NEXUS];
+pub const RESERVED: [&str; 7] = [THUNDERSTORE, HEXIUM, NEXUS, WORKSHOP, CURSEFORGE, MODRINTH, OFFICIAL];
+/// Names Mod Host keeps for itself, which no custom source may take.
+const NOT_SOURCE_IDS: [&str; 2] = ["local", "custom"];
 /// The largest settings file a modpack carries.
 pub const MAX_FILE: u64 = 8 << 20;
 
-/// The format Strata Mod Host stores; documented in its `docs/api.md`.
+/// A modpack's content, read from either format Strata Mod Host stores and written in the
+/// oldest one that holds it (see `wire`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "serde_json::Value", into = "wire::V2")]
 pub struct Definition {
-    pub format: u32,
     pub community: String,
-    #[serde(default)]
+    /// The mod list's order is the load order.
+    pub ordered: bool,
+    /// What the game must be for the mods to fit, such as Minecraft's version and loader.
+    pub environment: BTreeMap<String, String>,
     pub sources: Vec<PackSource>,
-    #[serde(default)]
     pub mods: Vec<PackMod>,
-    #[serde(default)]
     pub config: Vec<ConfigRef>,
 }
 
@@ -51,32 +61,71 @@ pub struct PackSource {
     pub api_base: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PackMod {
     pub source: String,
-    /// `Owner-Name`; for Nexus Mods, the folder the mod is installed in.
-    pub name: String,
+    /// `Owner-Name` for Thunderstore-style sources; the mod's, item's or project's id for others.
+    pub id: String,
+    /// What the user sees. For Workshop items, the time of the update.
     pub version: String,
     pub enabled: bool,
+    /// The exact file, for sources that have files: Nexus Mods, CurseForge and Modrinth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
+    pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mod_id: Option<u64>,
+    pub name: Option<String>,
+    /// Where content that is not a mod goes, such as Minecraft's `resourcepacks`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file_id: Option<u64>,
+    pub slot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The folder a Nexus mod is installed in, which format 1 names it by. Only Strata keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// How a definition's mods are identified and fetched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Thunderstore, Hexium and custom Thunderstore-style sources: `Owner-Name` at a version.
+    Package,
+    Nexus,
+    Workshop,
+    CurseForge,
+    Modrinth,
+    /// Never downloaded: it comes with the game.
+    Official,
 }
 
 impl PackMod {
-    /// What identifies the mod across revisions: its name, or a Nexus mod's id.
+    pub fn kind(&self) -> Kind {
+        match self.source.as_str() {
+            NEXUS => Kind::Nexus,
+            WORKSHOP => Kind::Workshop,
+            CURSEFORGE => Kind::CurseForge,
+            MODRINTH => Kind::Modrinth,
+            OFFICIAL => Kind::Official,
+            _ => Kind::Package,
+        }
+    }
+
+    /// What identifies the mod across revisions, the same in both formats.
     pub fn key(&self) -> String {
-        match self.mod_id {
-            Some(id) if self.source == NEXUS => format!("nexus:{id}"),
-            _ => self.name.to_lowercase(),
+        match self.kind() {
+            Kind::Package => self.id.to_lowercase(),
+            Kind::Official => format!("{OFFICIAL}:{}", self.id.to_lowercase()),
+            _ => format!("{}:{}", self.source, self.id),
         }
     }
 
     pub fn label(&self) -> &str {
-        self.display_name.as_deref().unwrap_or(&self.name)
+        self.name.as_deref().or(self.folder.as_deref()).unwrap_or(&self.id)
+    }
+
+    /// Whether a revision names the exact download. Steam updates Workshop items by itself, and
+    /// official content comes with the game.
+    pub fn pinned(&self) -> bool {
+        !matches!(self.kind(), Kind::Workshop | Kind::Official)
     }
 }
 
@@ -95,16 +144,29 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// Refuses definitions this version cannot apply safely. `is_config_path` says which paths the
 /// game lets a modpack write.
 pub fn check(d: &Definition, community: &str, is_config_path: impl Fn(&str) -> bool) -> Res<()> {
-    if d.format != FORMAT {
-        return Err(format!("This modpack uses format {}; update Strata to follow it.", d.format));
-    }
     if d.community != community {
         return Err(format!("This modpack is for {}, not {community}.", d.community));
     }
+    if let Some(s) = d.sources.iter().find(|s| RESERVED.contains(&s.id.as_str()) || NOT_SOURCE_IDS.contains(&s.id.as_str())) {
+        return Err(format!("The modpack names a mod source \"{}\", which is a name Strata keeps for itself.", s.id));
+    }
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // Modrinth ids go into API addresses.
+    let base62 = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    let mut keys = HashSet::new();
     for m in &d.mods {
         let known = RESERVED.contains(&m.source.as_str()) || d.sources.iter().any(|s| s.id == m.source);
-        if !known || m.name.is_empty() || (m.source == NEXUS && (m.mod_id.is_none() || m.file_id.is_none())) {
+        let complete = match m.kind() {
+            Kind::Nexus | Kind::CurseForge => number(&m.id) && m.file.as_deref().is_some_and(number),
+            Kind::Modrinth => base62(&m.id) && m.file.as_deref().is_some_and(base62),
+            Kind::Workshop => number(&m.id) && m.file.is_none(),
+            Kind::Package | Kind::Official => !m.id.is_empty() && m.file.is_none(),
+        };
+        if !known || !complete {
             return Err(format!("The modpack's entry for {} is incomplete.", m.label()));
+        }
+        if !keys.insert(m.key()) {
+            return Err(format!("The modpack lists {} twice.", m.label()));
         }
     }
     for f in &d.config {

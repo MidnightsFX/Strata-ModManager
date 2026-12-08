@@ -1,0 +1,30 @@
+---- Minecraft Crash Report ----
+// Who set us up the TNT?
+
+Time: 2026-12-07 21:30:12
+Description: Initializing game
+
+java.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'iris' at 'net.coderbot.iris.fabric.IrisFabricClient'!
+	at net.fabricmc.loader.impl.FabricLoaderImpl.lambda$invokeEntrypoints$2(FabricLoaderImpl.java:388)
+	at net.fabricmc.loader.impl.util.ExceptionUtil.gatherExceptions(ExceptionUtil.java:33)
+	at net.minecraft.class_310.<init>(class_310.java:468)
+Caused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents
+	at net.coderbot.iris.Iris.onInitializeClient(Iris.java:155)
+	at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:384)
+	... 9 more
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+	at net.fabricmc.loader.impl.FabricLoaderImpl.lambda$invokeEntrypoints$2(FabricLoaderImpl.java:388)
+
+-- System Details --
+Details:
+	Minecraft Version: 1.20.1
+	Fabric Mods: 
+		fabricloader: Fabric Loader 0.15.11
+		iris: Iris 1.6.4+1.20.1

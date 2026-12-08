@@ -4,14 +4,41 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Loader2 } from "lucide-react";
 import logo from "../assets/logo.png";
-import type { GameId } from "../api";
+import { api, type GameId } from "../api";
 import { useShell } from "./store";
 import { Sidebar } from "./Sidebar";
+import { GameStrip } from "./GameStrip";
 import { ImportWelcome } from "./ImportWelcome";
-import { Busy, ContextMenuHost, DialogHost, Toasts } from "../components/ui";
-import { GAMES, gameUi, switchGame, usePages, type GameUi } from "../games/registry";
+import { UnsavedBar } from "./unsaved";
+import { ContextMenuHost, DialogHost } from "../components/ui";
+import { GAMES, gameUi, pageOf, switchGame, usePages, type GameUi } from "../games/registry";
 import { PlanDialogHost } from "../mods/PlanDialog";
 import { PendingHost } from "../mods/PendingDialog";
+import { LogHost } from "../mods/LogDialog";
+import { ModpackWatch, PackReviewHost } from "../modpacks/PackUpdate";
+import { AuthorHost, SignInHost } from "../modpacks/PublishDialogs";
+import { usePacks } from "../modpacks/follow";
+import { useAuthor } from "../modpacks/publish";
+
+/** Opens the links that are the app's own: Mod Host sign-ins, and links nothing can open. */
+async function takeAppLinks() {
+  const links = await api.takePendingLinks(null).catch(() => []);
+  for (const l of links) {
+    if (l.problem) useShell.getState().toast("error", l.problem);
+    else await useAuthor.getState().finishSignIn(l.link);
+  }
+}
+
+/** Opens the links waiting for a game: modpacks here, the rest by the game. */
+async function takeGameLinks(ui: GameUi) {
+  const links = (await api.takePendingLinks(ui.id).catch(() => [])).map((l) => l.link);
+  const theirs: string[] = [];
+  for (const link of links) {
+    if (/^strata:\/\/modpack\b/i.test(link.trim())) await usePacks.getState().offerModpack(link);
+    else theirs.push(link);
+  }
+  if (theirs.length) await ui.handleLinks?.(theirs);
+}
 
 export default function App() {
   const booted = useShell((s) => s.booted);
@@ -23,16 +50,29 @@ export default function App() {
     boot();
   }, [boot]);
 
-  // The backend says which game a link is for; that game takes it once it has loaded.
+  // The backend says which game a link is for (null for the app's own); that game takes it once it has loaded.
   useEffect(() => {
-    const un = listen<GameId>("app-link", (e) => switchGame(e.payload));
+    if (!booted) return;
+    takeAppLinks();
+    const un = listen<GameId | null>("app-link", (e) => {
+      takeAppLinks();
+      if (e.payload) switchGame(e.payload);
+    });
     return () => {
       un.then((f) => f());
     };
-  }, []);
+  }, [booted]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => gameUi(useShell.getState().game).keys?.(e);
+    const onKey = (e: KeyboardEvent) => {
+      const { game, unsaved } = useShell.getState();
+      if (unsaved && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void unsaved.save();
+        return;
+      }
+      gameUi(game).keys?.(e);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -41,7 +81,8 @@ export default function App() {
   useEffect(() => {
     const win = getCurrentWindow();
     const un = win.onCloseRequested(async (e) => {
-      const warnings: string[] = [];
+      const unsaved = useShell.getState().unsaved;
+      const warnings = unsaved ? [`Your changes to ${unsaved.what} are not saved.`] : [];
       for (const g of GAMES) {
         const w = await g.closeWarning?.();
         if (w) warnings.push(w);
@@ -78,15 +119,16 @@ export default function App() {
 
   return (
     <div className="app">
+      <GameStrip />
       <Sidebar />
       <main className="main">
         <GameMain key={game} ui={gameUi(game)} />
+        <UnsavedBar />
       </main>
       <ContextMenuHost />
       <DialogHost />
+      <SignInHost />
       <ImportWelcome />
-      <Toasts />
-      <Busy />
     </div>
   );
 }
@@ -102,9 +144,9 @@ function GameMain({ ui }: { ui: GameUi }) {
   }, []);
 
   useEffect(() => {
-    if (!ready || !ui.takeLinks) return;
-    ui.takeLinks();
-    const un = listen<GameId>("app-link", (e) => e.payload === ui.id && ui.takeLinks?.());
+    if (!ready) return;
+    takeGameLinks(ui);
+    const un = listen<GameId | null>("app-link", (e) => e.payload === ui.id && takeGameLinks(ui));
     return () => {
       un.then((f) => f());
     };
@@ -123,14 +165,26 @@ function GameMain({ ui }: { ui: GameUi }) {
     );
   }
   if (!ready) return <Loading text={ui.loadingText} inline />;
-  const { Component } = pages.find((p) => p.id === view) ?? pages[0];
+  const { Component } = pageOf(pages, view)!;
   const Hosts = ui.Hosts;
   return (
     <>
       <Component />
       {ui.mods && <PlanDialogHost mods={ui.mods} />}
       {ui.mods && <PendingHost />}
+      {ui.mods && <LogHost />}
+      {ui.modpacks && <ModpackHosts content={ui.modpacks.useContent} />}
       {Hosts && <Hosts />}
+    </>
+  );
+}
+
+function ModpackHosts({ content }: { content: () => unknown }) {
+  return (
+    <>
+      <ModpackWatch content={content()} />
+      <PackReviewHost />
+      <AuthorHost />
     </>
   );
 }

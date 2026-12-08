@@ -160,7 +160,7 @@ fn read_mod(
     let official = installed_by == InstalledBy::Game;
     let name = if a.name.is_empty() { folder.clone() } else { a.name.clone() };
 
-    Ok(ModRow {
+    let mut row = ModRow {
         key: a.package_id.to_lowercase(),
         package: a.package_id,
         name,
@@ -189,6 +189,9 @@ fn read_mod(
         size: installed.and_then(|i| i.size),
         linked_path: None,
         fetch: workshop_id.map(|id| ModRef::workshop(&id)),
+        pack_key: None,
         problem: None,
-    })
+    };
+    row.pack_key = super::modpack::row_key(&row);
+    Ok(row)
 }

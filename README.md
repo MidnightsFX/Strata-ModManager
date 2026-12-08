@@ -2,10 +2,10 @@
 
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings and a RimWorld load order](docs/images/preview.gif)
 
-A fast mod manager for **Valheim** and **RimWorld**, on Windows and Linux.
+A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles** and **Minecraft**, on Windows and Linux.
 
-More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Safety and stored files](docs/data.md) ·
-[Development](docs/development.md)
+More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Modpacks](docs/modpacks.md) ·
+[Safety and stored files](docs/data.md) · [Development](docs/development.md)
 
 ## Install and get started
 
@@ -15,11 +15,22 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Safety and 
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
      `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim with a profile and
      Steam subscriptions are Windows-only for now.
-2. Start Strata and pick the game at the top left. It finds Steam installs; otherwise set the game folder in
-   **Settings**.
+2. Start Strata and pick the game in the strip of game icons on the left, where each icon also counts the game's
+   problems and updates. It finds Steam installs; otherwise set the game folder in **Settings**.
 3. **Valheim:** pick or create a profile, find mods in **Browse**, click **Install**, then **Launch Valheim**. Strata
    offers to bring over your Gale and r2modman profiles the first time.
 4. **RimWorld:** double-click or drag mods into **Active**, click **Auto-sort**, then **Launch RimWorld**.
+5. **Conan Exiles:** drag mods into **Active** in the order they should load (lower wins), **Save**, then
+   **Launch Conan Exiles**.
+6. **Minecraft:** choose the profile's Minecraft version and mod loader, find mods in **Browse** (Modrinth or
+   CurseForge), click **Install**, then **Launch Minecraft** and press **Play** in the Minecraft Launcher.
+
+## Modpacks
+
+Every game can follow and publish modpacks on a [Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host)
+server: add the server in **Settings → Strata Mod Host**, or click **Subscribe in Strata** on a modpack's page.
+**Modpacks** lists the game's modpacks, and **Follow** makes a profile that keeps up with one. To share a profile,
+choose **Publish as a modpack…** in its menu on **Profiles**. See [Modpacks](docs/modpacks.md).
 
 ## Add a custom mod source
 
@@ -29,7 +40,7 @@ Strata can read Valheim mods from any server with Thunderstore's package API, su
 
 - **From the server's site:** click **Add to Strata Modmanager**, then confirm in Strata.
 - **By hand:** in **Settings → Mod sources**, click **Add a source…**, enter a name, the address
-  (`https://mods.example.com`) and the community (`valheim`), click **Check and add**, then **Save settings**.
+  (`https://mods.example.com`) and the community (`valheim`), click **Check and add**, then **Save** in the bar at the bottom.
 
 The source then shows up in **Browse** beside Thunderstore and Hexium. Plain `http://` works only for a server on the
 same machine.

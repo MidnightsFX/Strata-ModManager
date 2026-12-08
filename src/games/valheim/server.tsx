@@ -92,10 +92,11 @@ const Options: ServerUi["Options"] = ({ options, set }) => {
   );
 };
 
-function Running({ busy }: { busy: boolean }) {
+// No modpack update check before joining: the game has to match the mods the server already runs.
+function Running({ busy, profile }: { busy: boolean; profile: string }) {
   const v = useValheim();
   return (
-    <button className="btn" disabled={busy || !v.env?.exe} onClick={() => v.launch(false, true)} title="Start the game with this profile and join this server">
+    <button className="btn" disabled={busy || !v.env?.exe} onClick={() => v.launch(false, profile)} title="Start the game with the server's profile and join the server">
       <Gamepad2 size={14} /> Join from the game
     </button>
   );

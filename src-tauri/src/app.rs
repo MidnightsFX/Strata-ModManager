@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
+use ts_rs::TS;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -30,8 +31,17 @@ pub struct AppSettings {
 pub struct Shared {
     pub root_dir: PathBuf,
     app: Mutex<AppSettings>,
-    /// Links received before the UI asked for them, with the game each one is for.
-    pending_links: Mutex<Vec<(GameId, String)>>,
+    /// Links received before the UI asked for them, with the game each one is for (None for the app's own).
+    pending_links: Mutex<Vec<(Option<GameId>, AppLink)>>,
+}
+
+/// A link handed to the app (nxm:// from Nexus Mods, strata:// from Mod Host servers).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct AppLink {
+    pub link: String,
+    /// Why no game can open it.
+    pub problem: Option<String>,
 }
 
 impl Shared {
@@ -69,42 +79,54 @@ fn is_nxm(link: &str) -> bool {
     link.trim().to_ascii_lowercase().starts_with("nxm://")
 }
 
-/// The game a link is for: an nxm:// link by its Nexus domain, a strata:// link by the community
-/// it names. A link that names neither (a Mod Host sign-in), or names a game Strata does not
-/// manage, goes to the active game if it takes links, else to the first game that does; that
-/// game says what it cannot use.
-fn game_for_link(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Option<GameId> {
-    let named = if is_nxm(link) {
-        let domain = crate::sources::nexus::parse_nxm(link).ok().map(|l| l.game);
-        games.iter().find(|g| domain.is_some() && g.nexus().map(|n| n.domain) == domain.as_deref())
-    } else {
-        let community = tauri::Url::parse(link.trim()).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "community").map(|(_, v)| v.into_owned()));
-        games.iter().find(|g| community.is_some() && g.community == community.as_deref())
-    };
-    named
-        .or_else(|| games.iter().find(|g| active.is_some_and(|a| a.as_str() == g.id) && g.takes_links()))
-        .or_else(|| games.iter().find(|g| g.takes_links()))
-        .map(|g| GameId::from(g.id))
+/// Who opens a link: the game whose Nexus domain or modpack community it names, the game whose
+/// package sources a `strata://add-source` link adds to (the active one first), or the app itself
+/// (None) for a Mod Host sign-in. Err says why no one can.
+fn route(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Result<Option<GameId>, String> {
+    let id = |g: &&GameDef| Some(GameId::from(g.id));
+    if is_nxm(link) {
+        let domain = crate::sources::nexus::parse_nxm(link)?.game;
+        return games.iter().find(|g| g.nexus().is_some_and(|n| n.domain.eq_ignore_ascii_case(&domain))).map(id).ok_or(format!("Strata does not manage {domain} mods from Nexus Mods."));
+    }
+    let url = tauri::Url::parse(link.trim()).map_err(|_| "Strata cannot open this link.".to_string())?;
+    match url.host_str().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "auth" => Ok(None),
+        "modpack" => {
+            let community = url.query_pairs().find(|(k, _)| k == "community").map(|(_, v)| v.into_owned()).unwrap_or_default();
+            games.iter().find(|g| g.community.is_some_and(|c| c == community)).map(id).ok_or(format!("Strata does not follow modpacks for {community}."))
+        }
+        "add-source" => {
+            let takers = || games.iter().filter(|g| g.packages);
+            takers().find(|g| active.is_some_and(|a| a.as_str() == g.id)).or_else(|| takers().next()).map(id).ok_or("No game in Strata takes mod sources.".into())
+        }
+        _ => Err("Strata cannot open this link.".into()),
+    }
 }
 
-/// Queues the links among a command line's arguments for the games they are for, makes the last
-/// one's game active, and tells the UI which game that is.
+/// Queues the links among a command line's arguments for whoever opens them, makes the last
+/// game one's game active, and tells the UI (the game, or null for the app's own links).
 pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
     let shared = app.state::<Shared>();
     let games: Vec<&GameDef> = app.state::<Games>().iter().map(|g| g.def()).collect();
     let mut s = shared.settings().clone();
-    let mut last = None;
+    let (mut any, mut last) = (false, None);
     for link in args.iter().filter(|a| is_nxm(a) || crate::sources::is_source_link(a)) {
-        let Some(game) = game_for_link(&games, link, s.active_game.as_ref()) else { continue };
-        shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).push((game.clone(), link.clone()));
-        last = Some(game);
+        let (game, problem) = match route(&games, link, s.active_game.as_ref()) {
+            Ok(game) => (game, None),
+            Err(problem) => (None, Some(problem)),
+        };
+        shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).push((game.clone(), AppLink { link: link.clone(), problem }));
+        any = true;
+        last = game.or(last);
     }
-    let Some(game) = last else { return };
-    if s.active_game.as_ref() != Some(&game) {
+    if !any {
+        return;
+    }
+    if let Some(game) = last.as_ref().filter(|g| s.active_game.as_ref() != Some(*g)) {
         s.active_game = Some(game.clone());
         let _ = shared.save(s);
     }
-    let _ = app.emit("app-link", game);
+    let _ = app.emit("app-link", last);
 }
 
 /// Makes strata:// links open this copy of the app, for this Windows user.
@@ -138,6 +160,8 @@ pub struct GameInfo {
     dir: Option<String>,
     /// The ids of the sources `GameDef` names.
     sources: Vec<&'static str>,
+    /// The Steam app whose Workshop holds its mods.
+    workshop: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -157,7 +181,7 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
             .map(|g| {
                 let found = g.detect(&app);
                 let def = g.def();
-                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, sources: def.sources.iter().map(|s| s.id()).collect() }
+                GameInfo { id: def.id.into(), name: def.name, installed: found.installed, dir: found.dir, sources: def.sources.iter().map(|s| s.id()).collect(), workshop: def.workshop() }
             })
             .collect();
         let chosen = app.state::<Shared>().settings().active_game.clone().filter(|id| games.iter().any(|g| g.id == *id));
@@ -176,9 +200,9 @@ pub async fn set_active_game(app: AppHandle, game: GameId) -> Res<()> {
     shared.save(s)
 }
 
-/// The links waiting for `game`; links for other games stay queued.
+/// The links waiting for `game`, or with None the app's own; others stay queued.
 #[tauri::command]
-pub async fn take_pending_links(shared: State<'_, Shared>, game: GameId) -> Res<Vec<String>> {
+pub async fn take_pending_links(shared: State<'_, Shared>, game: Option<GameId>) -> Res<Vec<AppLink>> {
     let mut pending = shared.pending_links.lock().unwrap_or_else(|e| e.into_inner());
     let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *pending).into_iter().partition(|(g, _)| *g == game);
     *pending = rest;
@@ -355,14 +379,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn links_go_to_the_game_they_name_or_one_that_takes_links() {
+    fn links_go_to_the_game_that_opens_them() {
         let games = [&crate::games::rimworld::DEF, &crate::games::valheim::DEF];
         let rim = GameId::from("rimworld");
-        let at = |link: &str, active: Option<&GameId>| game_for_link(&games, link, active).map(|g| g.to_string());
-        assert_eq!(at("nxm://valheim/mods/1/files/2", Some(&rim)).as_deref(), Some("valheim"));
-        assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=valheim&owner=T&name=P", Some(&rim)).as_deref(), Some("valheim"));
-        assert_eq!(at("strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b", Some(&rim)).as_deref(), Some("valheim"));
-        assert_eq!(at("strata://add-source?url=https%3A%2F%2Fmods.example&community=lethal-company", None).as_deref(), Some("valheim"));
-        assert_eq!(at("nxm://skyrim/mods/1/files/2", Some(&"valheim".into())).as_deref(), Some("valheim"));
+        let at = |link: &str| route(&games, link, Some(&rim)).map(|g| g.map(|g| g.to_string()));
+        assert_eq!(at("nxm://valheim/mods/1/files/2"), Ok(Some("valheim".into())));
+        assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=valheim&owner=T&name=P"), Ok(Some("valheim".into())));
+        assert_eq!(at("strata://add-source?url=https%3A%2F%2Fmods.example&community=lethal-company"), Ok(Some("valheim".into())));
+        assert_eq!(at("strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b"), Ok(None));
+        assert_eq!(at("nxm://skyrim/mods/1/files/2"), Err("Strata does not manage skyrim mods from Nexus Mods.".into()));
+        assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=lethal-company&owner=T&name=P"), Err("Strata does not follow modpacks for lethal-company.".into()));
+        assert_eq!(route(&[&crate::games::rimworld::DEF], "strata://add-source?url=https%3A%2F%2Fmods.example&community=valheim", None), Err("No game in Strata takes mod sources.".into()));
     }
 }

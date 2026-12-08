@@ -1,7 +1,6 @@
-// RimWorld's commands. The Steam commands every Workshop game shares are bound to RimWorld here.
-
 import { invoke } from "@tauri-apps/api/core";
-import { api, type ProfileSummary, type SteamCmdInfo, type SteamOutcome, type SubscribedItem } from "../../api";
+import type { ProfileSummary, SteamCmdInfo } from "../../api";
+import type { DownloadOutcome } from "../../mods/workshop";
 import type { Dependency } from "../../bindings/Dependency";
 import type { Issue } from "../../bindings/Issue";
 import type { IssueKind } from "../../bindings/IssueKind";
@@ -26,11 +25,6 @@ export function sourceOf(m: ModRow): ModSource {
     default:
       return "local";
   }
-}
-
-/** The Workshop item a mod, dependency or issue can be fetched as. */
-export function workshopId(x: { fetch: ModRef | null }): string | null {
-  return x.fetch?.source === "workshop" ? x.fetch.id : null;
 }
 
 export const isOfficial = (m: ModRow) => m.installedBy === "game";
@@ -103,12 +97,6 @@ export interface Rule {
   loadBottom: boolean;
 }
 
-export interface DownloadOutcome {
-  id: string;
-  ok: boolean;
-  message: string;
-}
-
 export interface InitData {
   env: GameEnv;
   settings: Settings;
@@ -167,7 +155,7 @@ export const rw = {
   getUserRule: (id: string) => invoke<Rule>("rimworld_get_user_rule", { id }),
   setUserRule: (id: string, rule: Rule) => invoke<RulesInfo>("rimworld_set_user_rule", { id, rule }),
   getProfile: (id: string) => invoke<Profile>("rimworld_get_profile", { id }),
-  saveProfile: (profile: Profile) => invoke<ProfileChange>("rimworld_save_profile", { profile }),
+  saveProfile: (id: string, mods: ProfileEntry[]) => invoke<ProfileChange>("rimworld_save_profile", { id, mods }),
   applyProfile: (id: string) => invoke<string>("rimworld_apply_profile", { id }),
   exportProfileCode: (id: string) => invoke<string>("rimworld_export_profile_code", { id }),
   exportProfileFile: (id: string, path: string) => invoke<void>("rimworld_export_profile_file", { id, path }),
@@ -179,9 +167,4 @@ export const rw = {
   saveSettings: (settings: Settings) => invoke<void>("rimworld_save_settings", { settings }),
   detectPaths: () => invoke<GameEnv>("rimworld_detect_paths"),
   steamcmdDownload: (ids: string[]) => invoke<DownloadOutcome[]>("rimworld_steamcmd_download", { ids }),
-  workshopShow: (x: number, y: number, width: number, height: number, url?: string) => api.workshopShow("rimworld", x, y, width, height, url),
-  steamStatus: (): Promise<SubscribedItem[]> => api.steamStatus("rimworld"),
-  steamSubscribe: (ids: string[]): Promise<SteamOutcome[]> => api.steamSubscribe("rimworld", ids),
-  steamUnsubscribe: (ids: string[]): Promise<SteamOutcome[]> => api.steamUnsubscribe("rimworld", ids),
-  steamUpdate: (ids: string[]): Promise<SteamOutcome[]> => api.steamUpdate("rimworld", ids),
 };

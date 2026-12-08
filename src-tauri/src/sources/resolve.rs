@@ -2,6 +2,7 @@
 //! installed mods that are older than a dependency needs.
 
 use super::index::{version_key, Index};
+use super::pending::Pending;
 use super::search::Have;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -22,6 +23,10 @@ pub enum Reason {
 #[ts(export)]
 pub struct PlanItem {
     pub full_name: String,
+    /// What to call it, for a source whose `full_name` is an id.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub name: Option<String>,
     pub version: String,
     pub source: String,
     pub url: String,
@@ -38,6 +43,8 @@ pub struct Plan {
     pub items: Vec<PlanItem>,
     /// Dependencies no source has.
     pub missing: Vec<String>,
+    /// Files only the user can download, on their source's site.
+    pub pending: Vec<Pending>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -100,6 +107,7 @@ pub fn plan(indexes: &[Arc<Index>], installed: &HashMap<String, Have>, loader: L
         seen.insert(key, out.items.len());
         out.items.push(PlanItem {
             full_name: idx.full_name(pkg).to_string(),
+            name: None,
             version: version.number.to_string(),
             source: req.source.clone(),
             url: idx.download_url(pkg, version),

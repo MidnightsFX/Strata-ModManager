@@ -7,10 +7,13 @@ import { confirmAction, Dropdown, Modal } from "../components/ui";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { editCount, sameSetting, useAuthor } from "./publish";
-import { active, gameName, packTitle, plural } from "./follow";
+import { active, packTitle, plural } from "./follow";
 
-const CONFIG_DIR = "BepInEx/config/";
-const shortPath = (p: string) => (p.startsWith(CONFIG_DIR) ? p.slice(CONFIG_DIR.length) : p);
+/** A settings file's path in the modpack, from the game's settings folder. */
+function shortPath(p: string): string {
+  const dir = gameUi(useShell.getState().game).config?.packDir;
+  return dir && p.startsWith(dir) ? p.slice(dir.length) : p;
+}
 
 /** Modpack and team names on a Strata Mod Host server. */
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
@@ -35,7 +38,7 @@ export function AuthorBar() {
     state = (
       <span>
         {plural(n, "change")} not published
-        {s.auto && (a.held ? " · waiting for you: the modpack has a newer version" : s.newFiles.length ? " · new settings files wait for your OK" : s.inUse ? ` · publishing after ${gameName()} closes` : " · publishing shortly")}
+        {s.auto && (a.held ? " · waiting for you: the modpack has a newer version" : s.newFiles.length ? " · new settings files wait for your OK" : s.inUse ? ` · publishing after ${s.inUse} closes` : " · publishing shortly")}
       </span>
     );
   else state = <span className="faint">{a.checking ? "Checking…" : "Published"}</span>;
@@ -119,9 +122,14 @@ export function AuthorHost() {
       {a.reviewing && a.status && <AuthorReviewDialog status={a.status} />}
       {a.choosing && a.status && <ShareChooser status={a.status} />}
       {a.publishing && <PublishDialog initial={a.publishing} onClose={() => a.setPublishing(null)} />}
-      {a.signIn && <SignInDialog server={a.signIn.server} browser={!!a.signIn.state} />}
     </>
   );
+}
+
+/** The Mod Host sign-in dialog, which Settings opens in any game. */
+export function SignInHost() {
+  const signIn = useAuthor((s) => s.signIn);
+  return signIn && <SignInDialog server={signIn.server} browser={!!signIn.state} />;
 }
 
 function SignInDialog({ server, browser }: { server: string; browser: boolean }) {
@@ -364,7 +372,7 @@ function AuthorReviewDialog({ status }: { status: AuthorStatus }) {
         </div>
       )}
       {status.newFiles.length > 0 && <div className="faint">Settings files can hold passwords or webhook addresses. Untick a new file to keep it private; it stays out of later versions too.</div>}
-      {status.unshareable.length > 0 && <div className="faint">Not in the modpack: {status.unshareable.join(", ")} (local or linked mods others could not download).</div>}
+      {status.unshareable.length > 0 && <div className="faint">Not in the modpack: {status.unshareable.join(", ")} (mods others could not download).</div>}
       {status.tooBig.length > 0 && <div className="sev-warning">Too big to share: {status.tooBig.map(shortPath).join(", ")}.</div>}
       <div>
         <div className="label">What changed (shown to subscribers)</div>

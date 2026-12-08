@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Loader2 } from "lucide-react";
+import { ArrowUpCircle, Check, Download, Loader2 } from "lucide-react";
+import { useShell } from "../shell/store";
 import { api, errorText } from "../api";
 
 /** A mod's icon: a local file, a URL, or its first letter. */
@@ -72,6 +73,34 @@ export function Switch({ on, onChange, disabled, title }: { on: boolean; onChang
       }}
     >
       <span />
+    </button>
+  );
+}
+
+/** In a browse row's title: the version the profile has, or the update waiting for it. */
+export function InstalledChip({ version, update }: { version: string | null | undefined; update?: string | null }) {
+  if (update) return <span className="chip accent">→ {update}</span>;
+  return (
+    <span className="chip good">
+      <Check size={10} /> {version || "Installed"}
+    </span>
+  );
+}
+
+/** A browse row's Install or Update button. It waits while another job runs, since two installs
+ * into one profile at once would race. */
+export function RowAction({ update, onClick }: { update?: boolean; onClick: () => void }) {
+  const busy = useShell((s) => !!s.busy);
+  return (
+    <button
+      className={`btn small row-action${update ? " primary" : ""}`}
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {update ? <ArrowUpCircle size={13} /> : <Download size={13} />} {update ? "Update" : "Install"}
     </button>
   );
 }

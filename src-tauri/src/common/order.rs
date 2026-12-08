@@ -10,7 +10,9 @@ pub trait LoadOrder: Send + Sync {
     /// The problems of a list of mod keys in load order.
     fn check(&self, app: &AppHandle, keys: &[String]) -> Res<Vec<Issue>>;
     /// Sorts the list. `method` is one the game's UI offers; none is the user's default.
-    fn sort(&self, app: &AppHandle, keys: &[String], method: Option<&str>) -> Res<SortResult>;
+    fn sort(&self, _app: &AppHandle, _keys: &[String], _method: Option<&str>) -> Res<SortResult> {
+        Err("This game's mods are put in order by hand.".into())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

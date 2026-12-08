@@ -5,6 +5,7 @@ use crate::app::Shared;
 use crate::common::game::{source_on, Game, GameId, SourceDef};
 use crate::common::mods::ModRef;
 use crate::sources::curseforge::{self, Class, Page, Query};
+use crate::sources::modrinth::{self, MODRINTH};
 use crate::sources::pending::{self, Pending};
 use crate::sources::{self, Doc, SourceMod, SourceUpdate};
 use crate::util::{blocking, Res};
@@ -57,6 +58,15 @@ pub async fn curseforge_search(app: AppHandle, game: GameId, query: Query) -> Re
     with_game(app, game, move |app, g| {
         let (key, game) = curseforge(app, g)?;
         curseforge::search(&key, game, &query)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn modrinth_search(app: AppHandle, game: GameId, query: modrinth::Query) -> Res<modrinth::Page> {
+    with_game(app, game, move |app, g| {
+        source_on(app, g, MODRINTH)?;
+        modrinth::search(&query)
     })
     .await
 }

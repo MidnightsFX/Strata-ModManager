@@ -20,7 +20,11 @@ latest: string | null,
 /**
  * Where it can be fetched again; none for a mod that came from nowhere Strata knows.
  */
-fetch: ModRef | null, installedBy: InstalledBy, 
+fetch: ModRef | null, 
+/**
+ * What a modpack names it by; None when no modpack can.
+ */
+packKey: string | null, installedBy: InstalledBy, 
 /**
  * Its files are switched on. A game that leaves mods out of a load order rather than
  * switching off their files keeps this on.

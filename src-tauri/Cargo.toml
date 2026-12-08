@@ -44,7 +44,7 @@ junction = "1"
 steamworks = "0.13"
 # Without windows-native, keyring keeps passwords in memory only.
 keyring = { version = "3.6", features = ["windows-native"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 # The mod index parser is unusably slow unoptimized, even in dev builds.
 [profile.dev.package.serde_json]

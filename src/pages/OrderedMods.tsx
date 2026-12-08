@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDownToLine,
+  ArrowUpCircle,
   ArrowUpToLine,
   ChevronDown,
   ChevronUp,
+  Download,
   FolderOpen,
   Minus,
   Plus,
@@ -18,12 +20,15 @@ import {
 import { api } from "../api";
 import type { DragState } from "../mods/drag";
 import { isDirty, type ListName } from "../mods/ordered";
-import { DragGhost, fullIndex, ModList } from "../mods/OrderedList";
-import { gameUi, type ModFilter, type OrderedModsUi } from "../games/registry";
-import { Dropdown, openContextMenu, SeverityIcon, type MenuItem } from "../components/ui";
+import { DragGhost, fullIndex, ModList, type RowLook } from "../mods/OrderedList";
+import { gameUi, usePages, type ModFilter, type OrderedModsUi } from "../games/registry";
+import { choose, Dropdown, openContextMenu, SeverityIcon, type MenuItem } from "../components/ui";
 import { useShell } from "../shell/store";
+import { PackBar } from "../modpacks/PackUpdate";
+import { AuthorBar } from "../modpacks/PublishDialogs";
 
-const NO_LOOK = {};
+const NO_LOOK: RowLook = {};
+const NONE: string[] = [];
 const ALL: ModFilter = { value: "all", label: "All mods", test: () => true };
 const PROBLEMS: ModFilter = {
   value: "issues",
@@ -31,14 +36,76 @@ const PROBLEMS: ModFilter = {
   test: (m, issues) => !m || !!m.problem || !!issues?.some((i) => i.severity !== "info"),
 };
 
+/** The Mods page's keys: Ctrl+S, Ctrl+F, F5, and undo and redo outside text fields. */
+export function orderedKeys(e: KeyboardEvent, ui: OrderedModsUi) {
+  const s = ui.store.getState();
+  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    if (isDirty(s)) ui.save();
+  } else if (mod && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    useShell.getState().setView("mods");
+    setTimeout(() => document.getElementById("page-search")?.focus(), 0);
+  } else if (e.key === "F5") {
+    e.preventDefault();
+    ui.rescan();
+  } else if (!inField && mod && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (e.shiftKey) s.redo();
+    else s.undo();
+  } else if (!inField && mod && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    s.redo();
+  }
+}
+
+/** Before leaving a profile: offers to save its unsaved changes. False means stay. */
+export async function confirmLeave(ui: OrderedModsUi, profile: string | undefined): Promise<boolean> {
+  if (!isDirty(ui.store.getState())) return true;
+  const answer = await choose("Unsaved changes", `${profile ?? "This profile"} has changes that are not saved.`, [
+    { label: "Discard", value: "discard", kind: "danger" },
+    { label: "Save", value: "save", kind: "primary" },
+  ]);
+  if (answer === "save") return await ui.save();
+  return answer === "discard";
+}
+
 /** The Mods page of a game whose profile is an ordered list: inactive mods, the load order, and the selected mod. */
 export function OrderedModsPage() {
-  const ui = gameUi(useShell((s) => s.game)).ordered!;
+  const game = gameUi(useShell((s) => s.game));
+  const busy = useShell((x) => x.busy);
+  const ui = game.ordered!;
   const store = ui.store;
   const s = store();
-  const look = ui.useLook?.() ?? NO_LOOK;
+  const canBrowse = usePages(game).some((p) => p.id === "browse");
+  // The page is mounted afresh for each game, so this hook is always called, or never.
+  const updates = game.workshop?.store((x) => x.workshopUpdates) ?? NONE;
+  const ownLook = ui.useLook?.() ?? NO_LOOK;
+  const look = useMemo<RowLook>(() => {
+    if (!updates.length) return ownLook;
+    const has = new Set(updates);
+    return {
+      ...ownLook,
+      flag: (m, list) => (
+        <>
+          {has.has(m.key) && (
+            <span className="update-flag" title="An update is waiting on the Workshop">
+              <ArrowUpCircle size={13} />
+            </span>
+          )}
+          {ownLook.flag?.(m, list)}
+        </>
+      ),
+    };
+  }, [ownLook, updates]);
   const dirty = isDirty(s);
-  const filters = useMemo(() => [ALL, ...ui.filters, PROBLEMS], [ui]);
+  const filters = useMemo(() => {
+    const has = new Set(updates);
+    const withUpdates: ModFilter[] = game.workshop ? [{ value: "updates", label: "With updates", test: (m) => !!m && has.has(m.key) }] : [];
+    return [ALL, ...ui.filters, ...withUpdates, PROBLEMS];
+  }, [ui, game, updates]);
 
   const activeSet = useMemo(() => new Set(s.active), [s.active]);
   const positions = useMemo(() => new Map(s.active.map((id, i) => [id, i])), [s.active]);
@@ -141,9 +208,24 @@ export function OrderedModsPage() {
         <button className="btn ghost icon" title="Redo (Ctrl+Y)" disabled={!s.future.length} onClick={s.redo}>
           <Redo2 size={16} />
         </button>
-        <button className="btn ghost icon" title="Rescan mod folders (F5)" onClick={() => ui.rescan()}>
+        <button className="btn ghost icon" title={game.workshop ? "Rescan mod folders and check the Workshop for updates (F5)" : "Rescan mod folders (F5)"} onClick={() => ui.rescan()}>
           <RefreshCw size={15} />
         </button>
+        {canBrowse && (
+          <button className="btn" onClick={() => useShell.getState().setView("browse")}>
+            <Download size={14} /> Get mods
+          </button>
+        )}
+        {game.workshop && (
+          <button
+            className={`btn${updates.length ? " primary" : ""}`}
+            disabled={!updates.length || !!busy}
+            onClick={() => game.workshop!.store.getState().updateWorkshop()}
+            title="Download the newer versions from the Workshop"
+          >
+            <ArrowUpCircle size={14} /> {updates.length ? `Update all (${updates.length})` : "Up to date"}
+          </button>
+        )}
         {ui.sort && (
           <>
             <span className="sep" />
@@ -172,6 +254,12 @@ export function OrderedModsPage() {
           <Save size={14} /> {dirty ? "Save" : "Saved"}
         </button>
       </div>
+      {game.modpacks && (
+        <>
+          <PackBar />
+          <AuthorBar />
+        </>
+      )}
       {ui.Banners && <ui.Banners />}
       <div className="mods-body">
         <div className="pane">

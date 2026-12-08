@@ -3,11 +3,13 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { api, type SharedSource } from "../api";
 import { useShell } from "../shell/store";
+import { useUnsaved } from "../shell/unsaved";
 import { gameUi } from "../games/registry";
 import { AppearanceSettings } from "../components/AppearanceSettings";
 import { NexusSettings } from "../components/NexusSettings";
 import { CurseForgeSettings } from "../components/CurseForgeSettings";
 import { SteamCmdSettings } from "../components/SteamCmdSettings";
+import { ModhostSettings } from "../components/ModhostSettings";
 
 export function SettingsSection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -23,10 +25,18 @@ export function SettingsSection({ title, note, children }: { title: string; note
   );
 }
 
-/** A folder setting; left empty, the folder found is used. */
-export function PathField(props: { label: string; value: string | null | undefined; detected: string | null | undefined; help: string; onChange: (v: string | null) => void }) {
+/** A folder, or with `file` a program or other file, that Strata finds itself unless the user sets one. */
+export function PathField(props: {
+  label: string;
+  value: string | null | undefined;
+  detected: string | null | undefined;
+  help: string;
+  onChange: (v: string | null) => void;
+  file?: { name: string; extensions: string[] };
+}) {
   const browse = async () => {
-    const picked = await openDialog({ directory: true, multiple: false, title: "Choose a folder" });
+    const f = props.file;
+    const picked = await openDialog(f ? { multiple: false, title: `Choose the ${f.name}`, filters: [{ name: f.name, extensions: f.extensions }] } : { directory: true, multiple: false, title: "Choose a folder" });
     if (typeof picked === "string") props.onChange(picked);
   };
   const shown = props.value || props.detected;
@@ -44,7 +54,7 @@ export function PathField(props: { label: string; value: string | null | undefin
           <button className="btn" onClick={browse}>
             Browse…
           </button>
-          {shown && (
+          {shown && !props.file && (
             <button className="btn ghost icon" title="Open" onClick={() => api.openFolder(shown).catch(() => {})}>
               <FolderOpen size={15} />
             </button>
@@ -60,6 +70,7 @@ const SHARED: Record<SharedSource, { name: string; site: string; help: string }>
   workshop: { name: "Steam Workshop", site: "steamcommunity.com", help: "Browse and subscribe on the Workshop page; Steam downloads what you subscribe to." },
   nexus: { name: "Nexus Mods", site: "nexusmods.com", help: "Browse, install and update mods from Nexus Mods." },
   curseforge: { name: "CurseForge", site: "curseforge.com", help: "Browse and install mods from CurseForge." },
+  modrinth: { name: "Modrinth", site: "modrinth.com", help: "Browse and install mods, resource packs and shaders from Modrinth." },
 };
 
 /** A mod source in the Mod sources section, with its switch. */
@@ -98,8 +109,9 @@ export function SettingsPage() {
   const saved = settings.useSaved();
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
+  const changed = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  useUnsaved(changed ? `the ${info?.name ?? "game"} settings` : null, () => settings.save(draft, saved), () => setDraft(saved));
   if (!draft || !saved) return null;
-  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
   const used = info?.sources ?? [];
   const on = (id: SharedSource) => used.includes(id) && !draft.disabledSources.includes(id);
   const sharedWith = (id: SharedSource) => {
@@ -115,13 +127,6 @@ export function SettingsPage() {
       <div className="toolbar">
         <h1>Settings</h1>
         <span className="dim">{info?.name}</span>
-        <span className="grow" />
-        <button className="btn ghost" disabled={!changed} onClick={() => setDraft(saved)}>
-          Discard
-        </button>
-        <button className="btn primary" disabled={!changed} onClick={() => settings.save(draft, saved)}>
-          Save settings
-        </button>
       </div>
       <div className="page">
         <div className="page-narrow">
@@ -139,6 +144,7 @@ export function SettingsPage() {
           {on("nexus") && <NexusSettings note={sharedWith("nexus")} />}
           {on("curseforge") && <CurseForgeSettings note={sharedWith("curseforge")} />}
           {settings.steamcmd && <SteamCmdSettings purpose={settings.steamcmd.purpose} onChange={settings.steamcmd.onChange} />}
+          <ModhostSettings />
         </div>
       </div>
     </>

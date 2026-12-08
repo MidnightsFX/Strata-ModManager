@@ -131,3 +131,19 @@ pub async fn modhost_set_token(app: AppHandle, server: String, token: String) ->
 pub async fn modhost_sign_out(app: AppHandle, server: String) -> Res<()> {
     blocking(move || modhost::sign_out(&root(&app), &server)).await
 }
+
+#[tauri::command]
+pub async fn modhost_servers(app: AppHandle) -> Res<Vec<modhost::ServerEntry>> {
+    blocking(move || Ok(modhost::server_entries(&root(&app)))).await
+}
+
+/// Adds a Strata Mod Host server; returns the games it has modpacks for.
+#[tauri::command]
+pub async fn modhost_add_server(app: AppHandle, server: String) -> Res<Vec<String>> {
+    blocking(move || modhost::add_server(&root(&app), &server)).await
+}
+
+#[tauri::command]
+pub async fn modhost_remove_server(app: AppHandle, server: String) -> Res<()> {
+    blocking(move || modhost::forget_server(&root(&app), &server)).await
+}

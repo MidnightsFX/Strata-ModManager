@@ -7,9 +7,8 @@ pub mod game;
 pub mod import;
 pub mod install;
 pub mod local;
+pub mod logs;
 pub mod modpack;
-pub mod pack_commands;
-pub mod pack_publish;
 pub mod process;
 pub mod profile;
 #[cfg(test)]
@@ -20,11 +19,12 @@ pub mod settings;
 
 use crate::common::config::ConfigOps;
 use crate::common::mods::{InstallResult, ModRef, ModsOps, Scan};
-use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLinkInfo, PackServer, PackStatus, PublishRequest, PushOutcome};
+use crate::modpack::ModpackOps;
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame, SourceDef};
 use crate::common::process::LaunchPlan;
 use crate::common::server::ServerOps;
+use crate::common::trouble::LogFile;
 use crate::common::import::{ImportItem, ImportReport, Importer, OtherProfile};
 use crate::common::profiles::{self, NewProfile};
 use crate::sources::index::Index;
@@ -40,7 +40,7 @@ use tauri::{AppHandle, Manager};
 
 pub const COMMUNITY: &str = "valheim";
 
-pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", community: Some(COMMUNITY), sources: &[SourceDef::Nexus(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID })] };
+pub static DEF: GameDef = GameDef { id: "valheim", name: "Valheim", community: Some(COMMUNITY), packages: true, sources: &[SourceDef::Nexus(NexusGame { domain: game::NEXUS_DOMAIN, id: game::NEXUS_GAME_ID })] };
 
 pub struct Valheim;
 
@@ -107,7 +107,12 @@ impl Game for Valheim {
     }
 
     fn launch(&self, app: &AppHandle, profile: &str, req: &LaunchRequest) -> Res<Launched> {
-        commands::launch(&app.state::<ValheimState>(), profile, req)
+        commands::launch(app, &app.state::<ValheimState>(), profile, req)
+    }
+
+    fn logs(&self, app: &AppHandle, profile: &str) -> Vec<LogFile> {
+        let st = app.state::<ValheimState>();
+        profile::load(&st.data_dir, profile).and_then(|p| commands::log_files(&st, &p)).unwrap_or_default()
     }
 
     fn delete_profile(&self, app: &AppHandle, id: &str) -> Res<()> {
@@ -204,44 +209,6 @@ impl ModsOps for Valheim {
 
     fn install_file(&self, app: &AppHandle, profile: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
         commands::install_downloaded(&app.state::<ValheimState>(), profile, fetch, path)
-    }
-}
-
-impl ModpackOps for Valheim {
-    fn check(&self, app: &AppHandle, profile: &str) -> Res<Option<PackStatus>> {
-        pack_commands::pack_check(&app.state::<ValheimState>(), profile)
-    }
-
-    fn apply(&self, app: &AppHandle, profile: &str, revision: &str, choices: &HashMap<String, bool>) -> Res<PackApplied> {
-        pack_commands::pack_apply(app, &app.state::<ValheimState>(), profile, revision, choices)
-    }
-
-    fn subscribe(&self, app: &AppHandle, origin: Origin, name: &str) -> Res<PackApplied> {
-        pack_commands::pack_subscribe(app, &app.state::<ValheimState>(), origin, name)
-    }
-
-    fn link_info(&self, app: &AppHandle, link: &str) -> Res<PackLinkInfo> {
-        pack_commands::pack_link_info(&app.state::<ValheimState>(), link)
-    }
-
-    fn servers(&self, app: &AppHandle) -> Res<Vec<PackServer>> {
-        Ok(pack_commands::pack_servers(&app.state::<ValheimState>()))
-    }
-
-    fn contents(&self, app: &AppHandle, profile: &str) -> Res<PackContents> {
-        pack_publish::pack_contents(&app.state::<ValheimState>(), profile)
-    }
-
-    fn author_status(&self, app: &AppHandle, profile: &str) -> Res<Option<AuthorStatus>> {
-        pack_publish::pack_author_status(&app.state::<ValheimState>(), profile)
-    }
-
-    fn publish(&self, app: &AppHandle, req: PublishRequest) -> Res<PushOutcome> {
-        pack_publish::pack_publish(&app.state::<ValheimState>(), req)
-    }
-
-    fn push(&self, app: &AppHandle, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome> {
-        pack_publish::pack_push(&app.state::<ValheimState>(), profile, changelog, overwrite)
     }
 }
 

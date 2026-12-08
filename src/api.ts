@@ -26,6 +26,8 @@ import type { ConfigContent } from "./bindings/ConfigContent";
 import type { CurseForgeClass } from "./bindings/CurseForgeClass";
 import type { CurseForgePage } from "./bindings/CurseForgePage";
 import type { CurseForgeQuery } from "./bindings/CurseForgeQuery";
+import type { ModrinthPage } from "./bindings/ModrinthPage";
+import type { ModrinthQuery } from "./bindings/ModrinthQuery";
 import type { ConfigFile } from "./bindings/ConfigFile";
 import type { ConfigList } from "./bindings/ConfigList";
 import type { Dependency } from "./bindings/Dependency";
@@ -35,10 +37,14 @@ import type { InstallRequest } from "./bindings/InstallRequest";
 import type { InstallResult } from "./bindings/InstallResult";
 import type { Launched } from "./bindings/Launched";
 import type { LogChunk } from "./bindings/LogChunk";
+import type { LogSpot } from "./bindings/LogSpot";
+import type { LogView } from "./bindings/LogView";
 import type { LaunchRequest } from "./bindings/LaunchRequest";
 import type { Issue } from "./bindings/Issue";
 import type { LoaderInfo } from "./bindings/LoaderInfo";
 import type { ModhostAccount } from "./bindings/ModhostAccount";
+import type { ModhostServer } from "./bindings/ModhostServer";
+import type { AppLink } from "./bindings/AppLink";
 import type { ModRef } from "./bindings/ModRef";
 import type { ModRow } from "./bindings/ModRow";
 import type { NewProfile } from "./bindings/NewProfile";
@@ -82,6 +88,8 @@ export type {
   CurseForgeClass,
   CurseForgePage,
   CurseForgeQuery,
+  ModrinthPage,
+  ModrinthQuery,
   ConfigList,
   Dependency,
   Doc,
@@ -93,7 +101,11 @@ export type {
   LaunchRequest,
   LoaderInfo,
   LogChunk,
+  LogSpot,
+  LogView,
   ModhostAccount,
+  ModhostServer,
+  AppLink,
   ModRef,
   ModRow,
   NexusStatus,
@@ -109,10 +121,10 @@ export type {
   SteamCmdInfo,
 };
 
-export type GameId = "rimworld" | "valheim";
+export type GameId = "rimworld" | "valheim" | "conan" | "minecraft";
 
 /** The mod sources any game can have, by id. */
-export type SharedSource = "workshop" | "nexus" | "curseforge";
+export type SharedSource = "workshop" | "nexus" | "curseforge" | "modrinth";
 
 export interface GameInfo {
   id: GameId;
@@ -121,6 +133,8 @@ export interface GameInfo {
   dir?: string | null;
   /** The ones it uses. */
   sources: SharedSource[];
+  /** The Steam app whose Workshop holds its mods. */
+  workshop?: number | null;
 }
 
 export interface AppInfo {
@@ -192,7 +206,8 @@ export type SteamEvent =
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   setActiveGame: (game: GameId) => invoke<void>("set_active_game", { game }),
-  takePendingLinks: (game: GameId) => invoke<string[]>("take_pending_links", { game }),
+  /** The links waiting for `game`, or with null the app's own. */
+  takePendingLinks: (game: GameId | null) => invoke<AppLink[]>("take_pending_links", { game }),
   importCandidates: (newOnly: boolean) => invoke<ImportCandidate[]>("app_import_candidates", { newOnly }),
   importProfiles: (items: { game: GameId; path: string; name: string; manager: string }[], offered: string[]) =>
     invoke<GameImport[]>("app_import_profiles", { items, offered }),
@@ -216,6 +231,11 @@ export const api = {
   modsInstall: (game: GameId, profile: string, items: PlanItem[]) => invoke<InstallResult>("mods_install", { game, profile, items }),
   /** Installs a mod from a file the user downloaded. */
   modsInstallFile: (game: GameId, profile: string, fetch: ModRef, path: string) => invoke<InstallResult>("mods_install_file", { game, profile, fetch, path }),
+  /** Changes when one of the profile's logs does. */
+  logsStamp: (game: GameId, profile: string) => invoke<string>("logs_stamp", { game, profile }),
+  logsView: (game: GameId, profile: string, path: string, line: number) => invoke<LogView>("logs_view", { game, profile, path, line }),
+  /** Opens the log in the program the system opens such files with. */
+  logsOpen: (game: GameId, profile: string, path: string) => invoke<void>("logs_open", { game, profile, path }),
   packCheck: (game: GameId, profile: string) => invoke<PackStatus | null>("pack_check", { game, profile }),
   packApply: (game: GameId, profile: string, revision: string, choices: Record<string, boolean>) =>
     invoke<PackApplied>("pack_apply", { game, profile, revision, choices }),
@@ -261,6 +281,7 @@ export const api = {
   sourcePendingFind: (items: Pending[]) => invoke<(string | null)[]>("source_pending_find", { items }),
   curseforgeSearch: (game: GameId, query: Partial<CurseForgeQuery>) => invoke<CurseForgePage>("curseforge_search", { game, query }),
   curseforgeClasses: (game: GameId) => invoke<CurseForgeClass[]>("curseforge_classes", { game }),
+  modrinthSearch: (game: GameId, query: Partial<ModrinthQuery>) => invoke<ModrinthPage>("modrinth_search", { game, query }),
   workshopDetails: (ids: string[], refresh = false) => invoke<WorkshopItem[]>("workshop_details", { ids, refresh }),
   workshopShow: (game: GameId, x: number, y: number, width: number, height: number, url?: string) =>
     invoke<void>("workshop_show", { game, x, y, width, height, url }),
@@ -286,6 +307,10 @@ export const api = {
   modhostFinishSignIn: (state: string | null, code: string) => invoke<ModhostAccount>("modhost_finish_sign_in", { state, code }),
   modhostSetToken: (server: string, token: string) => invoke<ModhostAccount>("modhost_set_token", { server, token }),
   modhostSignOut: (server: string) => invoke<void>("modhost_sign_out", { server }),
+  modhostServers: () => invoke<ModhostServer[]>("modhost_servers"),
+  /** Returns the games the server has modpacks for. */
+  modhostAddServer: (server: string) => invoke<string[]>("modhost_add_server", { server }),
+  modhostRemoveServer: (server: string) => invoke<void>("modhost_remove_server", { server }),
   steamcmdInfo: () => invoke<SteamCmdInfo>("steamcmd_info"),
   /** Downloads or updates the app's own copy; its output comes as `steamcmd-line` events. */
   steamcmdSetup: () => invoke<SteamCmdInfo>("steamcmd_setup"),

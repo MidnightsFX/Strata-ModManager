@@ -72,7 +72,7 @@ pub fn clean(data: &Path, in_use: &[(String, String, String)]) -> (usize, u64) {
         let Ok(pkgs) = fs::read_dir(s.path()) else { continue };
         for p in pkgs.flatten() {
             let path = p.path();
-            if keep.iter().any(|k| *k == path) {
+            if keep.contains(&path) {
                 continue;
             }
             let size: u64 = walk(&path).iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum();

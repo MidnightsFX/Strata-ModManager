@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
 import { Check, ChevronsUpDown, MoreHorizontal, Play, Users } from "lucide-react";
-import logo from "../assets/logo.png";
-import type { GameId } from "../api";
 import { useShell } from "./store";
+import { Activity, MessageLogButton } from "./Activity";
+import { SummaryBadge } from "./summary";
 import { Dropdown, type MenuItem } from "../components/ui";
-import { gameUi, switchGame, usePages, type GameUi, type Page, type SidebarParts } from "../games/registry";
+import { gameUi, pageOf, usePages, type GameUi, type Page, type SidebarParts } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
+import { launchWith } from "../modpacks/follow";
 
 export function Sidebar() {
   const game = useShell((s) => s.game);
@@ -21,49 +21,20 @@ function GameSidebar({ ui }: { ui: GameUi }) {
   const { ready } = ui.useLoaded();
   const { current } = ui.profiles.useProfiles();
   const pages = usePages(ui);
+  const name = useShell((s) => s.games.find((g) => g.id === s.game)?.name);
   return (
     <>
-      <GamePicker version={parts.version} />
+      <div className="brand">
+        <div className="grow">
+          <div className="brand-title">{name}</div>
+          {parts.version && <div className="brand-sub ellipsis">{parts.version}</div>}
+        </div>
+      </div>
       <ProfileSwitch ui={ui} meta={parts.profileMeta} disabled={!ready} />
-      <NavList pages={pages} badges={parts.badges} />
-      <LaunchRow parts={parts} hasProfile={!!current} />
+      <NavList ui={ui} pages={pages} />
+      <LaunchRow ui={ui} parts={parts} hasProfile={!!current} />
       {parts.dialogs}
     </>
-  );
-}
-
-function GamePicker({ version }: { version?: string }) {
-  const s = useShell();
-  const current = s.games.find((g) => g.id === s.game);
-  const switchTo = async (id: GameId) => {
-    if (id === s.game) return;
-    const leave = gameUi(s.game).canLeave;
-    if (leave && !(await leave())) return;
-    await switchGame(id);
-  };
-  const items: MenuItem[] = [
-    { heading: "Game" },
-    ...s.games.map((g) => ({
-      label: g.installed ? g.name : `${g.name} (not found)`,
-      icon: g.id === s.game ? <Check size={14} /> : <span style={{ width: 14 }} />,
-      onClick: () => switchTo(g.id),
-    })),
-  ];
-  return (
-    <Dropdown
-      block
-      button={(toggle) => (
-        <button className="brand brand-button" onClick={toggle} title={`${current?.name ?? ""}${version ? ` ${version}` : ""}`}>
-          <img src={logo} alt="" draggable={false} />
-          <div className="grow">
-            <div className="brand-title">{current?.name ?? "Pick a game"}</div>
-            <div className="brand-sub">Click to change game</div>
-          </div>
-          <ChevronsUpDown size={14} className="faint" />
-        </button>
-      )}
-      items={items}
-    />
   );
 }
 
@@ -101,28 +72,32 @@ function ProfileSwitch({ ui, meta, disabled }: { ui: GameUi; meta: string; disab
   );
 }
 
-function NavList({ pages, badges }: { pages: Page[]; badges: Record<string, ReactNode> }) {
-  const view = useShell((s) => s.view);
+function NavList({ ui, pages }: { ui: GameUi; pages: Page[] }) {
+  const shown = pageOf(pages, useShell((s) => s.view))?.id;
   const setView = useShell((s) => s.setView);
+  const summary = ui.useSummary();
+  const running = useShell((s) => !!s.servers[ui.id]);
   return (
     <nav className="nav">
       {pages.map((p) => (
-        <button key={p.id} className={`nav-item${view === p.id ? " active" : ""}`} onClick={() => setView(p.id)}>
+        <button key={p.id} className={`nav-item${shown === p.id ? " active" : ""}`} onClick={() => setView(p.id)}>
           {p.icon}
           {p.label}
-          {badges[p.id]}
+          {p.id === "mods" && <SummaryBadge summary={summary} />}
+          {p.id === "server" && running && <span className="nav-dot" title="The server is running" />}
         </button>
       ))}
     </nav>
   );
 }
 
-function LaunchRow({ parts, hasProfile }: { parts: SidebarParts; hasProfile: boolean }) {
+function LaunchRow({ ui, parts, hasProfile }: { ui: GameUi; parts: SidebarParts; hasProfile: boolean }) {
   const { launch, launchMore: more } = parts;
   return (
     <div className="sidebar-foot">
+      <Activity />
       <div className="launch-row">
-        <button className="launch" disabled={launch.disabled} onClick={launch.run} title={launch.title}>
+        <button className="launch" disabled={launch.disabled} onClick={() => launchWith(ui, launch.run)} title={launch.title}>
           <Play size={16} fill="currentColor" /> {launch.label}
         </button>
         {more.length === 1 ? (
@@ -142,7 +117,10 @@ function LaunchRow({ parts, hasProfile }: { parts: SidebarParts; hasProfile: boo
           />
         )}
       </div>
-      <div className="foot-note">{parts.footNote}</div>
+      <div className="foot-row">
+        <span className="foot-note grow">{parts.footNote}</span>
+        <MessageLogButton />
+      </div>
     </div>
   );
 }

@@ -2,8 +2,12 @@
 
 ## Safety
 
-- The first time the app writes a `ModsConfig.xml` it did not write itself, the original is kept
-  next to it as `ModsConfig.xml.strata-original`.
+- The first time the app writes a game file it did not write itself (RimWorld's `ModsConfig.xml`,
+  Conan Exiles' `modlist.txt`, the Minecraft Launcher's `launcher_profiles.json`), the original is
+  kept next to it with `.strata-original` added to its name.
+- Minecraft: the launcher's installations file is only changed while the launcher is closed, and
+  only Strata's own installations in it. Fabric and Quilt version files go into
+  `.minecraft\versions` as their installers would write them.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
   instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
 - Valheim: files are only ever copied into the game or server folder at launch, each recorded with
@@ -12,6 +16,8 @@
   files that nobody changed since, and puts back what they replaced.
 - Mods are not changed while the game or a server is running with their profile (BepInEx holds
   the profile's log open; the app checks for that).
+- Game logs are only read, never changed. The log viewer and *Open in editor* open only the log
+  files of the profile shown.
 - Archives are unpacked only inside their target folder; entries that would land elsewhere stop
   the install. Mod READMEs and Nexus and CurseForge descriptions are sanitized before they are
   shown, and their links open in your browser.
@@ -24,6 +30,10 @@
   offers to add a mod source or follow a modpack, or finishes a Strata Mod Host sign-in you started,
   and nothing is added until you agree. Strata Mod Host sign-ins are kept in Windows' Credential
   Manager.
+- A modpack only writes settings files in the profile's own settings folder (`BepInEx/config`,
+  Conan's server `.ini` files, RimWorld's `Config/Mod_*.xml`, Minecraft's `config`), with the
+  extensions settings files have. Conan's server, admin and RCON passwords are never published
+  and never written by an update.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 
@@ -34,6 +44,8 @@
 ```
 app.json                                the game shown, the nxm:// link handler, SteamCMD's path, imports already offered
 modhost-accounts.json                   the Strata Mod Host servers you signed in to (the tokens are in Credential Manager)
+modhost-servers.json                    the Strata Mod Host servers in Settings
+<game>\modpacks\                        modpack versions and their settings files, as downloaded or published
 steamcmd\                               SteamCMD, when set up by the app
 rimworld\settings.json                  settings
 rimworld\profiles\<id>\                 one folder per profile (profile.json, data\ when isolated)
@@ -46,7 +58,13 @@ valheim\cache\packages\<source>\        downloaded packages (Settings → Clean 
 valheim\deployed.json                   the loader files copied into game and server folders
 valheim\server.json                     the dedicated server the app started
 valheim\dedicated-server\               the dedicated server, when the app installed it with SteamCMD
-valheim\modpacks\                       modpack versions and their settings files, as downloaded or published
+conan\settings.json                     settings, and the mods set to load first or last
+conan\profiles\<id>\                    one folder per profile (profile.json, server\ with its server settings)
+conan\cache\required.json               which Workshop items each mod requires, as Steam said
+conan\server.json                       the dedicated server the app started
+conan\dedicated-server\                 the dedicated server, when the app installed it with SteamCMD
+minecraft\settings.json                 settings
+minecraft\profiles\<id>\                one game folder per profile (profile.json, mods, packs, worlds, options)
 ```
 
 Off Windows, the Nexus Mods and CurseForge keys are kept in `nexus-key` and `curseforge-key`

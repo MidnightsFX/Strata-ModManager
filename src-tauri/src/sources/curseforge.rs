@@ -71,8 +71,8 @@ fn count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Links {
-    website_url: Option<String>,
+pub(crate) struct Links {
+    pub(crate) website_url: Option<String>,
     wiki_url: Option<String>,
     source_url: Option<String>,
 }
@@ -91,13 +91,15 @@ struct Logo {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Mod {
-    id: u64,
+pub(crate) struct Mod {
+    pub(crate) id: u64,
     game_id: u32,
+    /// The kind of content: mods, resource packs and so on.
+    pub(crate) class_id: Option<u32>,
     #[serde(default, deserialize_with = "super::or_default")]
-    name: String,
+    pub(crate) name: String,
     #[serde(default, deserialize_with = "super::or_default")]
-    links: Links,
+    pub(crate) links: Links,
     #[serde(default, deserialize_with = "super::or_default")]
     summary: String,
     #[serde(default, deserialize_with = "count")]
@@ -121,18 +123,18 @@ struct Mod {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct File {
-    id: u64,
+pub(crate) struct File {
+    pub(crate) id: u64,
     #[serde(default, deserialize_with = "super::or_default")]
-    display_name: String,
+    pub(crate) display_name: String,
     #[serde(default, deserialize_with = "super::or_default")]
-    file_name: String,
+    pub(crate) file_name: String,
     /// 1 release, 2 beta, 3 alpha.
     #[serde(default, deserialize_with = "super::or_default")]
-    release_type: u8,
+    pub(crate) release_type: u8,
     file_date: Option<String>,
     #[serde(default, deserialize_with = "count")]
-    file_length: u64,
+    pub(crate) file_length: u64,
     #[serde(default, deserialize_with = "count")]
     download_count: u64,
     /// None when the author turned off downloads by other apps.
@@ -140,7 +142,21 @@ struct File {
     #[serde(default, deserialize_with = "super::or_default")]
     dependencies: Vec<FileDependency>,
     #[serde(default, deserialize_with = "super::or_default")]
-    file_fingerprint: u64,
+    pub(crate) file_fingerprint: u64,
+    /// Game versions, and for Minecraft also loaders and sides (`1.21.4`, `Fabric`, `Client`).
+    #[serde(default, deserialize_with = "super::or_default")]
+    pub(crate) game_versions: Vec<String>,
+}
+
+impl File {
+    /// The projects it needs.
+    pub(crate) fn needs(&self) -> impl Iterator<Item = u64> + '_ {
+        self.dependencies.iter().filter(|d| d.relation_type == REQUIRED).map(|d| d.mod_id)
+    }
+
+    pub(crate) fn date(&self) -> i64 {
+        time(&self.file_date).unwrap_or(0)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -158,7 +174,41 @@ fn time(t: &Option<String>) -> Option<i64> {
     t.as_deref().map(super::index::parse_time).filter(|t| *t > 0)
 }
 
-fn mod_ref(id: u64, file: Option<u64>) -> ModRef {
+pub(crate) fn project(key: &str, id: u64) -> Res<Option<Mod>> {
+    get_opt(key, &format!("/v1/mods/{id}"))
+}
+
+pub(crate) fn file(key: &str, mod_id: u64, file_id: u64) -> Res<File> {
+    get(key, &format!("/v1/mods/{mod_id}/files/{file_id}"))
+}
+
+/// The project's files for a game version and, when given, a loader (`modLoaderType`), newest
+/// first.
+pub(crate) fn files_for(key: &str, mod_id: u64, game_version: &str, loader: Option<u8>) -> Res<Vec<File>> {
+    let mut path = format!("/v1/mods/{mod_id}/files?pageSize={PAGE}&gameVersion={game_version}");
+    if let Some(l) = loader {
+        path.push_str(&format!("&modLoaderType={l}"));
+    }
+    let mut files: Vec<File> = get_opt(key, &path)?.unwrap_or_default();
+    files.sort_by_key(|f| std::cmp::Reverse(f.date()));
+    Ok(files)
+}
+
+/// Where to download a file from, or what the user must download on the site.
+pub(crate) fn acquire_file(key: &str, m: &Mod, f: &File) -> Res<Acquire> {
+    if let Some(url) = &f.download_url {
+        return Ok(Acquire::Download { url: url.clone() });
+    }
+    if m.allow_mod_distribution != Some(false) {
+        if let Some(url) = get_opt::<String>(key, &format!("/v1/mods/{}/files/{}/download-url", m.id, f.id))? {
+            return Ok(Acquire::Download { url });
+        }
+    }
+    let page = m.links.website_url.as_ref().map_or_else(|| format!("https://www.curseforge.com/projects/{}", m.id), |u| format!("{}/download/{}", u.trim_end_matches('/'), f.id));
+    Ok(Acquire::Pending(Pending { mod_ref: mod_ref(m.id, Some(f.id)), name: m.name.clone(), page_url: page, file_name: Some(f.file_name.clone()), hash: Some(format!("murmur2:{}", f.file_fingerprint)) }))
+}
+
+pub(crate) fn mod_ref(id: u64, file: Option<u64>) -> ModRef {
     ModRef::new(CURSEFORGE, &id.to_string(), file.map(|f| f.to_string()))
 }
 
@@ -319,12 +369,51 @@ impl CurseForgeSource {
     }
 
     fn mods(&self, ids: &[u64]) -> Res<HashMap<u64, Mod>> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let mods: Vec<Mod> = post(self.key()?, "/v1/mods", json!({ "modIds": ids }))?;
-        Ok(mods.into_iter().map(|m| (m.id, m)).collect())
+        mods(self.key()?, ids)
     }
+}
+
+fn mods(key: &str, ids: &[u64]) -> Res<HashMap<u64, Mod>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mods: Vec<Mod> = post(key, "/v1/mods", json!({ "modIds": ids }))?;
+    Ok(mods.into_iter().map(|m| (m.id, m)).collect())
+}
+
+/// The files as a `SourceMod` lists them, with what each needs named.
+pub(crate) fn source_versions(key: &str, files: &[File]) -> Res<Vec<SourceVersion>> {
+    let mut others: Vec<u64> = files.iter().flat_map(|f| f.dependencies.iter().map(|d| d.mod_id)).collect();
+    others.sort_unstable();
+    others.dedup();
+    let named = mods(key, &others)?;
+    let dependency = |id: u64| Dependency {
+        key: id.to_string(),
+        name: named.get(&id).map(|m| m.name.clone()),
+        fetch: Some(mod_ref(id, None)),
+        url: named.get(&id).and_then(|m| m.links.website_url.clone()),
+        ..Default::default()
+    };
+    let of_kind = |f: &File, kind: u8| f.dependencies.iter().filter(|d| d.relation_type == kind).map(|d| dependency(d.mod_id)).collect();
+    Ok(files
+        .iter()
+        .map(|f| SourceVersion {
+            id: f.id.to_string(),
+            version: f.display_name.clone(),
+            name: Some(f.file_name.clone()),
+            kind: Some(match f.release_type {
+                2 => "BETA".into(),
+                3 => "ALPHA".into(),
+                _ => "RELEASE".into(),
+            }),
+            date: f.date(),
+            size: Some(f.file_length),
+            downloads: Some(f.download_count),
+            dependencies: of_kind(f, REQUIRED),
+            optional: of_kind(f, OPTIONAL),
+            incompatible: of_kind(f, INCOMPATIBLE),
+        })
+        .collect())
 }
 
 impl ModSource for CurseForgeSource {
@@ -339,57 +428,18 @@ impl ModSource for CurseForgeSource {
         let Some(m) = get_opt::<Mod>(key, &format!("/v1/mods/{mod_id}"))?.filter(|m| m.game_id == self.game) else { return Ok(None) };
         let description: String = get(key, &format!("/v1/mods/{mod_id}/description"))?;
         let mut files: Vec<File> = get(key, &format!("/v1/mods/{mod_id}/files?pageSize={PAGE}"))?;
-        files.sort_by_key(|f| std::cmp::Reverse(time(&f.file_date)));
-        let mut others: Vec<u64> = files.iter().flat_map(|f| f.dependencies.iter().map(|d| d.mod_id)).collect();
-        others.sort_unstable();
-        others.dedup();
-        let named = self.mods(&others)?;
-        let dependency = |id: u64| Dependency {
-            key: id.to_string(),
-            name: named.get(&id).map(|m| m.name.clone()),
-            fetch: Some(mod_ref(id, None)),
-            url: named.get(&id).and_then(|m| m.links.website_url.clone()),
-            ..Default::default()
-        };
-        let of_kind = |f: &File, kind: u8| f.dependencies.iter().filter(|d| d.relation_type == kind).map(|d| dependency(d.mod_id)).collect();
-        let versions = files
-            .iter()
-            .map(|f| SourceVersion {
-                id: f.id.to_string(),
-                version: f.display_name.clone(),
-                name: Some(f.file_name.clone()),
-                kind: Some(match f.release_type {
-                    2 => "BETA".into(),
-                    3 => "ALPHA".into(),
-                    _ => "RELEASE".into(),
-                }),
-                date: time(&f.file_date).unwrap_or(0),
-                size: Some(f.file_length),
-                downloads: Some(f.download_count),
-                dependencies: of_kind(f, REQUIRED),
-                optional: of_kind(f, OPTIONAL),
-                incompatible: of_kind(f, INCOMPATIBLE),
-            })
-            .collect();
-        Ok(Some(SourceMod { description: Some(markdown::sanitize(&description)), versions, ..source_mod(m) }))
+        files.sort_by_key(|f| std::cmp::Reverse(f.date()));
+        Ok(Some(SourceMod { description: Some(markdown::sanitize(&description)), versions: source_versions(key, &files)?, ..source_mod(m) }))
     }
 
     fn acquire(&self, r: &ModRef) -> Res<Acquire> {
         let key = self.key()?;
         let (mod_id, file_id) = Self::ids(r)?;
-        let file_id = file_id.ok_or("No CurseForge file given")?;
-        let f: File = get(key, &format!("/v1/mods/{mod_id}/files/{file_id}"))?;
+        let f = file(key, mod_id, file_id.ok_or("No CurseForge file given")?)?;
         if let Some(url) = f.download_url {
             return Ok(Acquire::Download { url });
         }
-        let m: Mod = get(key, &format!("/v1/mods/{mod_id}"))?;
-        if m.allow_mod_distribution != Some(false) {
-            if let Some(url) = get_opt::<String>(key, &format!("/v1/mods/{mod_id}/files/{file_id}/download-url"))? {
-                return Ok(Acquire::Download { url });
-            }
-        }
-        let page = m.links.website_url.map_or_else(|| format!("https://www.curseforge.com/projects/{mod_id}"), |u| format!("{}/download/{file_id}", u.trim_end_matches('/')));
-        Ok(Acquire::Pending(Pending { mod_ref: r.clone(), name: m.name, page_url: page, file_name: Some(f.file_name), hash: Some(format!("murmur2:{}", f.file_fingerprint)) }))
+        acquire_file(key, &get(key, &format!("/v1/mods/{mod_id}"))?, &f)
     }
 
     /// The author's main file, when it is newer than the installed one. Games that pick files
@@ -434,11 +484,21 @@ mod tests {
     }
 }
 
-/// Run with `cargo test --release -- --ignored --nocapture`, with a CurseForge key in Strata's
-/// keyring entry (set it in Settings) or in `CURSEFORGE_API_KEY`.
+/// Run with `cargo test --release -- --ignored --nocapture`, with a CurseForge key in
+/// `CURSEFORGE_API_KEY`, in the repo's git-ignored `.env`, or in Strata's keyring entry (set it in
+/// Settings).
 #[cfg(test)]
-mod live {
+pub(crate) mod live {
     use super::*;
+
+    pub(crate) fn test_key() -> Option<String> {
+        if let Ok(key) = std::env::var("CURSEFORGE_API_KEY") {
+            return Some(key);
+        }
+        let env = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".env")).ok()?;
+        let line = env.lines().find_map(|l| l.trim().strip_prefix("CURSEFORGE_API_KEY="))?;
+        Some(line.trim().trim_matches(['\'', '"']).to_string()).filter(|k| !k.is_empty())
+    }
 
     const MINECRAFT: u32 = 432;
     const ASA: u32 = 83374;
@@ -446,7 +506,7 @@ mod live {
     #[test]
     #[ignore]
     fn curseforge() {
-        let Some(key) = std::env::var("CURSEFORGE_API_KEY").ok().or_else(|| load_key(Path::new("."))) else {
+        let Some(key) = test_key().or_else(|| load_key(Path::new("."))) else {
             println!("SKIPPED: no CurseForge key");
             return;
         };

@@ -1,14 +1,15 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { Bell, BellOff, Clock, Copy, ExternalLink, ListOrdered, Trash2 } from "lucide-react";
+import { Bell, BellOff, Clock, Copy, ExternalLink, ListOrdered } from "lucide-react";
 import { workshopUrl, api } from "../../api";
 import type { MenuItem } from "../../components/ui";
 import type { ListName } from "../../mods/ordered";
 import type { OrderedModsUi } from "../registry";
 import { useShell } from "../../shell/store";
-import { isOfficial, rw, sourceOf, workshopId, type ModRow } from "./api";
+import { isOfficial, rw, sourceOf, type ModRow } from "./api";
+import { MissingItems, workshopId, workshopMenu } from "../../mods/workshop";
 import { useRimWorld, versionWarned } from "./store";
-import { confirmUnsubscribe, IssueActions, ModDetails, SourceIcon } from "./ModDetails";
+import { IssueActions, ModDetails, SourceIcon } from "./ModDetails";
 import { RulesDialog } from "./RulesDialog";
 
 const shell = () => useShell.getState();
@@ -107,64 +108,11 @@ function menu(ids: string[]): MenuItem[] {
           },
     );
   }
-  const workshop = ids.filter((x) => st.byId.get(x)?.installedBy === "steam");
-  if (workshop.length) {
-    items.push(
-      { separator: true },
-      {
-        label: workshop.length === 1 ? "Unsubscribe…" : `Unsubscribe from ${workshop.length} mods…`,
-        icon: <Trash2 size={14} />,
-        danger: true,
-        disabled: !!shell().busy,
-        onClick: () => confirmUnsubscribe(workshop),
-      },
-    );
-  }
-  return items;
+  return [...items, ...workshopMenu(st, ids)];
 }
 
-/** Fetches the Workshop items the list misses: subscribing, or with SteamCMD without. */
 function IssuesBar() {
-  const s = useRimWorld();
-  const busy = useShell((x) => x.busy);
-  const missing = [
-    ...new Set(
-      s.issues
-        .filter((i) => i.kind === "notInstalled" || i.kind === "missingDependency")
-        .map(workshopId)
-        .filter((ws): ws is string => !!ws),
-    ),
-  ];
-  if (!missing.length) return null;
-
-  const download = async () => {
-    const r = await shell().run(`Downloading ${missing.length} mods with SteamCMD…`, () => rw.steamcmdDownload(missing));
-    if (!r) return;
-    const failed = r.filter((o) => !o.ok);
-    shell().toast(failed.length ? "error" : "success", `Downloaded ${r.length - failed.length} of ${r.length}.${failed.length ? ` Failed: ${failed.map((f) => f.id).join(", ")}` : ""}`);
-    await s.rescan();
-  };
-
-  return (
-    <>
-      <button
-        className="btn small primary"
-        title="Subscribe through Steam, wait for the downloads, then activate and sort"
-        disabled={!!busy}
-        onClick={async () => {
-          const r = await s.subscribe(missing, { activate: true });
-          if (r?.some((o) => o.ok)) await s.sort();
-        }}
-      >
-        Subscribe to {missing.length} missing
-      </button>
-      {s.steamcmd?.installed && (
-        <button className="btn small" title="Download the missing mods with SteamCMD, without subscribing" disabled={!!busy} onClick={download}>
-          SteamCMD
-        </button>
-      )}
-    </>
-  );
+  return <MissingItems store={useRimWorld} then={() => useRimWorld.getState().sort()} title="Subscribe through Steam, wait for the downloads, then activate and sort" />;
 }
 
 export const orderedUi: OrderedModsUi = {

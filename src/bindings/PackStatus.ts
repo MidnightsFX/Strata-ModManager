@@ -26,9 +26,9 @@ choices: { [key in string]: boolean },
  */
 conflicts: boolean, error: string | null, 
 /**
- * The game is running with the profile, so nothing can be applied now.
+ * What runs with the profile (the game or its server, by name), so nothing can be applied now.
  */
-inUse: boolean, 
+inUse: string | null, 
 /**
  * Mod sources the newest revision uses that Strata does not have.
  */
