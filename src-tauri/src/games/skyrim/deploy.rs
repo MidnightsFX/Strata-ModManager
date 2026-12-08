@@ -52,7 +52,8 @@ struct Manifest {
     game_dir: String,
     /// By lowercase path relative to the game folder.
     files: BTreeMap<String, Placed>,
-    /// Folders Strata made, by lowercase path, to remove once they are empty again.
+    /// Folders Strata made, in their own case (on Linux `data` is not `Data`), to remove once they
+    /// are empty again.
     dirs: BTreeSet<String>,
 }
 
@@ -175,7 +176,7 @@ fn make_dirs(game: &Path, rel: &str, made: &mut BTreeSet<String>) -> Res<()> {
         let dir = game.join(&sub);
         if !dir.is_dir() {
             fs::create_dir(&dir).ctx(|| format!("Could not create {}", dir.display()))?;
-            made.insert(sub.to_lowercase());
+            made.insert(sub);
         }
     }
     Ok(())

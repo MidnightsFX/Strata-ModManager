@@ -191,8 +191,8 @@ pub(super) mod tests {
         assert!(!c.get("400").unwrap().supports_current);
         assert_eq!(c.get("local:Loose.pak").unwrap().name, "Loose");
         assert_eq!(c.key_of(&ws.join("200").join("Beta.pak")), "200");
-        assert_eq!(c.key_of(Path::new(r"D:\elsewhere\content\440900\555\X.pak")), "555");
-        assert_eq!(c.key_of(Path::new(r"D:\Mods\Y.pak")), "local:Y.pak");
+        assert_eq!(c.key_of(Path::new("D:/elsewhere/content/440900/555/X.pak")), "555");
+        assert_eq!(c.key_of(Path::new("D:/Mods/Y.pak")), "local:Y.pak");
         fs::remove_dir_all(&root).unwrap();
     }
 }

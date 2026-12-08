@@ -175,7 +175,7 @@ mod tests {
         let mut c = Catalog::new();
         c.insert("SkyUI".into(), StoredMod::default());
         assert_eq!(new_key("SkyUI", &c, &dir), "SkyUI (2)");
-        assert_eq!(new_key("taken", &c, &dir), "taken (2)");
+        assert_eq!(new_key("Taken", &c, &dir), "Taken (2)");
         assert_eq!(new_key("A: B / C?", &c, &dir), "A B  C");
         assert_eq!(new_key("..", &c, &dir), "Mod");
         fs::remove_dir_all(&dir).unwrap();

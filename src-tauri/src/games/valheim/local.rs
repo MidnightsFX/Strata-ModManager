@@ -12,7 +12,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum LocalKind {
     /// A folder laid out like a Thunderstore package (has `manifest.json`).
@@ -135,6 +135,7 @@ pub fn find_packages(root: &Path) -> Vec<LocalPackage> {
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
             .then_with(|| crate::sources::index::version_key(b.version.as_deref().unwrap_or("")).cmp(&crate::sources::index::version_key(a.version.as_deref().unwrap_or(""))))
+            .then_with(|| a.kind.cmp(&b.kind))
     });
     let mut seen_zip: Vec<String> = Vec::new();
     out.retain(|p| {

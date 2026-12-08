@@ -149,8 +149,8 @@ mod tests {
 
     #[test]
     fn the_library_is_two_folders_up() {
-        assert_eq!(library_of(Path::new(r"D:\Steam\steamapps\common\Conan Exiles")), Some(PathBuf::from(r"D:\Steam")));
-        assert_eq!(library_of(Path::new(r"D:\Games\Conan Exiles")), None);
+        assert_eq!(library_of(Path::new("D:/Steam/steamapps/common/Conan Exiles")), Some(PathBuf::from("D:/Steam")));
+        assert_eq!(library_of(Path::new("D:/Games/Conan Exiles")), None);
     }
 
     #[test]
