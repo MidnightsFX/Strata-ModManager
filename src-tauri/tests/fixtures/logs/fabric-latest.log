@@ -1,0 +1,24 @@
+[21:14:02] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.15.11
+[21:14:02] [main/INFO]: Loading 5 mods:
+	- fabricloader 0.15.11
+	- iris 1.6.4
+[21:14:03] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Install fabric-api, any version.
+More details:
+	 - Mod 'Sodium Extra' (sodium-extra) 0.5.1+mc1.20.1 requires any version of fabric-api, which is missing!
+	 - Mod 'Iris' (iris) 1.6.4+1.20.1 is incompatible with any version of mod 'OptiFabric' (optifabric), but a matching version is present: 1.13.24!
+	 - Mod 'Roughly Enough Items' (rei) 12.0.684 recommends any version of modmenu, which is missing!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51) ~[fabric-loader-0.15.11.jar:?]
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:198) ~[fabric-loader-0.15.11.jar:?]
+[21:20:11] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.15.11
+[21:20:14] [main/ERROR]: Mixin apply for mod betterend failed betterend.mixins.client.json:BiomeColorsMixin from mod betterend -> net.minecraft.class_324: InvalidInjectionException Critical injection failure
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: Critical injection failure: @Inject annotation on getColor could not find any targets matching 'method_1697' in net.minecraft.class_324. [PREINJECT Applicator Phase -> betterend.mixins.client.json:BiomeColorsMixin from mod betterend -> Apply Injections ->  -> Inject]
+	at org.spongepowered.asm.mixin.injection.struct.InjectionInfo.validateTargets(InjectionInfo.java:656) ~[sponge-mixin-0.13.3+mixin.0.8.5.jar:0.13.3+mixin.0.8.5]
+[21:20:31] [Render thread/INFO]: Reloading ResourceManager: vanilla, fabric
+[21:20:33] [Worker-Main-4/ERROR]: Couldn't parse data file create:recipes/crushing/brass_ore from create:recipes/crushing/brass_ore.json
+com.google.gson.JsonParseException: Unknown item 'create:crushed_raw_brass'
+	at net.minecraft.class_1869.method_17728(class_1869.java:245) ~[client-intermediary.jar:?]
+[21:20:40] [Render thread/ERROR]: Couldn't load texture minecraft:textures/missing.png
+[21:46:42] [Render thread/INFO]: Stopping!

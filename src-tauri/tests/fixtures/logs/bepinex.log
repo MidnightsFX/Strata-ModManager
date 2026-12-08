@@ -1,0 +1,41 @@
+[Message:   BepInEx] BepInEx 5.4.23.5 - valheim (12/7/2026 9:14:02 PM)
+[Message:   BepInEx] User is running BepInExPack Valheim version 5.4.2350 from Thunderstore
+[Info   :   BepInEx] Running under Unity v6000.0.75.2503836
+[Message:   BepInEx] Preloader started
+[Info   :   BepInEx] Loaded 1 patcher method from [BepInEx.Preloader 5.4.23.5]
+[Message:   BepInEx] Preloader finished
+[Message:   BepInEx] Chainloader ready
+[Message:   BepInEx] Chainloader started
+[Info   :   BepInEx] 9 plugins to load
+[Info   :   BepInEx] Loading [Jotunn 2.30.3]
+[Info   :Jotunn.Main] Initializing ModCompatibility
+[Warning:   BepInEx] Skipping [Jotunn 2.29.2] (com.jotunn.jotunn) at Jotunn/Jotunn.dll because a newer version exists (Jotunn 2.30.3 at ValheimModding-Jotunn/Jotunn.dll)
+[Error  :   BepInEx] Could not load [Saddle Up 1.4.0] (com.example.saddleup) because it has missing dependencies: com.jotunn.jotunn (v2.31.0 or newer)
+[Error  :   BepInEx] Could not load [Better Building 2.0.1] (com.example.betterbuilding) because it is incompatible with: org.bepinex.plugins.valheim_plus
+[Error  :   BepInEx] Skipping [Saddle Up Extras 1.0.0] (com.example.saddleupextras) because it has a dependency that was not loaded. See previous errors for details.
+[Warning:   BepInEx] Plugin [Old Timer 0.3.1] (com.example.oldtimer) targets a wrong version of BepInEx (6.0.0) and might not work until you update
+[Info   :   BepInEx] Skipping [Server Only Tool 1.0.0] (com.example.serveronly) because of process filters (valheim_server.exe)
+[Error  :   BepInEx] Error loading [Minimap Pins 3.1.0] (com.example.minimappins) : Could not load type 'Minimap' from assembly 'assembly_valheim'.
+[Info   :   BepInEx] Loading [Guilds 1.2.4]
+[Info   :   BepInEx] Chainloader startup complete (6 loaded, 2 skipped, 3 failed)
+[Info   : Unity Log] 12/07/2026 21:15:40: Setting selected recipe 0
+
+[Error  : Unity Log] 12/07/2026 21:15:41: Trying to add item to occupied slot -1, -1
+
+[Error  : Unity Log] Failed to deserialize internally transferred guild file Úlfheðnar: System.IO.InvalidDataException: Invalid character 769 in guild name
+  at Guilds.GuildList+<>c.<Init>b__10_0 () [0x001f6] in <19669c23f298463dad69a3b02dd53a8e>:0 
+[Info   : Unity Log] Received 8 configs and 2 custom values from the server for mod Guilds
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+  at QuickStackStore.ButtonRenderer+MainButtonUpdate.UpdateInventoryGuiButtons (InventoryGui __instance) [0x007b9] in <62f4d0c5db2441238adb8e8676735d38>:0 
+  at QuickStackStore.ButtonUIPatches+PatchInventoryGui.Show_Postfix (InventoryGui __instance) [0x00007] in <62f4d0c5db2441238adb8e8676735d38>:0 
+  at (wrapper dynamic-method) InventoryGui.DMD<InventoryGui::Show>(InventoryGui,Container,int)
+  at AugaAutoStart.Plugin.Try (System.Action a) [0x00002] in <0a1b2c3d>:0 
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+  at QuickStackStore.ButtonRenderer+MainButtonUpdate.UpdateInventoryGuiButtons (InventoryGui __instance) [0x007b9] in <62f4d0c5db2441238adb8e8676735d38>:0 
+  at QuickStackStore.ButtonUIPatches+PatchInventoryGui.Show_Postfix (InventoryGui __instance) [0x00007] in <62f4d0c5db2441238adb8e8676735d38>:0 
+  at (wrapper dynamic-method) InventoryGui.DMD<InventoryGui::Show>(InventoryGui,Container,int)
+[Error  :Wolf Riders] Could not find prefab Wolf_Rider for a saddle.
+[Warning:ValheimMonitor] reporter could not reach the collector; will keep trying quietly.
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+  at Player.Update () [0x00010] in <4e1f2a9c>:0 
+  at UnityEngine.Object.Instantiate (UnityEngine.Object original) [0x00000] in <4e1f2a9c>:0 

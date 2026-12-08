@@ -3,6 +3,8 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 *.log
+# Sample game logs the tests embed.
+!src-tauri/tests/fixtures/logs/*.log
 .DS_Store
 Thumbs.db
 .env
