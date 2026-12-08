@@ -1,0 +1,14 @@
+**0.4.0**
+- Adds Conan Exiles, with its load order, Workshop mods, profiles and dedicated server.
+- Adds Minecraft: Java Edition, with mods from Modrinth and CurseForge and each profile launched through the Minecraft Launcher.
+- Adds Skyrim Special Edition and the original Skyrim, with Nexus Mods downloads, mod installers, plugin load order and sorting with LOOT.
+- Modpacks can now be followed and published for every game, not just Valheim.
+- A first-start setup finds your games, brings over profiles from other mod managers and shows you around.
+- Games sit in a strip of icons that counts each game's problems and updates, and can be reordered or turned off.
+- Each game's mod sources can be turned off, and a mod you download by hand is found and installed with one click.
+- Valheim and Minecraft show the problems their game logs report, such as mods that failed to load or caused a crash.
+- Browse marks the mods you have and the ones with updates, with an install or update button on every row.
+- Workshop mods with an update waiting are marked on the Mods page and can all be updated at once.
+- The Valheim and Conan Exiles dedicated servers can be installed and updated from the app and run with a profile of their own.
+- The config editor colours more file types, checks JSON and YAML as you type, and asks before dropping unsaved edits.
+- On Windows, Nexus Mods and CurseForge keys are now kept in the system's credential store.
