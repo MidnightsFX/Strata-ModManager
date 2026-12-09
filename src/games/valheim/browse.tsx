@@ -48,12 +48,17 @@ const useBrowse = create<BrowseState>(() => ({
   seq: 0,
 }));
 
-async function runSearch(append = false) {
+/** "new" starts a search, "more" loads its next page, "refresh" fetches the rows already shown
+ *  again (after the profile's mods change), so the list keeps its place. */
+async function runSearch(mode: "new" | "more" | "refresh" = "new") {
   const v = useValheim.getState();
   const b = useBrowse.getState();
   if (!v.profile) return;
+  const append = mode === "more";
   const seq = append ? b.seq : b.seq + 1;
-  const query = { ...b.query, nsfw: b.query.nsfw || !!v.settings?.showNsfw, deprecated: b.query.deprecated || !!v.settings?.showDeprecated, offset: append ? b.hits.length : 0, limit: PAGE };
+  // The backend returns at most 500 rows at a time.
+  const limit = mode === "refresh" ? Math.min(500, Math.max(PAGE, b.hits.length)) : PAGE;
+  const query = { ...b.query, nsfw: b.query.nsfw || !!v.settings?.showNsfw, deprecated: b.query.deprecated || !!v.settings?.showDeprecated, offset: append ? b.hits.length : 0, limit };
   useBrowse.setState({ loading: true, seq });
   try {
     const page = await vh.search(v.profile.id, query);
@@ -140,16 +145,20 @@ function IndexBrowse({ tab }: { tab: string }) {
     return () => window.clearTimeout(t);
   }, [text]);
   const { source, sort, categories, nsfw, deprecated, filter } = b.query;
+  const searchKey = JSON.stringify([b.query.text, source, sort, categories, nsfw, deprecated, filter, v.profile?.id, v.settings?.showNsfw, v.settings?.showDeprecated]);
+  const lastSearch = useRef<string | null>(null);
   useEffect(() => {
-    runSearch();
-    listRef.current?.scrollTo({ top: 0 });
-  }, [b.query.text, source, sort, categories, nsfw, deprecated, filter, loadedCount, v.profile?.id, scan, v.settings?.showNsfw, v.settings?.showDeprecated]);
+    const fresh = lastSearch.current !== searchKey;
+    lastSearch.current = searchKey;
+    runSearch(fresh ? "new" : "refresh");
+    if (fresh) listRef.current?.scrollTo({ top: 0 });
+  }, [searchKey, loadedCount, scan]);
 
   const rows = useVirtualizer({ count: b.hits.length, getScrollElement: () => listRef.current, estimateSize: () => ROW * scale, overscan: 10 });
   const items = rows.getVirtualItems();
   const last = items[items.length - 1];
   useEffect(() => {
-    if (last && last.index >= b.hits.length - 10 && b.hits.length < b.total && !b.loading) runSearch(true);
+    if (last && last.index >= b.hits.length - 10 && b.hits.length < b.total && !b.loading) runSearch("more");
   }, [last?.index, b.hits.length, b.total, b.loading]);
 
   const newest = Math.max(0, ...v.sources.filter((s) => s.enabled).map((s) => s.fetched));

@@ -177,7 +177,7 @@ pub struct Texts<'a> {
 
 /// Every mod `start` needs, directly or through others, `needs` giving each mod's direct
 /// dependencies (lowercase names).
-fn closure(start: impl IntoIterator<Item = String>, needs: &HashMap<String, Vec<String>>) -> HashSet<String> {
+pub(super) fn closure(start: impl IntoIterator<Item = String>, needs: &HashMap<String, Vec<String>>) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut stack: Vec<String> = start.into_iter().collect();
     while let Some(k) = stack.pop() {

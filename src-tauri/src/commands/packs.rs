@@ -3,7 +3,7 @@
 use super::with_game;
 use crate::common::game::{Game, GameId};
 use crate::common::profiles::{self, AnyProfile};
-use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLink, PackLinkInfo, PackQuery, PackServer, PackStatus, PublishRequest, PushOutcome, SettingRef};
+use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLink, PackLinkInfo, PackMakeup, PackQuery, PackServer, PackStatus, PublishRequest, PushOutcome, SettingRef};
 use crate::sources::modhost::{self, Listing};
 use crate::util::Res;
 use std::collections::HashMap;
@@ -94,6 +94,11 @@ pub async fn pack_unlink(app: AppHandle, game: GameId, profile: String) -> Res<(
 #[tauri::command]
 pub async fn pack_contents(app: AppHandle, game: GameId, profile: String) -> Res<PackContents> {
     with_game(app, game, move |app, g| ops(g)?.contents(app, &profile)).await
+}
+
+#[tauri::command]
+pub async fn pack_makeup(app: AppHandle, game: GameId, profile: String) -> Res<Option<PackMakeup>> {
+    with_game(app, game, move |app, g| ops(g)?.makeup(app, &profile)).await
 }
 
 #[tauri::command]

@@ -24,8 +24,9 @@
 - Game logs are only read, never changed. The log viewer and *Open in editor* open only the log
   files of the profile shown.
 - Archives are unpacked only inside their target folder; entries that would land elsewhere stop
-  the install. Mod READMEs and Nexus and CurseForge descriptions are sanitized before they are
-  shown, and their links open in your browser.
+  the install. Mod READMEs and descriptions (a RimWorld mod's own, and those from Nexus,
+  CurseForge and the Workshop) are sanitized before they are shown, and their links open in your
+  browser.
 - A file only you can download (from Nexus Mods without Premium, or from CurseForge when its author
   turned off downloads by other apps) is looked for in your Downloads folder by its name, and for
   CurseForge by its fingerprint as well. Nothing is installed until you click Install.
@@ -39,6 +40,9 @@
   Conan's server `.ini` files, RimWorld's `Config/Mod_*.xml`, Minecraft's `config`), with the
   extensions settings files have. Conan's server, admin and RCON passwords are never published
   and never written by an update.
+- Strata looks for a new version of itself on GitHub, and installs one only when you click
+  **Update and restart**, and only if it is signed with Strata's release key for the version it
+  claims to be. Your profiles and settings are not touched.
 - The embedded Workshop page can only show Steam's own sites and has no access to the app's
   functions; other links open in your browser.
 

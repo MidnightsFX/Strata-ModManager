@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Check, MoreHorizontal, Upload } from "lucide-react";
 import { api, errorText, type AuthorStatus, type FileEdit, type ModEdit, type PackContents, type PackServer, type PublishRequest } from "../api";
+import type { ShareMod } from "../bindings/ShareMod";
 import { formatBytes } from "../format";
 import { useShell } from "../shell/store";
 import { confirmAction, Dropdown, Modal } from "../components/ui";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { editCount, sameSetting, useAuthor } from "./publish";
-import { active, packTitle, plural } from "./follow";
+import { active, packTitle, plural, someOf } from "./follow";
 
 /** A settings file's path in the modpack, from the game's settings folder. */
 function shortPath(p: string): string {
@@ -184,27 +185,23 @@ function SignInDialog({ server, browser }: { server: string; browser: boolean })
 
 function ShareLists({ contents, mods, files, onMods, onFiles }: { contents: PackContents; mods: string[]; files: string[]; onMods: (v: string[]) => void; onFiles: (v: string[]) => void }) {
   const flip = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key]);
+  const local = contents.mods.filter((m) => m.unshareable);
   return (
     <>
       <div className="plan-list">
         <div className="plan-group">Mods</div>
-        {contents.mods.map((m) =>
-          m.unshareable ? (
-            <div key={m.key} className="plan-item faint" title={m.unshareable}>
-              <input type="checkbox" disabled checked={false} />
-              <span className="grow ellipsis">
-                {m.name} · {m.unshareable}
-              </span>
-            </div>
-          ) : (
+        {contents.mods
+          .filter((m) => !m.unshareable)
+          .map((m) => (
             <label key={m.key} className="plan-item check">
               <input type="checkbox" checked={!mods.includes(m.key)} onChange={() => onMods(flip(mods, m.key))} />
               <span className="grow">
                 {m.name} <span className="faint mono">{m.version}</span>
               </span>
+              <NeededBy mod={m} />
             </label>
-          ),
-        )}
+          ))}
+        {local.length > 0 && <ModNotes title="Can't be in a modpack" mods={local} />}
       </div>
       <div className="plan-list">
         <div className="plan-group">Settings files</div>
@@ -217,6 +214,38 @@ function ShareLists({ contents, mods, files, onMods, onFiles }: { contents: Pack
           </label>
         ))}
       </div>
+    </>
+  );
+}
+
+export function NeededBy({ mod }: { mod: ShareMod }) {
+  if (!mod.neededBy.length) return null;
+  return (
+    <span className="faint ellipsis" style={{ maxWidth: "45%" }} title={`Needed by ${mod.neededBy.join(", ")}`}>
+      needed by {someOf(mod.neededBy, 2)}
+    </span>
+  );
+}
+
+/** A group of mods in a plan list, each with why it is there or left out. */
+export function ModNotes({ title, mods }: { title: string; mods: ShareMod[] }) {
+  return (
+    <>
+      <div className="plan-group">{title}</div>
+      {mods.map((m) => (
+        <div key={m.key} className="plan-item">
+          <span className="grow ellipsis">
+            {m.name} {m.version && <span className="faint mono">{m.version}</span>}
+          </span>
+          {m.unshareable ? (
+            <span className="faint ellipsis" style={{ maxWidth: "55%" }} title={m.unshareable}>
+              {m.unshareable}
+            </span>
+          ) : (
+            <NeededBy mod={m} />
+          )}
+        </div>
+      ))}
     </>
   );
 }

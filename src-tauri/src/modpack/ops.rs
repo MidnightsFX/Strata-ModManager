@@ -23,6 +23,8 @@ pub trait ModpackOps: Send + Sync {
     fn servers(&self, app: &AppHandle) -> Res<Vec<PackServer>>;
     /// What a profile could put in a modpack, for choosing what to leave out.
     fn contents(&self, app: &AppHandle, profile: &str) -> Res<PackContents>;
+    /// How a profile's mods compare with its modpack's (None when it follows or publishes none).
+    fn makeup(&self, app: &AppHandle, profile: &str) -> Res<Option<PackMakeup>>;
     /// For the profile a modpack is published from: what is not published yet (None for others).
     fn author_status(&self, app: &AppHandle, profile: &str) -> Res<Option<AuthorStatus>>;
     /// Publishes the profile as a new modpack; the profile is then the one it is published from.
@@ -111,6 +113,25 @@ pub struct ShareMod {
     pub version: String,
     /// Why it cannot be in a modpack.
     pub unshareable: Option<&'static str>,
+    /// The names of the profile's mods that need it.
+    pub needed_by: Vec<String>,
+}
+
+/// How a profile's mods compare with the ones its modpack names, which is why their counts differ.
+#[derive(Debug, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackMakeup {
+    /// How many of the profile's mods the modpack names.
+    pub shared: usize,
+    /// Mods no modpack can name, such as local folders and builds.
+    pub local: Vec<ShareMod>,
+    /// Mods it does not name that the ones it names need: installing those brings them along.
+    pub dependencies: Vec<ShareMod>,
+    /// The profile's other mods it does not name: left out of it, or added here only.
+    pub other: Vec<ShareMod>,
+    /// Mods it names that the profile does not have.
+    pub absent: Vec<String>,
 }
 
 #[derive(Debug, Serialize, TS)]

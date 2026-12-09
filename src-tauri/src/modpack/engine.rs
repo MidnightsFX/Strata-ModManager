@@ -553,9 +553,43 @@ fn config_files<G: PackGame>(g: &G, dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-pub fn contents<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<PackContents> {
+/// The profile's mods, each with the ones that need it, and each mod's direct dependencies.
+fn profile_mods<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<(Vec<ShareMod>, HashMap<String, Vec<String>>)> {
     let mut mods = g.share_mods(cx, profile)?;
+    let needs = g.needs(cx, profile, &Definition::default());
+    let names: Vec<(String, String)> = mods.iter().map(|m| (m.key.clone(), m.name.clone())).collect();
+    for m in &mut mods {
+        m.needed_by = names.iter().filter(|(k, _)| *k != m.key && needs.get(k).is_some_and(|d| d.contains(&m.key))).map(|(_, n)| n.clone()).collect();
+    }
     mods.sort_by_key(|m| m.name.to_lowercase());
+    Ok((mods, needs))
+}
+
+pub fn makeup<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<Option<PackMakeup>> {
+    let Some(link) = link_of(g, cx, profile)? else { return Ok(None) };
+    let (mods, needs) = profile_mods(g, cx, profile)?;
+    let named: HashSet<String> = link.base.mods.iter().map(PackMod::key).collect();
+    let needed = super::merge::closure(mods.iter().filter(|m| named.contains(&m.key)).map(|m| m.key.clone()), &needs);
+    let mut out = PackMakeup {
+        absent: link.base.mods.iter().filter(|p| !mods.iter().any(|m| m.key == p.key())).map(|p| p.label().to_string()).collect(),
+        ..Default::default()
+    };
+    for m in mods {
+        if named.contains(&m.key) {
+            out.shared += 1;
+        } else if m.unshareable.is_some() {
+            out.local.push(m);
+        } else if needed.contains(&m.key) {
+            out.dependencies.push(m);
+        } else {
+            out.other.push(m);
+        }
+    }
+    Ok(Some(out))
+}
+
+pub fn contents<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<PackContents> {
+    let (mods, _) = profile_mods(g, cx, profile)?;
     let dir = g.files_dir(cx, profile)?;
     let files = config_files(g, &dir).into_iter().map(|(path, f)| ShareFile { size: fs::metadata(&f).map_or(0, |m| m.len()), path }).collect();
     Ok(PackContents { mods, files })
@@ -754,6 +788,10 @@ impl<G: PackGame> ModpackOps for G {
 
     fn contents(&self, app: &AppHandle, profile: &str) -> Res<PackContents> {
         contents(self, &Cx { app: Some(app), st: G::state(app) }, profile)
+    }
+
+    fn makeup(&self, app: &AppHandle, profile: &str) -> Res<Option<PackMakeup>> {
+        makeup(self, &Cx { app: Some(app), st: G::state(app) }, profile)
     }
 
     fn author_status(&self, app: &AppHandle, profile: &str) -> Res<Option<AuthorStatus>> {

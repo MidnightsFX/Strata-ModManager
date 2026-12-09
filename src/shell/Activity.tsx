@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, History, Info, Loader2, X, XCircle } from "lucide-react";
+import { CheckCircle2, History, Info, Loader2, XCircle } from "lucide-react";
 import { useShell, type Toast } from "./store";
 import { Modal } from "../components/ui";
 
@@ -16,7 +16,6 @@ function MessageIcon({ kind }: { kind: Toast["kind"] }) {
 export function Activity() {
   const jobs = useShell((s) => s.jobs);
   const toasts = useShell((s) => s.toasts);
-  const dismiss = useShell((s) => s.dismissToast);
   const [log, setLog] = useState(false);
   const running = jobs.filter((j) => j.shown);
   const recent = toasts.slice(-SHOWN_MESSAGES);
@@ -49,9 +48,6 @@ export function Activity() {
             <div key={t.id} className={`activity-msg ${t.kind}`}>
               <MessageIcon kind={t.kind} />
               <span className="activity-text selectable">{t.text}</span>
-              <button className="activity-close" title="Dismiss" onClick={() => dismiss(t.id)}>
-                <X size={12} />
-              </button>
             </div>
           ))}
         </div>
@@ -65,12 +61,13 @@ export function Activity() {
 export function MessageLogButton() {
   const any = useShell((s) => s.history.length > 0);
   const [open, setOpen] = useState(false);
-  if (!any) return null;
   return (
     <>
-      <button className="btn ghost icon small" title="Recent messages" onClick={() => setOpen(true)}>
-        <History size={13} />
-      </button>
+      {any && (
+        <button className="btn ghost icon small" title="Recent messages" onClick={() => setOpen(true)}>
+          <History size={13} />
+        </button>
+      )}
       {open && <MessageLog onClose={() => setOpen(false)} />}
     </>
   );

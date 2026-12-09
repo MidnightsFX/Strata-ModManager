@@ -21,6 +21,12 @@ pub async fn source_document(app: AppHandle, game: GameId, fetch: ModRef, doc: D
     with_game(app, game, move |app, g| sources::find(&g.sources(app), &fetch)?.document(&fetch, doc)).await
 }
 
+/// A description written like a Steam Workshop page's, such as a RimWorld mod's, as safe HTML.
+#[tauri::command]
+pub async fn workshop_description_html(text: String) -> String {
+    sources::markdown::workshop_to_html(&text)
+}
+
 /// Asks each source only about its own mods, and only if it has some among `installed`.
 #[tauri::command]
 pub async fn source_updates(app: AppHandle, game: GameId, installed: Vec<ModRef>) -> Res<Vec<SourceUpdate>> {

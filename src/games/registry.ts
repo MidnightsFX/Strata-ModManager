@@ -252,6 +252,17 @@ export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];
 }
 
+/** What closing the app now would lose or leave running, in any game. */
+export async function closeWarnings(): Promise<string[]> {
+  const unsaved = useShell.getState().unsaved;
+  const warnings = unsaved ? [`Your changes to ${unsaved.what} are not saved.`] : [];
+  for (const g of GAMES) {
+    const w = await g.closeWarning?.();
+    if (w) warnings.push(w);
+  }
+  return warnings;
+}
+
 /** The sources the game shown uses that its saved settings leave on. */
 export function useSourcesOn(): SharedSource[] {
   const game = useShell((s) => s.game);

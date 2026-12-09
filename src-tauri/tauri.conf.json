@@ -42,5 +42,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENCRkE4OUNFMEE3QUFFQzcKUldUSHJub0t6b242eSt0eEpPTkZlbzNIRHR3ZnV5c0Qwa1JEeG91cVd1U0pDcjdBZTVic2hOTlIK",
+      "endpoints": ["https://github.com/MidnightsFX/Strata-ModManager/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

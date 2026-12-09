@@ -149,13 +149,12 @@ export function workshopSlice<E extends ListEntry>(
         const keys = ok.map((o) => st.mods.find((m) => workshopId(m) === o.id && !m.problem)?.key).filter((x): x is string => !!x);
         if (keys.length) st.activate(keys, opts.at);
       }
-      const waiting = ok.filter((o) => !o.installed).length;
+      const waiting = ok.filter((o) => !o.installed);
       const parts = [
-        ok.length ? `Subscribed to ${ok.length === 1 ? nameOfItem(ok[0].id, opts.names) : `${ok.length} mods`}.` : "",
-        waiting ? `Steam is still downloading ${waiting}; press F5 when it is done.` : "",
+        waiting.length ? `Steam is still downloading ${waiting.length === 1 ? nameOfItem(waiting[0].id, opts.names) : `${waiting.length} mods`}; press F5 when it is done.` : "",
         failed.length ? `Failed: ${failed.map((f) => `${nameOfItem(f.id, opts.names)} (${f.message})`).join(", ")}` : "",
-      ];
-      shell().toast(failed.length ? "error" : "success", parts.filter(Boolean).join(" "));
+      ].filter(Boolean);
+      if (parts.length) shell().toast(failed.length ? "error" : "info", parts.join(" "));
       return r;
     },
 
@@ -194,7 +193,7 @@ export function workshopSlice<E extends ListEntry>(
       if (!r) return;
       await get().rescan(true);
       const waiting = r.filter((o) => !o.installed).length;
-      shell().toast("success", waiting ? `Steam is updating ${r.length} mods; ${waiting} still downloading.` : `Updated ${r.length} mod${r.length > 1 ? "s" : ""}.`);
+      if (waiting) shell().toast("info", `Steam is updating ${r.length} mods; ${waiting} still downloading.`);
     },
 
     download: async (ids) => {
@@ -202,10 +201,7 @@ export function workshopSlice<E extends ListEntry>(
       const r = await shell().run(`Downloading ${label} with SteamCMD…`, () => steamcmdDownload(ids));
       if (!r) return;
       const failed = r.filter((o) => !o.ok);
-      shell().toast(
-        failed.length ? "error" : "success",
-        failed.length ? `Downloaded ${r.length - failed.length} of ${r.length}. Failed: ${failed.map((f) => `${nameOfItem(f.id)} (${f.message})`).join(", ")}` : `Downloaded ${label}.`,
-      );
+      if (failed.length) shell().toast("error", `Downloaded ${r.length - failed.length} of ${r.length}. Failed: ${failed.map((f) => `${nameOfItem(f.id)} (${f.message})`).join(", ")}`);
       await get().rescan(true);
     },
   };

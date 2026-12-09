@@ -1,14 +1,13 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { Bell, BellOff, Clock, Copy, ExternalLink, ListOrdered } from "lucide-react";
+import { Bell, BellOff, Copy, ExternalLink, ListOrdered } from "lucide-react";
 import { workshopUrl, api } from "../../api";
 import type { MenuItem } from "../../components/ui";
-import type { ListName } from "../../mods/ordered";
 import type { OrderedModsUi } from "../registry";
 import { useShell } from "../../shell/store";
 import { isOfficial, rw, sourceOf, type ModRow } from "./api";
 import { MissingItems, workshopId, workshopMenu } from "../../mods/workshop";
-import { useRimWorld, versionWarned } from "./store";
+import { newestVersion, useRimWorld, versionWarned } from "./store";
 import { IssueActions, ModDetails, SourceIcon } from "./ModDetails";
 import { RulesDialog } from "./RulesDialog";
 
@@ -28,13 +27,25 @@ function useLook() {
   return useMemo(
     () => ({
       icon: (m: ModRow | undefined) => <SourceIcon source={m && sourceOf(m)} />,
-      flag: (m: ModRow, list: ListName) =>
-        list === "inactive" &&
-        versionWarned({ settings, env }, m) && (
-          <span title={`Made for ${m.supportedVersions.join(", ") || "unknown versions"}`} className="faint">
-            <Clock size={13} />
+      flag: (m: ModRow) => {
+        const installed = env?.version;
+        const newest = newestVersion(m, installed);
+        const listed = m.supportedVersions.join(", ");
+        const warned = versionWarned({ settings, env }, m);
+        const title =
+          m.supportsCurrent || isOfficial(m)
+            ? `Made for RimWorld ${listed || installed}`
+            : !listed
+              ? "Its About.xml names no game version"
+              : warned
+                ? `Made for RimWorld ${listed}, not ${installed}`
+                : `Made for RimWorld ${listed}. You dismissed the warning that it isn't marked for ${installed}.`;
+        return (
+          <span className={`version-tag${warned ? " old" : ""}`} title={title}>
+            {newest ?? "?"}
           </span>
-        ),
+        );
+      },
     }),
     [settings, env],
   );

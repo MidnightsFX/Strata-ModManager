@@ -4,7 +4,7 @@ import { Boxes, Check, MoreHorizontal } from "lucide-react";
 import { useShell } from "../shell/store";
 import { Dropdown, Modal } from "../components/ui";
 import { gameUi } from "../games/registry";
-import { changeCount, packTitle, plural, usePacks } from "./follow";
+import { changeCount, packTitle, plural, someOf, usePacks } from "./follow";
 import { useAuthor } from "./publish";
 import type { FileChange, ModChange, PackStatus } from "../api";
 
@@ -125,11 +125,6 @@ function modText(c: ModChange): React.ReactNode {
     case "toggle":
       return <>Turn <b>{c.name}</b> {c.enabled ? "on" : "off"}</>;
   }
-}
-
-/** A few names, then how many more. */
-function someOf(names: string[], shown = 4): string {
-  return names.length > shown ? `${names.slice(0, shown).join(", ")} and ${names.length - shown} more` : names.join(", ");
 }
 
 function fileText(f: FileChange): React.ReactNode {

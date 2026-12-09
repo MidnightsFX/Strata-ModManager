@@ -11,6 +11,7 @@ import { NexusSettings } from "../components/NexusSettings";
 import { CurseForgeSettings } from "../components/CurseForgeSettings";
 import { SteamCmdSettings } from "../components/SteamCmdSettings";
 import { ModhostSettings } from "../components/ModhostSettings";
+import { UpdateSettings } from "../components/UpdateSettings";
 
 export function SettingsSection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -147,6 +148,7 @@ export function SettingsPage() {
           {on("curseforge") && <CurseForgeSettings note={sharedWith("curseforge")} />}
           {settings.steamcmd && <SteamCmdSettings purpose={settings.steamcmd.purpose} onChange={settings.steamcmd.onChange} />}
           <ModhostSettings />
+          <UpdateSettings />
         </div>
       </div>
     </>

@@ -12,6 +12,7 @@ mod net;
 mod secrets;
 mod sources;
 mod steam;
+mod update;
 mod util;
 
 use tauri::ipc::Invoke;
@@ -40,6 +41,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         app::app_import_never,
         app::open_url,
         app::open_folder,
+        update::app_update_check,
+        update::app_update_install,
         commands::profiles::profile_list,
         commands::profiles::profile_create,
         commands::profiles::profile_rename,
@@ -48,6 +51,7 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::profiles::profile_open_folder,
         commands::sources::source_details,
         commands::sources::source_document,
+        commands::sources::workshop_description_html,
         commands::sources::source_updates,
         commands::sources::source_pending_find,
         commands::sources::curseforge_search,
@@ -86,6 +90,7 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::packs::pack_set_options,
         commands::packs::pack_unlink,
         commands::packs::pack_contents,
+        commands::packs::pack_makeup,
         commands::packs::pack_author_status,
         commands::packs::pack_publish,
         commands::packs::pack_push,
@@ -147,6 +152,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let root = match data_override {
                 Some(dir) => dir,
@@ -158,6 +164,7 @@ pub fn run() {
             app.manage(games);
             app.manage(app::Shared::new(root));
             app.manage(steam::commands::SteamState::default());
+            app.manage(update::Found::default());
             if installed {
                 if let Err(e) = app::register_strata_links() {
                     eprintln!("{e}");

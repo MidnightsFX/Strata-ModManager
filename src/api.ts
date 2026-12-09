@@ -1,6 +1,7 @@
 // Typed wrappers around the Rust commands. Field names mirror the Rust structs (camelCase).
 
 import { invoke } from "@tauri-apps/api/core";
+import type { AppUpdate } from "./bindings/AppUpdate";
 import type { AuthorStatus } from "./bindings/AuthorStatus";
 import type { FileChange } from "./bindings/FileChange";
 import type { FileEdit } from "./bindings/FileEdit";
@@ -10,6 +11,7 @@ import type { Origin } from "./bindings/Origin";
 import type { Pending } from "./bindings/Pending";
 import type { PackApplied } from "./bindings/PackApplied";
 import type { PackContents } from "./bindings/PackContents";
+import type { PackMakeup } from "./bindings/PackMakeup";
 import type { PackLinkInfo } from "./bindings/PackLinkInfo";
 import type { PackListing } from "./bindings/PackListing";
 import type { PackPlan } from "./bindings/PackPlan";
@@ -60,8 +62,10 @@ import type { SourceUpdate } from "./bindings/SourceUpdate";
 import type { SortResult } from "./bindings/SortResult";
 import type { SourceVersion } from "./bindings/SourceVersion";
 import type { SteamCmdInfo } from "./bindings/SteamCmdInfo";
+import type { UpdateProgress } from "./bindings/UpdateProgress";
 
 export type {
+  AppUpdate,
   AuthorStatus,
   FileChange,
   FileEdit,
@@ -71,6 +75,7 @@ export type {
   PackApplied,
   Pending,
   PackContents,
+  PackMakeup,
   PackLinkInfo,
   PackListing,
   PackPlan,
@@ -119,6 +124,7 @@ export type {
   SourceUpdate,
   SourceVersion,
   SteamCmdInfo,
+  UpdateProgress,
 };
 
 export type GameId = "rimworld" | "valheim" | "conan" | "minecraft" | "skyrim" | "skyrimse";
@@ -145,6 +151,8 @@ export interface AppInfo {
   version: string;
   /** The app has not run before: the welcome setup shows. */
   onboarding: boolean;
+  /** This copy can update itself from GitHub. */
+  updates: boolean;
 }
 
 /** Another mod manager's profile that can be imported. */
@@ -221,6 +229,10 @@ export const api = {
   importNever: () => invoke<void>("app_import_never"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  /** A newer version on GitHub, if there is one. */
+  updateCheck: () => invoke<AppUpdate | null>("app_update_check"),
+  /** Installs what `updateCheck` found and restarts; sends `app-update-progress` events while it downloads. */
+  updateInstall: () => invoke<void>("app_update_install"),
   profiles: (game: GameId) => invoke<ProfileSummary[]>("profile_list", { game }),
   createProfile: (game: GameId, req: NewProfile) => invoke<ProfileCreated>("profile_create", { game, req }),
   renameProfile: (game: GameId, id: string, name: string) => invoke<ProfileSummary[]>("profile_rename", { game, id, name }),
@@ -253,6 +265,7 @@ export const api = {
   packSetOptions: (game: GameId, profile: string, auto: boolean, mirror: boolean) => invoke<void>("pack_set_options", { game, profile, auto, mirror }),
   packUnlink: (game: GameId, profile: string) => invoke<void>("pack_unlink", { game, profile }),
   packContents: (game: GameId, profile: string) => invoke<PackContents>("pack_contents", { game, profile }),
+  packMakeup: (game: GameId, profile: string) => invoke<PackMakeup | null>("pack_makeup", { game, profile }),
   packAuthorStatus: (game: GameId, profile: string) => invoke<AuthorStatus | null>("pack_author_status", { game, profile }),
   packPublish: (game: GameId, request: PublishRequest) => invoke<PushOutcome>("pack_publish", { game, request }),
   packPush: (game: GameId, profile: string, changelog: string, overwrite: boolean) => invoke<PushOutcome>("pack_push", { game, profile, changelog, overwrite }),
@@ -283,6 +296,8 @@ export const api = {
   sourceDetails: (game: GameId, fetch: ModRef) => invoke<SourceMod | null>("source_details", { game, fetch }),
   /** A version's README or changelog as safe HTML. */
   sourceDocument: (game: GameId, fetch: ModRef, doc: Doc) => invoke<string | null>("source_document", { game, fetch, doc }),
+  /** A description in the Workshop's BBCode, such as a RimWorld mod's, as safe HTML. */
+  workshopDescriptionHtml: (text: string) => invoke<string>("workshop_description_html", { text }),
   sourceUpdates: (game: GameId, installed: ModRef[]) => invoke<SourceUpdate[]>("source_updates", { game, installed }),
   /** For each item, the file in the Downloads folder that is it, if there is one yet. */
   sourcePendingFind: (items: Pending[]) => invoke<(string | null)[]>("source_pending_find", { items }),

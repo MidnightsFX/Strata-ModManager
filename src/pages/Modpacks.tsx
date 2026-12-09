@@ -2,12 +2,81 @@ import { useEffect, useState } from "react";
 import { Boxes, ChevronLeft, ChevronRight, ExternalLink, Link2, Search, Upload } from "lucide-react";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
-import { prompt } from "../components/ui";
+import { Modal, prompt } from "../components/ui";
 import { gameUi } from "../games/registry";
 import { packLink, packTitle, plural, usePacks } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
-import { api, errorText, type PackListing, type PackServer, type PackSummary } from "../api";
+import { ModNotes } from "../modpacks/PublishDialogs";
+import { api, errorText, type GameId, type PackListing, type PackMakeup, type PackServer, type PackSummary, type ProfileSummary } from "../api";
 import { switchProfile } from "./Profiles";
+
+/** Why a modpack profile has more or fewer mods than its modpack names. */
+function Makeup({ game, profile }: { game: GameId; profile: ProfileSummary }) {
+  const [m, setM] = useState<PackMakeup | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.packMakeup(game, profile.id).then(
+      (x) => live && setM(x),
+      () => live && setM(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [game, profile]);
+  if (!m) return null;
+  const parts = [
+    `${plural(m.shared, "mod")} in the modpack`,
+    m.local.length ? `${m.local.length} can't be shared` : "",
+    m.dependencies.length ? `${m.dependencies.length} as ${m.dependencies.length === 1 ? "a dependency" : "dependencies"}` : "",
+    m.other.length ? `${m.other.length} not in it` : "",
+    m.absent.length ? `${m.absent.length} missing here` : "",
+  ].filter(Boolean);
+  const more = parts.length > 1;
+  return (
+    <>
+      <div className="row faint" style={{ fontSize: 12, gap: 6 }}>
+        <span className="grow">{parts.join(" · ")}</span>
+        {more && (
+          <button className="btn small ghost" onClick={() => setOpen(true)}>
+            Details
+          </button>
+        )}
+      </div>
+      {open && (
+        <Modal
+          wide
+          title={`${profile.name} and ${packTitle(profile.modpack!)}`}
+          onClose={() => setOpen(false)}
+          footer={
+            <button className="btn primary" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          }
+        >
+          <div className="dim">
+            The modpack names {plural(m.shared, "mod")} of this profile. These are why the profile's count differs from the modpack's.
+          </div>
+          <div className="plan-list" style={{ maxHeight: 420 }}>
+            {m.local.length > 0 && <ModNotes title="Can't be in a modpack" mods={m.local} />}
+            {m.dependencies.length > 0 && <ModNotes title="Not named, but installed as dependencies" mods={m.dependencies} />}
+            {m.other.length > 0 && <ModNotes title={profile.publishes ? "Left out, or not published yet" : "Added to this profile only"} mods={m.other} />}
+            {m.absent.length > 0 && (
+              <>
+                <div className="plan-group">{profile.publishes ? "Removed here, still in the published version" : "In the modpack, not in this profile"}</div>
+                {m.absent.map((name) => (
+                  <div key={name} className="plan-item">
+                    {name}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 export function ModpacksPage() {
   const ui = gameUi(useShell((s) => s.game));
@@ -100,6 +169,7 @@ export function ModpacksPage() {
                       Open
                     </button>
                   </div>
+                  <Makeup game={ui.id} profile={p} />
                 </div>
               ))}
             </div>

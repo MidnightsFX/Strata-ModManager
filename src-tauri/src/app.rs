@@ -202,6 +202,8 @@ pub struct AppInfo {
     version: String,
     /// The welcome setup should show: the app has not run before.
     onboarding: bool,
+    /// This copy can update itself from GitHub.
+    updates: bool,
 }
 
 /// The game to show: the one chosen while it is on, else the first installed game that is on,
@@ -227,7 +229,7 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
             })
             .collect();
         let active = active_of(&games, s.active_game.as_ref()).ok_or("Strata knows no games.")?;
-        Ok(AppInfo { active, games, version: app.package_info().version.to_string(), onboarding: !s.onboarded })
+        Ok(AppInfo { active, games, version: app.package_info().version.to_string(), onboarding: !s.onboarded, updates: crate::update::SUPPORTED })
     })
     .await
 }

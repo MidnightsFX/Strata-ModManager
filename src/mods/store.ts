@@ -115,7 +115,6 @@ export function createModsStore(game: GameId): ModsStore {
       });
       if (!r) return false;
       get().applyResult(r);
-      shell().toast("success", n === 1 ? `Installed ${itemName(plan.items[0])} ${plan.items[0].version}.` : `Installed ${n} packages.`);
       pending();
       return true;
     };

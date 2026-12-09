@@ -5,6 +5,11 @@
 # from package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json, which must agree. The
 # release notes start with the version's section of CHANGELOG.md.
 #
+# Each file is signed with the TAURI_SIGNING_PRIVATE_KEY secret (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# if the key has one), and the release's latest.json lists them for the app's updater with the
+# changelog from this version down. The app reads latest.json from the latest release and installs
+# only files signed by the key whose public half is in tauri.conf.json.
+#
 # Actions are pinned to commits; the comment names the version.
 
 name: Release
@@ -38,7 +43,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
+          if [ "$HAS_SIGNING_KEY" != true ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret isn't set, so the app couldn't install this release as an update. See Releases in docs/development.md."
+            exit 1
+          fi
           version=$(node scripts/release.mjs version)
           tag="v$version"
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
@@ -121,6 +131,17 @@ jobs:
           fi
           ls -l out
 
+      # The signature records the version, so one release's file can't be offered as another's.
+      - name: Sign the files for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          for f in out/*; do
+            npx tauri signer sign --app-version "$VERSION" "$f" > /dev/null
+          done
+          ls -l out
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -144,7 +165,9 @@ jobs:
         with:
           persist-credentials: false
           path: source
-          sparse-checkout: CHANGELOG.md
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/updater-manifest.mjs
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -155,9 +178,13 @@ jobs:
       - name: Publish
         run: |
           cd release
+          mkdir ../signatures
+          mv -- *.sig ../signatures/
           sha256sum -- * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           changes=$(awk -v heading="**$VERSION**" '{ sub(/\r$/, "") } $0 == heading { found = 1; next } found && /^\*\*[0-9]/ { exit } found' ../source/CHANGELOG.md)
+          node ../source/scripts/updater-manifest.mjs "$VERSION" "$GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG" ../signatures ../source/CHANGELOG.md > latest.json
+          cat latest.json
           cat > ../notes.md <<EOF
           $changes
 
@@ -165,7 +192,7 @@ jobs:
 
           **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.
 
-          \`SHA256SUMS.txt\` lists the checksums of the files.
+          Strata offers new releases itself and installs them when you click **Update**. \`SHA256SUMS.txt\` lists the checksums of the files; \`latest.json\` is what the app reads to find this release.
           EOF
           prerelease=()
           case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac

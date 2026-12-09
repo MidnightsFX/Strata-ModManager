@@ -75,10 +75,14 @@ into `STRATA_TEST_DIR` (or a temp folder); the test profile they build carries a
 
 The *Release* workflow (`.github/workflows/release.yml`) builds the Windows installer, a Linux
 `.deb` and a Linux AppImage on GitHub's machines, runs the tests on both systems, and publishes the
-files with their checksums as a GitHub release for the version.
+files with their checksums as a GitHub release for the version. The *Tests* workflow
+(`.github/workflows/test.yml`) runs the same tests on Windows and Linux for every push to `main` and
+every pull request, so a failure on only one system shows up before a release is tagged.
 
 1. Set the new version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Add a `**<version>**` section to `CHANGELOG.md`; the release notes start with it.
+2. Add a `**<version>**` line and its `- ` bullets at the top of `CHANGELOG.md`. The release notes
+   start with that section; `latest.json` carries it and every older one, so the app can show what
+   each version changed since the one installed.
 3. Commit and push.
 4. Run `npm run release`. It checks that the three versions agree, that everything is committed and
    pushed, and that the version has no release yet. Then it tags the commit `v<version>` and pushes
@@ -87,6 +91,30 @@ files with their checksums as a GitHub release for the version.
 The workflow can also be started from the repository's *Actions* tab (*Release → Run workflow*),
 which tags the commit itself. A version with a suffix, such as `1.2.0-beta.1`, is published as a
 pre-release. The Windows installer is not code-signed, so SmartScreen may warn before it runs.
+
+### Updates
+
+A built copy of Strata looks for a new version a few seconds after it starts and every six hours,
+by reading `latest.json` from the latest release (`plugins.updater` in `tauri.conf.json`). When the
+version there is newer, a button at the top right of every page and **Settings → Updates** offer it,
+with the `CHANGELOG.md` section of each version after the one running. **Update and restart** downloads the file for the system, checks its signature, installs it and
+starts the app again: on Windows the installer runs on its own with a progress bar and starts the
+app when done, on Linux the AppImage is replaced where it is, and the `.deb` is installed after a
+password prompt. Copies started with `npm run dev` never update. A pre-release is never the
+latest release, so it is not offered.
+
+The Release workflow signs each file with `tauri signer sign`, and `scripts/updater-manifest.mjs`
+writes `latest.json` from the signatures. The app installs a file only if it is signed by the
+private key whose public half is `plugins.updater.pubkey`, for the version `latest.json` names. The
+key is kept in two repository secrets (*Settings → Secrets and variables → Actions*):
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the contents of the key file. It was made with
+  `npx tauri signer generate -w %USERPROFILE%\.tauri\strata-updater.key`.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password, only if it has one (that key has none).
+
+Without the key secret the workflow stops at its first step. Keep a copy of the key file somewhere
+safe: if it is lost, no release can update the copies already installed. A new key (its `.pub` file
+goes into `pubkey`) only reaches those who install a release made with it by hand.
 
 ## Layout
 
@@ -102,9 +130,9 @@ src/                     UI (React + TypeScript)
                          running server (GameStrip.tsx, summary.tsx), the first-start setup
                          (Onboarding.tsx: the games to show, profiles to import, a short tour), the
                          start-up import from other mod managers (imports.tsx holds what both use),
-                         and a page's
-                         unsaved edits (unsaved.tsx: `useUnsaved` shows the Save bar and asks before
-                         the page, profile or game is left)
+                         a page's unsaved edits (unsaved.tsx: `useUnsaved` shows the Save bar and
+                         asks before the page, profile or game is left), and Strata's own updates
+                         (update.tsx)
   pages/                 the pages games share: Mods, OrderedMods (a list whose order matters),
                          Browse (each game's tabs, then the Steam Workshop site with a bar for the
                          mod shown from Workshop.tsx, then Modrinth and CurseForge from RemoteBrowse.tsx),
@@ -170,6 +198,7 @@ src-tauri/src/
   formats/               settings files: BepInEx .cfg and Unreal-style .ini (ini.rs)
   files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
+  update.rs              finding and installing a new version of Strata from its GitHub releases
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
   steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs),
                          getting a modpack's Workshop items (workshop_jobs.rs),
@@ -179,8 +208,10 @@ src-tauri/data/          bundled community rules (CC0)
 src-tauri/tauri.*.json   app settings; the .windows and .linux files pick each system's bundles
 scripts/build.ps1        the full Windows build, tests included
 scripts/release.mjs      tags a release (npm run release)
+scripts/updater-manifest.mjs
+                         writes a release's latest.json, which the app reads to find updates
 CHANGELOG.md             what each version changed; the release notes start with its section
-.github/workflows/       the Release workflow
+.github/workflows/       the Tests workflow (every push to main and pull request) and the Release workflow
 ```
 
 ## Adding a game

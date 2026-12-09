@@ -6,7 +6,10 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
 - **Mods**: inactive and active lists side by side, with a details panel for the selected mod.
   Drag and drop between and within the lists (several at once with Ctrl/Shift), double-click to
   toggle, Alt+↑/↓ to move, Delete to deactivate, Ctrl+Z / Ctrl+Y to undo and redo, Ctrl+S to save,
-  F5 to rescan.
+  F5 to rescan. Each row shows the newest game version the mod is marked for, in orange when that
+  is not the installed version (unless its warning was dismissed). The details panel shows the
+  mod's description the way its Workshop page does, with its images, links, headings, lists and
+  tables.
 - **Problems, checked live** as you edit: missing dependencies (one click to activate them, or to
   subscribe to them), mods that are not installed (including a mod that changed its package id),
   incompatible mods, load order rule violations, mods placed above Core, and mods not marked for

@@ -46,6 +46,8 @@ interface State {
   games: GameInfo[];
   game: GameId;
   appVersion: string;
+  /** This copy can update itself from GitHub. */
+  appUpdates: boolean;
   /** The active game's page that is showing. */
   view: string;
   /** The page each game showed last, which it opens on again. */
@@ -54,7 +56,7 @@ interface State {
   servers: Partial<Record<GameId, boolean>>;
   /** Open dialogs. The native Workshop webview hides while any are open. */
   modals: number;
-  /** Messages showing; errors stay until dismissed. */
+  /** Messages showing until they time out; errors show longer. */
   toasts: Toast[];
   /** The latest messages, newest first. */
   history: Toast[];
@@ -77,8 +79,7 @@ interface Actions {
   /** Asks about the page's unsaved edits, if it has any; false means stay. */
   leavePage: () => Promise<boolean>;
   toast: (kind: Toast["kind"], text: string) => void;
-  dismissToast: (id: number) => void;
-  /** Forgets every message, shown or not. */
+  /** Forgets every message, the ones still showing too. */
   clearMessages: () => void;
   modalOpened: () => void;
   modalClosed: () => void;
@@ -94,6 +95,8 @@ export type Shell = State & Actions;
 let toastId = 1;
 let jobId = 1;
 const SHOW_AFTER_MS = 400;
+const MESSAGE_MS = 6000;
+const ERROR_MS = 15000;
 const HISTORY = 40;
 const newestLabel = (jobs: Job[]) => jobs[jobs.length - 1]?.label ?? null;
 
@@ -113,6 +116,7 @@ export const useShell = create<Shell>((set, get) => ({
   games: [],
   game: "rimworld",
   appVersion: "",
+  appUpdates: false,
   view: "mods",
   views: savedViews(),
   servers: {},
@@ -134,6 +138,7 @@ export const useShell = create<Shell>((set, get) => ({
         game: info.active,
         view: get().views[info.active] ?? get().view,
         appVersion: info.version,
+        appUpdates: info.updates,
       });
     } catch (e) {
       set({ bootError: errorText(e) });
@@ -176,9 +181,8 @@ export const useShell = create<Shell>((set, get) => ({
   toast: (kind, text) => {
     const t: Toast = { id: toastId++, kind, text, at: Date.now() };
     set({ toasts: [...get().toasts, t], history: [t, ...get().history].slice(0, HISTORY) });
-    if (kind !== "error") window.setTimeout(() => get().dismissToast(t.id), 6000);
+    window.setTimeout(() => set({ toasts: get().toasts.filter((x) => x.id !== t.id) }), kind === "error" ? ERROR_MS : MESSAGE_MS);
   },
-  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
   clearMessages: () => set({ toasts: [], history: [] }),
 
   modalOpened: () => set({ modals: get().modals + 1 }),

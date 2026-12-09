@@ -51,6 +51,11 @@ function hasUpdate(s: PackStatus | null): s is PackStatus & { latest: string } {
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** A few names, then how many more. */
+export function someOf(names: string[], shown = 4): string {
+  return names.length > shown ? `${names.slice(0, shown).join(", ")} and ${names.length - shown} more` : names.join(", ");
+}
+
 export function packLink(server: string, owner: string, name: string): string {
   const q = new URLSearchParams({ server, community: game().modpacks!.community, owner, name });
   return `strata://modpack?${q}`;

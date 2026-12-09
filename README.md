@@ -16,6 +16,9 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
      `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim with a profile and
      Steam subscriptions are Windows-only for now.
+   Strata looks for new versions itself: when one is out, an **Update** button at the top right of
+   the window shows what changed, installs it and restarts. Copies of 0.4.0 and older need the new
+   installer once.
 2. Start Strata. The first time, a short setup lists the games it found, each switched on (turn off the ones
    you don't want), offers to bring over the profiles other mod managers have for them, and shows you around.
    **Settings → Games → Run setup again** brings it back.

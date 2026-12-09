@@ -4,4 +4,8 @@ export type ShareMod = { key: string, name: string, version: string,
 /**
  * Why it cannot be in a modpack.
  */
-unshareable: string | null, };
+unshareable: string | null, 
+/**
+ * The names of the profile's mods that need it.
+ */
+neededBy: Array<string>, };

@@ -199,7 +199,7 @@ impl PackGame for Conan {
     fn share_mods(&self, cx: &Cx<ConanState>, profile: &str) -> Res<Vec<ShareMod>> {
         let p = load_profile(cx.st, profile)?;
         let c = catalog(cx);
-        Ok(p.mods.iter().map(|e| ShareMod { key: key_of(&e.id), name: label(e, &c), version: installed(&c, &e.id).and_then(version_of).unwrap_or_default(), unshareable: unshareable(e, &c) }).collect())
+        Ok(p.mods.iter().map(|e| ShareMod { key: key_of(&e.id), name: label(e, &c), version: installed(&c, &e.id).and_then(version_of).unwrap_or_default(), unshareable: unshareable(e, &c), needed_by: vec![] }).collect())
     }
 
     /// Gets the Workshop items that are not installed. Steam updates the others by itself.

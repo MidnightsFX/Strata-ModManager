@@ -1,3 +1,10 @@
+**0.5.0**
+- Strata now finds its own new versions and installs them in place when you click Update.
+- The Modpacks page shows how many of a profile's mods its modpack names, and why the others are left out.
+- RimWorld mods show the newest game version they are made for, and their descriptions look the way they do on the Workshop.
+- Browse keeps its place in the list after you install or update a mod.
+- Fewer messages pop up, and every message now closes by itself.
+
 **0.4.0**
 - Adds Conan Exiles, with its load order, Workshop mods, profiles and dedicated server.
 - Adds Minecraft: Java Edition, with mods from Modrinth and CurseForge and each profile launched through the Minecraft Launcher.
@@ -12,3 +19,25 @@
 - The Valheim and Conan Exiles dedicated servers can be installed and updated from the app and run with a profile of their own.
 - The config editor colours more file types, checks JSON and YAML as you type, and asks before dropping unsaved edits.
 - On Windows, Nexus Mods and CurseForge keys are now kept in the system's credential store.
+
+**0.3.0**
+- Steam Mod Manager is now called Strata.
+- Adds Valheim, with profiles that each keep their own mods and start the game with them.
+- Valheim mods can be found, installed and updated from Thunderstore, Hexium, Nexus Mods and your own mod servers.
+- Gale and r2modman profiles can be brought over, and profiles can be exported and imported as files or codes.
+- Mods you build yourself can be linked into a profile so it always has the latest build.
+- Each mod's settings can be edited as a form that describes every setting.
+- Valheim modpacks can be followed and published, and updating one keeps your own changes.
+- The Valheim dedicated server can be run with a profile's mods.
+- Adds colour themes and a choice of how large mods are drawn.
+
+**0.2.0**
+- A RimWorld mod's warning that it isn't made for your game version can be dismissed, and comes back when the game updates.
+
+**0.1.0**
+- First release, for RimWorld: arrange your mods by dragging them, with problems such as missing dependencies checked as you go.
+- Auto-sort orders mods by their own rules, your rules and the community's rules.
+- Profiles each keep their own mod list, and can keep their own saves and mod settings too.
+- The Saves page lists every save with its mods and how they differ from the current profile.
+- Mod lists can be shared as codes or files, or imported from other tools, saves and Workshop collections.
+- The Steam Workshop opens inside the app, where mods can be subscribed to, updated or downloaded with SteamCMD.

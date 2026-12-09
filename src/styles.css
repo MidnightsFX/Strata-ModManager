@@ -548,10 +548,36 @@ a:hover {
 }
 
 .main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+/* Strata's own update, in the top row of every page; that row keeps room for it. */
+.update-corner {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  z-index: 5;
+}
+.main:has(> .source-tabs:first-child) > .update-corner {
+  top: 7px;
+}
+.main.has-update > .toolbar:first-child,
+.main.has-update > .source-tabs:first-child {
+  padding-right: 136px;
+}
+.update-notes h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.update-notes .markdown {
+  margin-top: 4px;
+}
+.update-notes .markdown ul {
+  margin: 0;
+  padding-left: 20px;
 }
 
 /* ---- Buttons and inputs ------------------------------------------------------------------- */
@@ -643,6 +669,8 @@ textarea.input {
   position: relative;
   display: flex;
   align-items: center;
+  width: 260px;
+  min-width: 140px;
 }
 .search svg {
   position: absolute;
@@ -652,7 +680,7 @@ textarea.input {
 }
 .search .input {
   padding-left: 30px;
-  width: 260px;
+  width: 100%;
 }
 .select {
   height: 30px;
@@ -692,6 +720,14 @@ textarea.input {
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   min-height: 52px;
+}
+/* When a toolbar is crowded, its search box and lists narrow and its buttons keep their size. */
+.toolbar > .btn,
+.toolbar > .btn-group {
+  flex-shrink: 0;
+}
+.toolbar > .select {
+  min-width: 110px;
 }
 .toolbar h1 {
   font-size: 15px;
@@ -885,6 +921,23 @@ body.resizing {
   display: flex;
   gap: 4px;
   flex: none;
+}
+.version-tag {
+  align-self: center;
+  min-width: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 15px;
+  text-align: center;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.version-tag.old {
+  color: var(--warning);
+  border-color: rgba(233, 185, 73, 0.4);
+  background: rgba(233, 185, 73, 0.1);
 }
 .sev-error {
   color: var(--error);
@@ -1517,23 +1570,6 @@ input[type="range"] {
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-.activity-close {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin: -1px -3px 0 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-.activity-close:hover {
-  background: var(--hover);
-  color: var(--text);
 }
 .activity-more {
   border: 0;

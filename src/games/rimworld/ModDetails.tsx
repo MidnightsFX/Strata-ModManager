@@ -23,9 +23,10 @@ import { isOfficial, sourceOf, type Issue, type ModRow, type ModSource } from ".
 import { workshopId, WorkshopButtons, WorkshopChip } from "../../mods/workshop";
 import { IssueList } from "../../mods/OrderedList";
 import { formatBytes, formatDate } from "../../format";
-import { plainText, useRimWorld, versionDismissed } from "./store";
+import { useRimWorld, versionDismissed } from "./store";
 import { RulesDialog } from "./RulesDialog";
 import { useShell } from "../../shell/store";
+import { Html } from "../../components/parts";
 
 const shell = () => useShell.getState();
 
@@ -333,7 +334,7 @@ export function ModDetails() {
         {m.description && (
           <div>
             <div className="section-title">Description</div>
-            <div className="description">{plainText(m.description)}</div>
+            <Description text={m.description} />
           </div>
         )}
         <div>
@@ -345,6 +346,33 @@ export function ModDetails() {
       {rulesFor && <RulesDialog mod={rulesFor} onClose={() => setRulesFor(null)} />}
     </>
   );
+}
+
+/** Descriptions already turned into HTML, so going back to a mod shows its description at once. */
+const described = new Map<string, string>();
+
+/** A mod's About.xml description, which is usually its Workshop page's BBCode. */
+function Description({ text }: { text: string }) {
+  // undefined while it is being converted, null if that failed.
+  const [html, setHtml] = useState<string | null | undefined>(() => described.get(text));
+  useEffect(() => {
+    setHtml(described.get(text));
+    if (described.has(text)) return;
+    let live = true;
+    api
+      .workshopDescriptionHtml(text)
+      .then((h) => {
+        described.set(text, h);
+        if (live) setHtml(h);
+      })
+      .catch(() => live && setHtml(null));
+    return () => {
+      live = false;
+    };
+  }, [text]);
+  if (html === undefined) return null;
+  if (html === null) return <div className="description">{text}</div>;
+  return <Html html={html} />;
 }
 
 function Preview({ mod }: { mod: ModRow }) {

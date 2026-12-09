@@ -11,8 +11,9 @@ import { GameStrip } from "./GameStrip";
 import { ImportWelcome } from "./ImportWelcome";
 import { Onboarding } from "./Onboarding";
 import { UnsavedBar } from "./unsaved";
+import { UpdateButton, UpdateHost, useUpdate, useUpdateChecks } from "./update";
 import { ContextMenuHost, DialogHost } from "../components/ui";
-import { GAMES, gameUi, pageOf, switchGame, usePages, type GameUi } from "../games/registry";
+import { closeWarnings, gameUi, pageOf, switchGame, usePages, type GameUi } from "../games/registry";
 import { PlanDialogHost } from "../mods/PlanDialog";
 import { PendingHost } from "../mods/PendingDialog";
 import { LogHost } from "../mods/LogDialog";
@@ -47,6 +48,8 @@ export default function App() {
   const game = useShell((s) => s.game);
   const boot = useShell((s) => s.boot);
   const onboarding = useShell((s) => !!s.onboarding);
+  const updateShown = useUpdate((s) => !!s.found);
+  useUpdateChecks();
 
   useEffect(() => {
     boot();
@@ -84,12 +87,7 @@ export default function App() {
   useEffect(() => {
     const win = getCurrentWindow();
     const un = win.onCloseRequested(async (e) => {
-      const unsaved = useShell.getState().unsaved;
-      const warnings = unsaved ? [`Your changes to ${unsaved.what} are not saved.`] : [];
-      for (const g of GAMES) {
-        const w = await g.closeWarning?.();
-        if (w) warnings.push(w);
-      }
+      const warnings = await closeWarnings();
       if (!warnings.length) return;
       const leave = await ask(`${warnings.join("\n")}\nClose anyway?`, {
         title: "Close Strata?",
@@ -125,13 +123,15 @@ export default function App() {
     <div className="app">
       <GameStrip />
       <Sidebar />
-      <main className="main">
+      <main className={`main${updateShown ? " has-update" : ""}`}>
         <GameMain key={game} ui={gameUi(game)} />
         <UnsavedBar />
+        <UpdateButton />
       </main>
       <ContextMenuHost />
       <DialogHost />
       <SignInHost />
+      <UpdateHost />
       <ImportWelcome />
     </div>
   );

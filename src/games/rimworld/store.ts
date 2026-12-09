@@ -232,12 +232,18 @@ export function versionWarned(s: Pick<RimWorldStore, "settings" | "env">, m: Mod
   return !versionDismissed(s, m);
 }
 
+/** The newest game version `m` is marked for, such as "1.6": the installed version when it is among them. */
+export function newestVersion(m: ModRow, installed: string | undefined): string | null {
+  if (installed && (m.supportsCurrent || isOfficial(m))) return installed;
+  const parts = (v: string) => v.trim().split(".").slice(0, 2).map((n) => parseInt(n, 10) || 0);
+  let best: number[] | null = null;
+  for (const p of m.supportedVersions.map(parts)) {
+    if (!best || p[0] > best[0] || (p[0] === best[0] && (p[1] ?? 0) > (best[1] ?? 0))) best = p;
+  }
+  return best && best.join(".");
+}
+
 /** Whether the user dismissed `m`'s game version warning for the installed version. */
 export function versionDismissed(s: Pick<RimWorldStore, "settings" | "env">, m: ModRow): boolean {
   return !m.supportsCurrent && !!s.env && s.settings?.versionWarningsDismissed?.[m.package.toLowerCase()] === s.env.version;
-}
-
-/** Removes Unity rich text tags (`<color=...>`, `<b>`, ...) that mod descriptions use. */
-export function plainText(s: string): string {
-  return s.replace(/<\/?(color|b|i|size|material|quad|u|s)(=[^>]*)?>/gi, "").replace(/\r\n/g, "\n");
 }

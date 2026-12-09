@@ -201,7 +201,7 @@ impl PackGame for Minecraft {
 
     fn share_mods(&self, cx: &Cx<MinecraftState>, profile: &str) -> Res<Vec<ShareMod>> {
         let p = load(cx.st, profile)?;
-        Ok(local_mods(&files(cx.st, profile)?, &p.mods).into_iter().map(|m| ShareMod { key: m.key, name: m.label, version: m.version, unshareable: (!m.from_source).then_some(HAND_ADDED) }).collect())
+        Ok(local_mods(&files(cx.st, profile)?, &p.mods).into_iter().map(|m| ShareMod { key: m.key, name: m.label, version: m.version, unshareable: (!m.from_source).then_some(HAND_ADDED), needed_by: vec![] }).collect())
     }
 
     fn fetch(&self, cx: &Cx<MinecraftState>, profile: &str, job: &Job, out: &mut Outcome, progress: ProgressFn) -> Res<Fetched> {

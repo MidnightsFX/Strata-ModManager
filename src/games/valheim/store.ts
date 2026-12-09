@@ -5,7 +5,6 @@ import { useShell } from "../../shell/store";
 import { confirmAction } from "../../components/ui";
 import { sourceId, vh, type SourceStatus, type VEnv, type VProfile, type VSettings } from "./api";
 import { createModsStore } from "../../mods/store";
-import { installedNexus } from "../../mods/NexusBrowse";
 
 export const useValheimMods = createModsStore("valheim");
 const mods = () => useValheimMods.getState();
@@ -208,10 +207,7 @@ export const useValheim = create<VStore>((set, get) => {
         const ok = await confirmAction(`Install ${info.name}${info.version ? ` ${info.version}` : ""}?`, `${kind} Into ${p.name}:\n\n${shown}`, "Install");
         if (!ok) continue;
         const r = await shell().run(`Installing ${info.name}…`, () => vh.installFile(p.id, path));
-        if (r) {
-          mods().applyResult(r);
-          shell().toast("success", `Installed ${info.name}.`);
-        }
+        if (r) mods().applyResult(r);
       }
     },
 
@@ -220,10 +216,7 @@ export const useValheim = create<VStore>((set, get) => {
       if (!p) return false;
       const job = shell().startJob("Downloading from Nexus Mods…");
       try {
-        const r = await vh.nexusInstall(p.id, modId, fileId, link ?? null);
-        mods().applyResult(r);
-        const m = installedNexus(r.scan, modId);
-        shell().toast("success", `Installed ${m?.name ?? "the mod"} ${m?.version ?? ""} from Nexus Mods.`);
+        mods().applyResult(await vh.nexusInstall(p.id, modId, fileId, link ?? null));
         return true;
       } catch (e) {
         const msg = errorText(e);

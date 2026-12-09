@@ -233,7 +233,15 @@ impl PackGame for Valheim {
     fn share_mods(&self, cx: &Cx<ValheimState>, profile: &str) -> Res<Vec<ShareMod>> {
         let sources = self.sources(cx, true);
         let p = profile::load(&cx.st.data_dir, profile)?;
-        Ok(p.mods.iter().map(|m| ShareMod { key: local_key(m), name: m.display_name.clone().unwrap_or_else(|| m.full_name.clone()), version: m.version.clone(), unshareable: unshareable(m, &sources) }).collect())
+        let scan = scan::scan(&profile_dir(cx.st, profile)?, &p).mods;
+        let shown = |m: &InstalledMod| match scan.iter().find(|r| r.key == m.full_name) {
+            Some(r) => r.name.clone(),
+            None => m.full_name.rsplit_once('-').map_or(m.full_name.as_str(), |(_, n)| n).replace('_', " "),
+        };
+        let mut out: Vec<ShareMod> = p.mods.iter().map(|m| ShareMod { key: local_key(m), name: shown(m), version: m.version.clone(), unshareable: unshareable(m, &sources), needed_by: vec![] }).collect();
+        let by_hand = scan.iter().filter(|m| m.installed_by == InstalledBy::User);
+        out.extend(by_hand.map(|m| ShareMod { key: m.key.clone(), name: m.name.clone(), version: m.version.clone().unwrap_or_default(), unshareable: Some("It was put in the profile's folder by hand, so others could not download it."), needed_by: vec![] }));
+        Ok(out)
     }
 
     fn fetch(&self, cx: &Cx<ValheimState>, profile: &str, job: &Job, out: &mut Outcome, progress: ProgressFn) -> Res<Fetched> {
@@ -935,6 +943,41 @@ mod follow_tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(mods(&st, &id), [m("Me-Pack", "2.0.0", true), m("O-A", "2.0.0", true), m("O-C", "1.0.0", true), m("denikson-BepInExPack_Valheim", "5.4.0", true)]);
         assert_eq!(fs::read_to_string(&cfg_path).unwrap(), r2.2);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_makeup_tells_dependencies_and_local_mods_apart() {
+        let root = std::env::temp_dir().join(format!("strata-pack-makeup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let st = ValheimState::new(&root);
+        let mut s = st.settings().clone();
+        s.disabled_sources = vec!["thunderstore".into(), "hexium".into()];
+        s.sources = vec![source()];
+        st.save_settings(s).unwrap();
+        let noop = |_: &str, _: &'static str, _: u64, _: Option<u64>| {};
+        let loader = package(&st, "denikson-BepInExPack_Valheim", "5.4.0", &[], &[("BepInExPack_Valheim/winhttp.dll", "w"), ("BepInExPack_Valheim/BepInEx/core/BepInEx.Preloader.dll", "p")]);
+        let a = package(&st, "O-A", "1.0.0", &["O-B-1.0.0"], &[("plugins/A.dll", "a")]);
+        let b = package(&st, "O-B", "1.0.0", &[], &[("plugins/B.dll", "b")]);
+        let pack = package(&st, "Me-Pack", "1.0.0", &["denikson-BepInExPack_Valheim-5.4.0", "O-A-1.0.0"], &[]);
+        let json = format!(
+            r#"[{{"name":"BepInExPack_Valheim","owner":"denikson","versions":[{loader}]}},
+               {{"name":"A","owner":"O","versions":[{a}]}},
+               {{"name":"B","owner":"O","versions":[{b}]}},
+               {{"name":"Pack","owner":"Me","categories":["Modpacks"],"versions":[{pack}]}}]"#
+        );
+        st.set_index(index::tests::fixture(source(), &json));
+        let (id, report) = subscribe(&st, Origin::Package { source: "test".into(), full_name: "Me-Pack".into() }, "Packed", &noop).unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        fs::write(profile_dir(&st, &id).unwrap().join("BepInEx/plugins/Loose.dll"), "l").unwrap();
+
+        let made = engine::makeup(&Valheim, &cx(&st), &id).unwrap().unwrap();
+        let names = |l: &[ShareMod]| l.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        assert_eq!(made.shared, 3, "the loader, O-A and the pack itself");
+        assert_eq!(names(&made.dependencies), ["B"]);
+        assert_eq!(made.dependencies[0].needed_by, ["A"]);
+        assert_eq!(names(&made.local), ["Loose"]);
+        assert!(made.other.is_empty() && made.absent.is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 

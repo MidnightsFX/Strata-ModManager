@@ -31,7 +31,11 @@ publish modpacks.
   - Settings files shared for the first time always wait for your OK, since they can hold passwords.
   - *Choose what is shared* keeps mods and settings files out, and the button beside a setting on the *Config*
     page keeps that one setting out.
-  - A mod Strata cannot name for others, such as one added by hand, stays out and is listed.
+  - A mod Strata cannot name for others, such as one added by hand, stays out and is listed under *Can't be in a
+    modpack* with the reason. Mods that others in the profile need say so.
+- **Counts**: the *Modpacks* page says how many of each modpack profile's mods the modpack names, and *Details*
+  lists the rest: mods that cannot be in a modpack, dependencies the modpack does not name (installing its mods
+  brings them along), and mods in only one of the two.
   - If the modpack was published from somewhere else in the meantime, you replace that version or follow it from
     then on.
 

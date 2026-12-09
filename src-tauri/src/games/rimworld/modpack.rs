@@ -250,7 +250,7 @@ impl PackGame for RimWorld {
     fn share_mods(&self, cx: &Cx<AppState>, profile: &str) -> Res<Vec<ShareMod>> {
         let p = profiles::load(&cx.st.data_dir, profile)?;
         let (c, v) = (catalog(cx), game_version(cx));
-        Ok(p.mods.iter().map(|e| ShareMod { key: entry_key(e, &c), name: label(e, &c), version: installed(&c, &e.id).and_then(|m| version_of(m, &v)).unwrap_or_default(), unshareable: unshareable(e, &c) }).collect())
+        Ok(p.mods.iter().map(|e| ShareMod { key: entry_key(e, &c), name: label(e, &c), version: installed(&c, &e.id).and_then(|m| version_of(m, &v)).unwrap_or_default(), unshareable: unshareable(e, &c), needed_by: vec![] }).collect())
     }
 
     /// Gets the Workshop items that are not installed; Steam updates the others by itself. The

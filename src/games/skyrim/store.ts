@@ -2,7 +2,6 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { api, errorText, withListedName, type ProfileSummary, type Scan } from "../../api";
 import { confirmAction } from "../../components/ui";
 import { createModsStore, type ModsStore } from "../../mods/store";
-import { installedNexus } from "../../mods/NexusBrowse";
 import { isDirty, orderedSlice, type ListEntry, type OrderedList } from "../../mods/ordered";
 import { useShell } from "../../shell/store";
 import { loot, skyrimApi, type LootInfo, type SkyrimApi, type SkyrimEnv, type SkyrimGame, type SkyrimPlugin, type SkyrimSettings } from "./api";
@@ -222,13 +221,13 @@ export function createSkyrim(game: SkyrimGame): Skyrim {
     installFiles: async (paths) => {
       for (const path of paths) {
         const name = path.split(/[\\/]/).pop() ?? path;
-        if (await installing(`Installing ${name}…`, (p) => sk.installFile(p, path))) shell().toast("success", `Installed ${name}.`);
+        await installing(`Installing ${name}…`, (p) => sk.installFile(p, path));
       }
     },
 
     reinstall: async (key) => {
       const name = mods().scan?.mods.find((m) => m.key === key)?.name ?? key;
-      if (await installing(`Reinstalling ${name}…`, (p) => sk.reinstall(p, key))) shell().toast("success", `Reinstalled ${name}.`);
+      await installing(`Reinstalling ${name}…`, (p) => sk.reinstall(p, key));
     },
 
     orderMods: async (keys) => {
@@ -263,10 +262,7 @@ export function createSkyrim(game: SkyrimGame): Skyrim {
       if (!p) return false;
       const job = shell().startJob("Downloading from Nexus Mods…");
       try {
-        const r = await sk.nexusInstall(p.id, modId, fileId, link ?? null);
-        mods().applyResult(r);
-        const m = installedNexus(r.scan, modId);
-        shell().toast("success", `Installed ${m?.name ?? "the mod"} ${m?.version ?? ""} from Nexus Mods.`);
+        mods().applyResult(await sk.nexusInstall(p.id, modId, fileId, link ?? null));
         return true;
       } catch (e) {
         const msg = errorText(e);

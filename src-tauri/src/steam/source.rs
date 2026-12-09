@@ -54,7 +54,7 @@ impl ModSource for WorkshopSource {
         Ok(Some(SourceMod {
             fetch: ModRef::workshop(id),
             name: i.title,
-            description: (!i.description.is_empty()).then(|| markdown::bbcode_to_html(&i.description)),
+            description: (!i.description.is_empty()).then(|| markdown::workshop_to_html(&i.description)),
             icon: i.preview_url,
             page: Some(format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}")),
             categories: i.tags,
