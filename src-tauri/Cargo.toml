@@ -1,6 +1,6 @@
 [package]
 name = "strata"
-version = "0.4.0"
+version = "0.5.0"
 description = "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft and Skyrim."
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
