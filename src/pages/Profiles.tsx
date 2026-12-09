@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { Boxes, Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, type ProfileSummary } from "../api";
 import type { JsonValue } from "../bindings/serde_json/JsonValue";
@@ -62,7 +63,7 @@ export function ProfilesPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <h1>Profiles</h1>
         <span className="dim">{p.blurb}</span>
         <span className="grow" />
@@ -74,7 +75,7 @@ export function ProfilesPage() {
         <button className="btn primary" onClick={() => open((close) => <NewProfileDialog ui={ui} onClose={close} />)}>
           <Plus size={14} /> New profile
         </button>
-      </div>
+      </Toolbar>
       <div className="page">
         <div className="grid-cards">
           {profiles.map((x) => {

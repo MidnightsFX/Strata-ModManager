@@ -3,6 +3,7 @@
 - The Modpacks page shows how many of a profile's mods its modpack names, and why the others are left out.
 - RimWorld mods show the newest game version they are made for, and their descriptions look the way they do on the Workshop.
 - Browse keeps its place in the list after you install or update a mod.
+- Buttons that don't fit in a page's top bar move into a … menu, which turns orange when it holds one that needs you.
 - Fewer messages pop up, and every message now closes by itself.
 
 **0.4.0**

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { Boxes, ChevronLeft, ChevronRight, ExternalLink, Link2, Search, Upload } from "lucide-react";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
@@ -139,7 +140,7 @@ export function ModpacksPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <h1>Modpacks</h1>
         <span className="dim">A profile that follows a modpack gets its mods and settings, and its updates as they come out.</span>
         <span className="grow" />
@@ -149,7 +150,7 @@ export function ModpacksPage() {
         <button className="btn" onClick={() => useAuthor.getState().setPublishing(current ?? "")}>
           <Upload size={14} /> Publish a profile…
         </button>
-      </div>
+      </Toolbar>
       <div className="page">
         {following.length > 0 && (
           <div className="settings-section">

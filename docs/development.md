@@ -142,7 +142,8 @@ src/                     UI (React + TypeScript)
                          drop, the install plan, the dialog for downloads only the user can start,
                          and the log a problem was found in (LogDialog.tsx)
   modpacks/              following and publishing modpacks
-  components/            dialogs, menus and the settings sections games share, and the Config page's
+  components/            dialogs, menus, the page toolbar (Toolbar.tsx: what does not fit moves into
+                         its "…" menu) and the settings sections games share, and the Config page's
                          text editor (CodeEditor.tsx, CodeMirror) with its JSON and YAML checks
                          and formatting (configText.ts)
   games/registry.ts      every game the UI knows, and what each shared page needs from it

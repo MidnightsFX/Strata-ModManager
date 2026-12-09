@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { ChevronRight, Eye, EyeOff, FileCode2, FolderOpen, Layers, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { api, errorText, type SettingEntry, type ConfigContent, type ConfigFile, type SettingRef } from "../api";
 import { timeAgo } from "../format";
@@ -329,7 +330,7 @@ export function ConfigPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <div className="search">
           <Search size={14} />
           <input id="page-search" className="input" placeholder="Search files and settings…" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -343,7 +344,7 @@ export function ConfigPage() {
             <FileCode2 size={14} /> {raw === null ? "Edit as text" : "Edit as form"}
           </button>
         )}
-      </div>
+      </Toolbar>
       <div className="split-body config">
         <div className="pane">
           <div className="pane-head">

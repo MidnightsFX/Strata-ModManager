@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { listen } from "@tauri-apps/api/event";
 import { Download, Loader2, Play, Square } from "lucide-react";
 import { api, errorText, FOREIGN, type ServerOptions, type ServerStatus } from "../api";
@@ -177,7 +178,7 @@ export function ServerPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <h1>Dedicated server</h1>
         <select className="select" value={profile.id} onChange={(e) => choose(e.target.value)} title="The profile whose mods and options the server runs with">
           {profiles.map((p) => (
@@ -206,7 +207,7 @@ export function ServerPage() {
             {busy ? <Loader2 size={14} className="spin" /> : <Play size={13} />} Start server
           </button>
         )}
-      </div>
+      </Toolbar>
       {status && !status.serverDir && (
         <div className="banner">
           <span className="grow">

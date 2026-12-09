@@ -421,6 +421,18 @@ a:hover {
 .menu-item.danger {
   color: var(--error);
 }
+.menu-item.accent {
+  color: var(--accent-strong);
+}
+.menu-icon {
+  display: inline-flex;
+  flex: none;
+}
+.menu-note {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
 .menu-sep {
   height: 1px;
   background: var(--border);
@@ -728,6 +740,18 @@ textarea.input {
 }
 .toolbar > .select {
   min-width: 110px;
+}
+/* Items that do not fit move into the "…" menu at the end of the row. */
+.toolbar > [data-overflow] {
+  display: none !important;
+}
+.toolbar-more {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.toolbar-more:not([data-shown]) {
+  display: none;
 }
 .toolbar h1 {
   font-size: 15px;

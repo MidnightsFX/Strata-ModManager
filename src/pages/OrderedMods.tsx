@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import {
   ArrowDownToLine,
   ArrowUpCircle,
@@ -184,7 +185,7 @@ export function OrderedModsPage() {
   const narrowed = s.search || s.filter !== "all";
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <div className="search">
           <Search size={14} />
           <input
@@ -255,7 +256,7 @@ export function OrderedModsPage() {
         <button className={`btn${dirty ? " primary" : ""}`} disabled={!dirty} onClick={() => ui.save()} title="Save (Ctrl+S)">
           <Save size={14} /> {dirty ? "Save" : "Saved"}
         </button>
-      </div>
+      </Toolbar>
       {game.modpacks && (
         <>
           <PackBar />

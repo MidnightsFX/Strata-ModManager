@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Toolbar } from "../../components/Toolbar";
 import { create } from "zustand";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowUpCircle, Boxes, Check, Download, ExternalLink, Filter as FilterIcon, Globe, Loader2, RefreshCw, Search, Star, Trash2 } from "lucide-react";
@@ -165,7 +166,7 @@ function IndexBrowse({ tab }: { tab: string }) {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <div className="search">
           <Search size={14} />
           <input id="page-search" className="input" placeholder="Search mods…" value={text} onChange={(e) => setText(e.target.value)} />
@@ -192,7 +193,7 @@ function IndexBrowse({ tab }: { tab: string }) {
         <button className="btn ghost icon" title="Fetch the latest mod lists" disabled={anyLoading} onClick={() => v.refreshSources(true)}>
           {anyLoading ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
         </button>
-      </div>
+      </Toolbar>
       <SplitPanes
         id="browse-list"
         className="split-body"

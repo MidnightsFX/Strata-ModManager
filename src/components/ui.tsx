@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { useShell } from "../shell/store";
@@ -141,8 +141,12 @@ export interface MenuItem {
   onClick?: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** Orange, like a primary button. */
+  accent?: boolean;
   separator?: boolean;
   heading?: string;
+  /** A line of plain text. */
+  note?: string;
 }
 
 export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => void }) {
@@ -155,10 +159,14 @@ export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => v
           <div key={i} className="menu-label">
             {it.heading}
           </div>
+        ) : it.note ? (
+          <div key={i} className="menu-note">
+            {it.note}
+          </div>
         ) : (
           <button
             key={i}
-            className={`menu-item${it.danger ? " danger" : ""}`}
+            className={`menu-item${it.danger ? " danger" : it.accent ? " accent" : ""}`}
             disabled={it.disabled}
             onClick={() => {
               onDone();
@@ -174,7 +182,7 @@ export function MenuList({ items, onDone }: { items: MenuItem[]; onDone: () => v
   );
 }
 
-function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => void) {
+export function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => void) {
   useEffect(() => {
     const down = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
@@ -191,6 +199,9 @@ function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => voi
   }, [ref, onClose]);
 }
 
+/** Each Dropdown's element and items, so a toolbar's "…" menu can offer them while it is hidden. */
+export const dropdownItems = new WeakMap<Element, MenuItem[]>();
+
 /** A menu opened from a button. */
 export function Dropdown(props: {
   button: (open: () => void) => ReactNode;
@@ -204,6 +215,9 @@ export function Dropdown(props: {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
+  useLayoutEffect(() => {
+    if (ref.current) dropdownItems.set(ref.current, props.items);
+  });
   return (
     <div ref={ref} style={{ position: "relative", display: props.block ? "flex" : "inline-flex", width: props.block ? "100%" : undefined }}>
       {props.button(() => setOpen((o) => !o))}

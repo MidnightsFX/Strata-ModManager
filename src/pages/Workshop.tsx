@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, ArrowRight, ArrowUpCircle, Check, Download, ExternalLink, HardDriveDownload, Home, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { api, errorText, type WorkshopItem } from "../api";
@@ -32,9 +33,9 @@ export const WORKSHOP_TAB: BrowseTab = {
   source: "workshop",
   Panel: () => (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <SiteControls />
-      </div>
+      </Toolbar>
       <WorkshopSite />
     </>
   ),

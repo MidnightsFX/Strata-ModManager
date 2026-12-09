@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Toolbar } from "../../components/Toolbar";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { CircleAlert, ExternalLink, FileInput, FolderOpen, Loader2, Minus, Plus, RefreshCw, Replace, Save, Search, TriangleAlert } from "lucide-react";
@@ -132,7 +133,7 @@ export function SavesView() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <h1>Saves</h1>
         <div className="search">
           <Search size={14} />
@@ -160,7 +161,7 @@ export function SavesView() {
         <button className="btn" onClick={browse}>
           <FileInput size={14} /> Open a save file…
         </button>
-      </div>
+      </Toolbar>
       <div className="saves-body">
         <div className="pane">
           <div className="pane-head">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { create } from "zustand";
 import { Check, Download, ExternalLink, Heart, Loader2, Search } from "lucide-react";
 import { api, errorText, type GameId, type Scan, type SourceMod } from "../api";
@@ -106,7 +107,7 @@ export function nexusBrowse(o: NexusBrowseOptions): { Panel: ComponentType<{ tab
 
     return (
       <>
-        <div className="toolbar">
+        <Toolbar>
           <div className="search">
             <Search size={14} />
             <input id="page-search" className="input" placeholder="Search Nexus Mods…" value={text} onChange={(e) => setText(e.target.value)} />
@@ -129,7 +130,7 @@ export function nexusBrowse(o: NexusBrowseOptions): { Panel: ComponentType<{ tab
           <span className="faint" style={{ fontSize: 12 }}>
             Searching Nexus Mods live
           </span>
-        </div>
+        </Toolbar>
         <SplitPanes
           id="browse-list"
           className="split-body"

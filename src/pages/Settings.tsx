@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { api, type SharedSource } from "../api";
@@ -126,10 +127,10 @@ export function SettingsPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <h1>Settings</h1>
         <span className="dim">{info?.name}</span>
-      </div>
+      </Toolbar>
       <div className="page">
         <div className="page-narrow">
           <AppearanceSettings />

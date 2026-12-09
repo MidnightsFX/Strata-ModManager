@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Trash2 } from "lucide-react";
 import { api, type ConfigFile, type Issue, type ModRow } from "../api";
 import { formatDate, packageName } from "../format";
@@ -105,7 +106,7 @@ export function ModsPage() {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <div className="search">
           <Search size={14} />
           <input id="page-search" className="input" placeholder="Search installed mods…" value={v.search} onChange={(e) => v.setSearch(e.target.value)} />
@@ -133,7 +134,7 @@ export function ModsPage() {
         <button className={`btn${updates ? " primary" : ""}`} disabled={!updates} onClick={() => v.updateMods()}>
           <ArrowUpCircle size={14} /> {updates ? `Update all (${updates})` : "Up to date"}
         </button>
-      </div>
+      </Toolbar>
       {ui.modpacks && (
         <>
           <PackBar />

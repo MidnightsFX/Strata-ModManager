@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Toolbar } from "../components/Toolbar";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { ArrowUpCircle, Ban, Download, ExternalLink, Globe, Heart, Loader2, Search } from "lucide-react";
 import { api, errorText, type CurseForgeQuery, type Dependency, type GameId, type ModRow, type ModrinthQuery, type SourceMod } from "../api";
@@ -180,7 +181,7 @@ function RemoteBrowse({ id }: { id: RemoteId }) {
 
   return (
     <>
-      <div className="toolbar">
+      <Toolbar>
         <div className="search">
           <Search size={14} />
           <input id="page-search" className="input" placeholder={`Search ${remote.name}…`} value={text} onChange={(e) => setText(e.target.value)} />
@@ -210,7 +211,7 @@ function RemoteBrowse({ id }: { id: RemoteId }) {
         <span className="faint" style={{ fontSize: 12 }}>
           Searching {remote.name} live
         </span>
-      </div>
+      </Toolbar>
       <SplitPanes
         id="browse-list"
         className="split-body"
