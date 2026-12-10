@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Toolbar } from "../components/Toolbar";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Trash2 } from "lucide-react";
+import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, EyeOff, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import { api, type ConfigFile, type Issue, type ModRow } from "../api";
 import { formatDate, packageName } from "../format";
 import { useShell } from "../shell/store";
@@ -31,6 +31,7 @@ export function ModsPage() {
   const s = useShell();
   const scan = v.scan;
   const [issuesOpen, setIssuesOpen] = useState(true);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
   const members = usePacks((p) => p.status?.members);
   const inPack = useMemo(() => new Set(members ?? []), [members]);
   const canBrowse = ui.pages.some((p) => p.id === "browse");
@@ -79,6 +80,7 @@ export function ModsPage() {
   const loaderUpdate = scan.issues.some((i) => i.kind === "updateAvailable" && !!i.key && !!mods.isLoader?.(i.key));
   const updates = scan.mods.filter((m) => m.latest && !m.linkedPath).length + (loaderUpdate ? 1 : 0);
   const problems = scan.issues.filter((i) => i.severity !== "info");
+  const hidden = scan.hidden;
 
   const menu = (m: ModRow, config = configOf(m)): MenuItem[] => [
     { label: m.enabled ? "Turn off" : "Turn on", icon: <Power size={14} />, onClick: () => v.setEnabled([m.key], !m.enabled) },
@@ -233,19 +235,38 @@ export function ModsPage() {
               );
             })}
           </div>
-          {problems.length > 0 && (
+          {(problems.length > 0 || hidden.length > 0) && (
             <div className="issues">
               <div className="issues-head" onClick={() => setIssuesOpen((o) => !o)}>
                 {issuesOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                <b>
-                  {problems.length} problem{problems.length === 1 ? "" : "s"}
-                </b>
+                {problems.length > 0 ? (
+                  <b>
+                    {problems.length} problem{problems.length === 1 ? "" : "s"}
+                  </b>
+                ) : (
+                  <span className="dim">No problems</span>
+                )}
+                <span className="grow" />
+                {hidden.length > 0 && (
+                  <button
+                    className="btn ghost small"
+                    title={hiddenOpen ? "Leave out the problems you hid" : "List the problems you dismissed or ignored"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIssuesOpen(true);
+                      setHiddenOpen((o) => !o || !issuesOpen);
+                    }}
+                  >
+                    {hidden.length} hidden {hiddenOpen && issuesOpen ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                  </button>
+                )}
               </div>
-              {issuesOpen && (
+              {issuesOpen && (problems.length > 0 || hiddenOpen) && (
                 <div className="issues-list">
                   {problems.map((i, n) => (
                     <IssueLine key={n} mods={mods} issue={i} />
                   ))}
+                  {hiddenOpen && hidden.map((i, n) => <IssueLine key={`hidden-${n}`} mods={mods} issue={i} />)}
                 </div>
               )}
             </div>
@@ -258,27 +279,41 @@ export function ModsPage() {
 
 function IssueLine({ mods, issue, excerpt }: { mods: ModsUi; issue: Issue; excerpt?: boolean }) {
   const select = mods.store((s) => s.select);
+  const hideIssue = mods.store((s) => s.hideIssue);
   const fix = issueFix(mods, issue);
   const times = issue.log && issue.log.count > 1 ? ` (${issue.log.count} times)` : "";
+  const hidden = issue.log?.hidden;
+  const button = (label: ReactNode, run: () => void, title?: string, icon?: boolean) => (
+    <button
+      className={`btn small${icon ? " ghost icon" : ""}`}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        run();
+      }}
+    >
+      {label}
+    </button>
+  );
   return (
-    <div className="issue" onClick={() => issue.key && select(issue.key)}>
+    <div className={`issue${hidden ? " hidden-issue" : ""}`} onClick={() => issue.key && select(issue.key)}>
       <SeverityIcon severity={issue.severity} />
       <div className="issue-text">
         {issue.message}
         {times && <span className="faint">{times}</span>}
+        {hidden && <span className="faint">{hidden === "ignored" ? " · ignored" : " · dismissed until the game runs again"}</span>}
         {excerpt && issue.log && <pre className="log issue-excerpt">{issue.log.excerpt}</pre>}
       </div>
-      {fix && (
-        <button
-          className="btn small"
-          onClick={(e) => {
-            e.stopPropagation();
-            fix.run();
-          }}
-        >
-          {fix.label}
-        </button>
-      )}
+      {fix && button(fix.label, fix.run)}
+      {issue.log &&
+        (hidden ? (
+          button("Show again", () => hideIssue(issue, "show"), hidden === "ignored" ? "Stop ignoring this message in every profile" : undefined)
+        ) : (
+          <>
+            {button(<EyeOff size={14} />, () => hideIssue(issue, "ignore"), "Ignore: hide this message in every profile, now and after later runs", true)}
+            {button(<X size={14} />, () => hideIssue(issue, "dismiss"), "Dismiss until the game runs again", true)}
+          </>
+        ))}
     </div>
   );
 }

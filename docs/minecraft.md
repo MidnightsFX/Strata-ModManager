@@ -28,7 +28,9 @@ of its own: the launcher signs you in and runs the game.
     stack trace, or shown on its own when no mod is to blame.
 
   *Open log* shows the file at that line. Problems go away when the next run's log no longer has
-  them, when the mod is turned off, or when it is installed again or updated.
+  them, when the mod is turned off, or when it is installed again or updated. The **×** beside a
+  problem dismisses it until the game runs again; the crossed-out eye ignores that message in
+  every profile for good. *N hidden* at the right of the problems lists both, with *Show again*.
 - **Browse**: Modrinth and CurseForge, for mods, resource packs and shaders. *For 1.21.4 with
   Fabric* (the profile's version and loader) is on by default: it keeps both the search results and
   a mod's list of versions to what fits the profile. Rows mark the mods the profile has and the

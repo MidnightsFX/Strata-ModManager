@@ -81,6 +81,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::logs::logs_stamp,
         commands::logs::logs_view,
         commands::logs::logs_open,
+        commands::logs::logs_hide,
+        commands::logs::logs_unhide,
         commands::packs::pack_check,
         commands::packs::pack_apply,
         commands::packs::pack_subscribe,

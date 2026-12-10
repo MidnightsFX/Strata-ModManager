@@ -1,3 +1,6 @@
+**0.5.1**
+- Problems from a game's log can be dismissed until the game runs again, or ignored for good, and shown again from the problems list.
+
 **0.5.0**
 - Strata now finds its own new versions and installs them in place when you click Update.
 - The Modpacks page shows how many of a profile's mods its modpack names, and why the others are left out.

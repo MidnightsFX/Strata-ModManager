@@ -103,8 +103,9 @@ pub fn mods_scan(st: &MinecraftState, id: &str) -> Res<Scan> {
     let p = load(st, id)?;
     let latest = guard(&st.latest).get(id).cloned().unwrap_or_default();
     let mut s = scan::scan(&files(st, id)?, &p.setup, &p.mods, &latest);
-    let logged = trouble::issues(&logs::files(&st.dir(id)?), &s.mods);
+    let (logged, hidden) = trouble::issues(&st.data_dir, &logs::files(&st.dir(id)?), &s.mods);
     s.issues.extend(logged);
+    s.hidden = hidden;
     Ok(s)
 }
 

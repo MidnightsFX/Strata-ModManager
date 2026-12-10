@@ -55,8 +55,9 @@ pub(super) fn log_files(st: &ValheimState, p: &VProfile) -> Res<Vec<LogFile>> {
 pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
     let dir = profile_dir(st, &p.header.id)?;
     let mut s = scan::scan(&dir, p);
-    let logged = trouble::issues(&log_files(st, p)?, &s.mods);
+    let (logged, hidden) = trouble::issues(&st.data_dir, &log_files(st, p)?, &s.mods);
     s.issues.extend(logged);
+    s.hidden = hidden;
     let indexes = st.indexes();
     for m in s.mods.iter_mut().filter(|m| m.installed_by == InstalledBy::Strata) {
         let Some(f) = &m.fetch else { continue };

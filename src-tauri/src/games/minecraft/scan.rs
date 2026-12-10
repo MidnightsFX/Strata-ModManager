@@ -261,7 +261,7 @@ pub fn scan(found: &[Found], setup: &Setup, records: &[Installed], latest: &Hash
         managed: true,
         detail: (!setup.version.is_empty()).then(|| format!("Minecraft {}", setup.version)),
     });
-    Scan { mods, loader, issues }
+    Scan { mods, loader, issues, hidden: Vec::new() }
 }
 
 #[cfg(test)]

@@ -28,3 +28,16 @@ pub async fn logs_open(app: AppHandle, game: GameId, profile: String, path: Stri
     })
     .await
 }
+
+/// Hides a problem one of the profile's logs shows: with `ignore`, in every profile from now on;
+/// otherwise until the game runs again.
+#[tauri::command]
+pub async fn logs_hide(app: AppHandle, game: GameId, profile: String, path: String, message: String, ignore: bool) -> Res<()> {
+    with_game(app, game, move |app, g| trouble::hide(&g.data_dir(app), &g.logs(app, &profile), &path, &message, ignore)).await
+}
+
+/// Shows a problem the user hid again.
+#[tauri::command]
+pub async fn logs_unhide(app: AppHandle, game: GameId, message: String) -> Res<()> {
+    with_game(app, game, move |app, g| trouble::unhide(&g.data_dir(app), &message)).await
+}

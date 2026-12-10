@@ -1,6 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, type GameId, type InstallProgress, type InstallRequest, type InstallResult, type ModRow, type Plan, type PlanItem, type Scan } from "../api";
+import { api, errorText, type GameId, type InstallProgress, type InstallRequest, type InstallResult, type Issue, type ModRow, type Plan, type PlanItem, type Scan } from "../api";
 import { useShell, type JobControl } from "../shell/store";
 import { packageName } from "../format";
 import { showPending } from "./PendingDialog";
@@ -34,6 +34,8 @@ interface ModsActions {
   updateMods: (keys?: string[]) => Promise<void>;
   /** Takes the scan of an install, and tells of the packages that failed. */
   applyResult: (r: InstallResult) => void;
+  /** Hides a problem a log shows until the game runs again, or in every profile for good, or shows it again. */
+  hideIssue: (issue: Issue, how: "dismiss" | "ignore" | "show") => Promise<void>;
 }
 
 export type ModsStore = UseBoundStore<StoreApi<ModsState & ModsActions>>;
@@ -184,6 +186,18 @@ export function createModsStore(game: GameId): ModsStore {
       applyResult: (r) => {
         set({ scan: r.scan });
         if (r.errors.length) shell().toast("error", `Some packages failed: ${r.errors.join("; ")}`);
+      },
+      hideIssue: async (issue, how) => {
+        const p = get().profile;
+        if (!p || !issue.log) return;
+        try {
+          if (how === "show") await api.logsUnhide(game, issue.message);
+          else await api.logsHide(game, p, issue.log.path, issue.message, how === "ignore");
+        } catch (e) {
+          shell().toast("error", errorText(e));
+          return;
+        }
+        await get().rescan(true);
       },
     };
   });

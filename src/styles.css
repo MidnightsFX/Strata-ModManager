@@ -1043,6 +1043,13 @@ body.resizing {
   flex: 1;
   min-width: 0;
 }
+.issue .btn svg {
+  margin-top: 0;
+}
+.issue.hidden-issue > svg,
+.issue.hidden-issue .issue-text {
+  opacity: 0.6;
+}
 .issue-mod {
   font-weight: 600;
 }

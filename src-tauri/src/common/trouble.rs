@@ -6,10 +6,11 @@
 use super::mods::{Issue, IssueKind, ModRow};
 use super::process;
 use super::Severity;
-use crate::util::Res;
-use serde::Serialize;
+use crate::util::{read_json, write_json, Res};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -77,6 +78,18 @@ pub struct LogSpot {
     pub line: u32,
     pub excerpt: String,
     pub count: u32,
+    /// Set on the problems the user hid.
+    pub hidden: Option<Hide>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Hide {
+    /// Until the game runs again.
+    Dismissed,
+    /// In every profile of the game, until the user shows it again.
+    Ignored,
 }
 
 /// Lines of a log, for the log viewer.
@@ -141,9 +154,10 @@ fn findings(file: &LogFile) -> Option<(Vec<Finding>, i64)> {
     Some((found, written))
 }
 
-/// The problems the logs show with the mods `mods`. A finding is left out once the mod it blames
-/// is off, or was installed or updated after the log was written.
-pub fn issues(files: &[LogFile], mods: &[ModRow]) -> Vec<Issue> {
+/// The problems the logs show with the mods `mods`, and apart from them the ones the user hid
+/// (`hide`), which `data` (the game's data folder) keeps. A finding is left out once the mod it
+/// blames is off, or was installed or updated after the log was written.
+pub fn issues(data: &Path, files: &[LogFile], mods: &[ModRow]) -> (Vec<Issue>, Vec<Issue>) {
     let mut out: Vec<Issue> = Vec::new();
     for file in files {
         let Some((found, written)) = findings(file) else { continue };
@@ -164,13 +178,103 @@ pub fn issues(files: &[LogFile], mods: &[ModRow]) -> Vec<Issue> {
                 }
                 continue;
             }
-            let log = LogSpot { label: file.label.to_string(), path: file.path.display().to_string(), line: f.line, excerpt: f.excerpt, count: f.count };
+            let log = LogSpot { label: file.label.to_string(), path: file.path.display().to_string(), line: f.line, excerpt: f.excerpt, count: f.count, hidden: None };
             out.push(Issue { log: Some(log), ..Issue::new(f.severity, IssueKind::Logged, key, message) });
         }
     }
     out.sort_by_key(|i| std::cmp::Reverse(i.severity));
-    out.truncate(50);
-    out
+    let hidden = Hidden::load(data);
+    for i in &mut out {
+        let Some(log) = i.log.as_mut() else { continue };
+        log.hidden = if hidden.ignored.contains(&i.message) {
+            Some(Hide::Ignored)
+        } else if hidden.dismissed.iter().any(|d| d.message == i.message && d.path == log.path && first_line(Path::new(&d.path)).as_ref() == Some(&d.run)) {
+            Some(Hide::Dismissed)
+        } else {
+            None
+        };
+    }
+    let (mut hid, mut shown): (Vec<Issue>, Vec<Issue>) = out.into_iter().partition(|i| i.log.as_ref().is_some_and(|l| l.hidden.is_some()));
+    shown.truncate(50);
+    hid.truncate(50);
+    (shown, hid)
+}
+
+/// The log problems the user hid from a game's profiles.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Hidden {
+    /// Messages hidden in every profile.
+    ignored: Vec<String>,
+    dismissed: Vec<Dismissed>,
+}
+
+/// A problem hidden until its log is started afresh.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Dismissed {
+    path: String,
+    /// The log's first line when it was dismissed. BepInEx and Minecraft begin a log with the time
+    /// the run started, so another first line is another run; a log's modified time is no help, as
+    /// it moves on while the same run goes on writing.
+    run: String,
+    message: String,
+}
+
+impl Hidden {
+    fn path(data: &Path) -> PathBuf {
+        data.join("hidden-log-problems.json")
+    }
+
+    fn load(data: &Path) -> Hidden {
+        read_json(&Hidden::path(data)).unwrap_or_default()
+    }
+
+    /// Loads, changes and saves it, forgetting the dismissals of logs started afresh since.
+    fn edit(data: &Path, f: impl FnOnce(&mut Hidden) -> Res<()>) -> Res<()> {
+        static EDIT: Mutex<()> = Mutex::new(());
+        let _one = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Hidden::load(data);
+        h.dismissed.retain(|d| first_line(Path::new(&d.path)).as_ref() == Some(&d.run));
+        f(&mut h)?;
+        write_json(&Hidden::path(data), &h)
+    }
+}
+
+/// The start of a log's first line.
+fn first_line(path: &Path) -> Option<String> {
+    let mut head = Vec::new();
+    fs::File::open(path).ok()?.take(1024).read_to_end(&mut head).ok()?;
+    let text = String::from_utf8_lossy(&head);
+    Some(text.lines().next().unwrap_or_default().to_string())
+}
+
+/// Hides a problem one of `files` shows: with `ignore`, in every profile of the game and every
+/// later run; otherwise until the game runs again.
+pub fn hide(data: &Path, files: &[LogFile], path: &str, message: &str, ignore: bool) -> Res<()> {
+    let file = files.iter().find(|f| Path::new(path) == f.path).ok_or("That is not one of this profile's logs.")?;
+    Hidden::edit(data, |h| {
+        if ignore {
+            if !h.ignored.iter().any(|m| m == message) {
+                h.ignored.push(message.to_string());
+            }
+            return Ok(());
+        }
+        let run = first_line(&file.path).ok_or_else(|| format!("Could not read {}", file.path.display()))?;
+        let d = Dismissed { path: file.path.display().to_string(), run, message: message.to_string() };
+        if !h.dismissed.contains(&d) {
+            h.dismissed.push(d);
+        }
+        Ok(())
+    })
+}
+
+/// Shows a hidden problem again, wherever it was hidden.
+pub fn unhide(data: &Path, message: &str) -> Res<()> {
+    Hidden::edit(data, |h| {
+        h.ignored.retain(|m| m != message);
+        h.dismissed.retain(|d| d.message != message);
+        Ok(())
+    })
 }
 
 /// What changes when a log does, to tell whether to look at them again.
@@ -409,20 +513,59 @@ pub(crate) mod tests {
         fs::write(&path, "Jotunn broke\nEpicLoot broke\nUnknown broke\ncrashed").unwrap();
         let mut list = mods();
         list[1].enabled = false;
-        let found = issues(&files, &list);
+        let (found, hidden) = issues(&dir, &files, &list);
         let got: Vec<(Option<&str>, &str, u32)> = found.iter().map(|i| (i.key.as_deref(), i.message.as_str(), i.log.as_ref().unwrap().line)).collect();
         assert_eq!(got, [(Some("ValheimModding-Jotunn"), "Jotunn broke", 1), (None, "The game crashed.", 4)]);
         assert_eq!(found[0].kind, IssueKind::Logged);
+        assert!(hidden.is_empty());
 
         let before = stamp(&files);
         fs::write(&path, "Guilds broke").unwrap();
         assert_ne!(stamp(&files), before);
-        let found = issues(&files, &list);
+        let (found, _) = issues(&dir, &files, &list);
         assert_eq!(found.iter().map(|i| i.message.as_str()).collect::<Vec<_>>(), ["Guilds broke"], "a newer log replaces what the old one said");
 
         let v = view(&files, &path.display().to_string(), 1, 5).unwrap();
         assert_eq!((v.first, v.lines.len(), v.total), (1, 1, 1));
         assert!(view(&files, "C:/elsewhere.log", 1, 5).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hidden_problems_stay_hidden_until_the_log_starts_afresh_or_for_good_when_ignored() {
+        let dir = std::env::temp_dir().join(format!("strata-hidden-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.log");
+        fn parse(text: &str) -> Vec<Finding> {
+            text.lines().skip(1).enumerate().map(|(i, l)| Finding::new(Severity::Error, vec![], l.into(), i + 1, l.into()).alone(format!("The game {l}."))).collect()
+        }
+        let files = [LogFile { label: "Test log", path: path.clone(), parse }];
+        let at = path.display().to_string();
+        let messages = |r: &[Issue]| r.iter().map(|i| i.message.clone()).collect::<Vec<_>>();
+        fs::write(&path, "started 09:00\ncrashed\nfroze").unwrap();
+
+        hide(&dir, &files, &at, "The game crashed.", false).unwrap();
+        hide(&dir, &files, &at, "The game froze.", true).unwrap();
+        assert!(hide(&dir, &files, "C:/elsewhere.log", "The game froze.", false).is_err());
+        let (shown, hidden) = issues(&dir, &files, &mods());
+        assert!(shown.is_empty());
+        let how: Vec<Option<Hide>> = hidden.iter().map(|i| i.log.as_ref().unwrap().hidden).collect();
+        assert_eq!((messages(&hidden), how), (vec!["The game crashed.".into(), "The game froze.".into()], vec![Some(Hide::Dismissed), Some(Hide::Ignored)]));
+
+        fs::write(&path, "started 09:00\ncrashed\nfroze\ncrashed").unwrap();
+        assert!(issues(&dir, &files, &mods()).0.is_empty(), "the same run going on writing");
+
+        fs::write(&path, "started 10:00\ncrashed\nfroze").unwrap();
+        let (shown, hidden) = issues(&dir, &files, &mods());
+        assert_eq!((messages(&shown), messages(&hidden)), (vec!["The game crashed.".into()], vec!["The game froze.".into()]), "the next run");
+        hide(&dir, &files, &at, "The game crashed.", false).unwrap();
+        let kept: Hidden = read_json(&Hidden::path(&dir)).unwrap();
+        assert_eq!(kept.dismissed.len(), 1, "the old run's dismissal is forgotten");
+
+        unhide(&dir, "The game froze.").unwrap();
+        unhide(&dir, "The game crashed.").unwrap();
+        let (shown, hidden) = issues(&dir, &files, &mods());
+        assert_eq!((shown.len(), hidden.len()), (2, 0));
         fs::remove_dir_all(&dir).unwrap();
     }
 

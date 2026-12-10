@@ -3,4 +3,8 @@ import type { Issue } from "./Issue";
 import type { LoaderInfo } from "./LoaderInfo";
 import type { ModRow } from "./ModRow";
 
-export type Scan = { mods: Array<ModRow>, loader: LoaderInfo | null, issues: Array<Issue>, };
+export type Scan = { mods: Array<ModRow>, loader: LoaderInfo | null, issues: Array<Issue>, 
+/**
+ * Problems the logs show that the user hid, left out of `issues`.
+ */
+hidden: Array<Issue>, };

@@ -182,7 +182,7 @@ pub fn scan(profile_dir: &Path, p: &VProfile) -> Scan {
     }
     mods.sort_by_key(|m| m.name.to_lowercase());
     let issues = check(&mods, &loader);
-    Scan { mods, loader: Some(loader), issues }
+    Scan { mods, loader: Some(loader), issues, hidden: Vec::new() }
 }
 
 /// Problems that need nothing but the profile itself.

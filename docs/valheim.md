@@ -36,7 +36,10 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   The mod's details show the lines, and *Open log* shows the log at that line, with *Open in
   editor*. Errors no mod in the profile is to blame for are left out. Problems go away when the
   next run's log no longer has them, when the mod is turned off, or when it is installed again
-  or updated. A second copy of the game running at the same time writes `LogOutput.log.1` (up to
+  or updated. The **×** beside a problem dismisses it until the game or server runs again, such as
+  a mod's load failure after you removed the mod; the crossed-out eye ignores that message in
+  every profile for good. *N hidden* at the right of the problems lists both, with *Show again*.
+  A second copy of the game running at the same time writes `LogOutput.log.1` (up to
   `.4`); it is read only when it was written since the profile last started.
 - **Browse**: search, sort and filter every source's mods in the app, with icons, downloads,
   ratings, categories, README, changelog and every version. Every source's rows mark the mods

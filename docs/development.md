@@ -164,8 +164,9 @@ src-tauri/src/
                          mods (mods.rs), load order (order.rs), settings files (config.rs), the
                          dedicated server (server.rs), processes and launch plans (process.rs),
                          imports, and what a game's logs say about its mods (trouble.rs: problems
-                         from findings, matching names in a log to mods, the log viewer, and
-                         noticing when a game or server Strata started quits)
+                         from findings, matching names in a log to mods, the log viewer, the
+                         problems the user hid, and noticing when a game or server Strata
+                         started quits)
   games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
@@ -235,8 +236,11 @@ that has the capabilities they need, so a new game writes only what is its own.
    - Logs: `logs()` lists a profile's log files from its newest run, each with a parser that turns
      the text into `Finding`s (`common/trouble.rs`): the mod to blame by file, id, name or code
      namespace, a severity, a short text and the lines. The game's scan adds
-     `trouble::issues(&files, &mods)` to its problems, which matches findings to the profile's
-     mods and caches each file's findings until it changes. `launch` calls `trouble::after_exit`
+     `trouble::issues(&data_dir, &files, &mods)` to its problems, which matches findings to the
+     profile's mods and caches each file's findings until it changes. It hands back apart, as
+     `Scan.hidden`, the problems the user hid, which the game's `hidden-log-problems.json` keeps:
+     ignored messages, and dismissals that last while the log's first line (the run's start time)
+     is the same. `launch` calls `trouble::after_exit`
      so the Mods page reads the log when the game quits; a dedicated server gets this from
      `common/server.rs`. Without `logs()`, a game simply has no problems from logs.
    - Modpacks: the game implements `PackGame` (`modpack/engine.rs`) in its `modpack.rs`, and the

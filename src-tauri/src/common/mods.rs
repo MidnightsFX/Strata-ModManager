@@ -232,6 +232,8 @@ pub struct Scan {
     pub mods: Vec<ModRow>,
     pub loader: Option<LoaderInfo>,
     pub issues: Vec<Issue>,
+    /// Problems the logs show that the user hid, left out of `issues`.
+    pub hidden: Vec<Issue>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

@@ -412,7 +412,7 @@ pub fn scan(st: &SkyrimState, id: &str) -> Res<Scan> {
         managed,
         detail: Some(if managed { "from a mod" } else { "in the game folder" }.into()),
     });
-    Ok(Scan { mods: rows, loader, issues })
+    Ok(Scan { mods: rows, loader, issues, hidden: Vec::new() })
 }
 
 pub fn set_enabled(st: &SkyrimState, id: &str, keys: &[String], enabled: bool) -> Res<Scan> {

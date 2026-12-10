@@ -255,6 +255,9 @@ export const api = {
   logsView: (game: GameId, profile: string, path: string, line: number) => invoke<LogView>("logs_view", { game, profile, path, line }),
   /** Opens the log in the program the system opens such files with. */
   logsOpen: (game: GameId, profile: string, path: string) => invoke<void>("logs_open", { game, profile, path }),
+  /** Hides a problem a log shows: with `ignore`, in every profile from now on; otherwise until the game runs again. */
+  logsHide: (game: GameId, profile: string, path: string, message: string, ignore: boolean) => invoke<void>("logs_hide", { game, profile, path, message, ignore }),
+  logsUnhide: (game: GameId, message: string) => invoke<void>("logs_unhide", { game, message }),
   packCheck: (game: GameId, profile: string) => invoke<PackStatus | null>("pack_check", { game, profile }),
   packApply: (game: GameId, profile: string, revision: string, choices: Record<string, boolean>) =>
     invoke<PackApplied>("pack_apply", { game, profile, revision, choices }),
