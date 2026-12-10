@@ -3,9 +3,9 @@
 
 use super::webapi::{self, WorkshopItem};
 use crate::common::mods::{ModRef, WORKSHOP};
-use crate::sources::{markdown, Acquire, ModSource, SourceMod, SourceUpdate};
+use crate::sources::{markdown, Acquire, Like, ModSource, SourceMod, SourceUpdate};
 use crate::util::Res;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// Workshop item details fetched this session; item ids are the same for every game.
@@ -32,6 +32,14 @@ impl ItemCache {
     }
 }
 
+pub fn item_page(id: &str) -> String {
+    format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}")
+}
+
+/// Items voted up this session. Asking Steam for a vote means starting the Steam helper, which
+/// shows the user as playing the game, so it is not asked just to draw a button.
+static VOTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
 /// `ModRef` versions are the item's update time, which is all Steam says about versions.
 pub struct WorkshopSource {
     app: u32,
@@ -56,7 +64,7 @@ impl ModSource for WorkshopSource {
             name: i.title,
             description: (!i.description.is_empty()).then(|| markdown::workshop_to_html(&i.description)),
             icon: i.preview_url,
-            page: Some(format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}")),
+            page: Some(item_page(id)),
             categories: i.tags,
             version: i.time_updated.map(|t| t.to_string()),
             created: i.time_created,
@@ -66,6 +74,25 @@ impl ModSource for WorkshopSource {
             size: i.file_size,
             ..Default::default()
         }))
+    }
+
+    fn page(&self, id: &str) -> Res<Option<String>> {
+        Ok(Some(item_page(id)))
+    }
+
+    /// Steam has no way to take a vote back, only to vote down, which is not the same.
+    fn like(&self, id: &str) -> Res<Like> {
+        let voted = VOTED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|v| v.contains(id));
+        Ok(Like::here(voted.then_some(true), false))
+    }
+
+    fn set_like(&self, id: &str, _version: Option<&str>, on: bool) -> Res<Like> {
+        if !on {
+            return Err("A Workshop vote can only be changed on the item's page.".into());
+        }
+        super::client::vote_up(self.app, id)?;
+        VOTED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id.to_string());
+        Ok(Like::here(Some(true), false))
     }
 
     fn acquire(&self, r: &ModRef) -> Res<Acquire> {

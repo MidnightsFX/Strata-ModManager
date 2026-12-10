@@ -122,20 +122,24 @@ pub fn list(server: &str, community: &str, text: &str, page: usize) -> Res<Listi
 
 #[derive(Deserialize)]
 struct Community {
-    modpacks: Option<CommunityModpacks>,
+    modpacks: Option<PackRules>,
 }
 
+/// What a server's modpacks may hold in a community.
 #[derive(Deserialize)]
-struct CommunityModpacks {
-    formats: Vec<u32>,
+pub struct PackRules {
+    /// The definition formats it stores.
+    pub formats: Vec<u32>,
+    /// The longest README it takes, in characters; None for a server that takes none.
+    #[serde(default)]
+    pub max_readme: Option<usize>,
 }
 
-/// The definition formats a server stores for a community. A server older than format 2 does
-/// not say, and takes format 1.
-pub fn formats(server: &str, community: &str) -> Res<Vec<u32>> {
+/// A server older than format 2 does not say, and takes format 1 and no README.
+pub fn rules(server: &str, community: &str) -> Res<PackRules> {
     let server = server.trim_end_matches('/');
     let c: Community = crate::net::get_json(&format!("{server}/api/v2/communities/{community}")).map_err(|e| format!("{server} has no {community} community, or did not answer: {e}"))?;
-    Ok(c.modpacks.map_or_else(|| vec![1], |m| m.formats))
+    Ok(c.modpacks.unwrap_or(PackRules { formats: vec![1], max_readme: None }))
 }
 
 pub fn revision(r: &PackRef, revision: i64) -> Res<Revision> {
@@ -399,18 +403,67 @@ pub fn finish_sign_in(data: &Path, state: &str, code: &str) -> Res<Account> {
     Ok(account)
 }
 
+/// The community a Thunderstore-style listing URL serves: `<server>/c/<community>/api/v1/…`.
+pub fn community_of(listing_url: &str) -> Option<&str> {
+    let rest = &listing_url[listing_url.find("/c/")? + 3..];
+    rest.split('/').next().filter(|c| super::is_community(c))
+}
+
+/// Whether the token's account likes a package, after `method` (GET to read, PUT to like,
+/// DELETE to unlike). None when the server takes no likes or has no such package: an older server
+/// answers 404 to a GET and 405 to the others, its route for a version taking `like` for one.
+pub fn like(server: &str, community: &str, full_name: &str, token: &str, method: &str) -> Res<Option<bool>> {
+    #[derive(Deserialize)]
+    struct State {
+        liked: bool,
+    }
+    let (owner, name) = full_name.split_once('-').filter(|(o, n)| is_name(o) && is_name(n)).ok_or_else(|| format!("{full_name} is not a package name."))?;
+    let url = format!("{}/api/v2/communities/{community}/packages/{owner}/{name}/like", server.trim_end_matches('/'));
+    match crate::net::send(method, &url, Some(token), "application/json", b"")? {
+        (200, body) => Ok(Some(serde_json::from_slice::<State>(&body).ctx(|| format!("Unexpected answer from {server}"))?.liked)),
+        (404 | 405, _) => Ok(None),
+        (status, body) => Err(refusal(server, status, &body)),
+    }
+}
+
+/// Whether `server` is one the user added in Settings or signed in to.
+pub fn is_known(data: &Path, server: &str) -> bool {
+    server_entries(data).iter().any(|e| server_key(&e.server) == server_key(server))
+}
+
 pub enum Pushed {
     Stored { revision: i64, page_url: String },
     /// Someone pushed since `base` (or the modpack exists and `base` was None).
     Taken { latest: i64 },
 }
 
+/// The text that goes with a revision. The modpack's description and README are replaced only
+/// when given.
+#[derive(Default, Clone, Copy)]
+pub struct Notes<'a> {
+    pub changelog: &'a str,
+    pub description: Option<&'a str>,
+    pub readme: Option<&'a str>,
+}
+
+/// Replaces the modpack's README without a revision.
+pub fn set_readme(r: &PackRef, token: &str, readme: &str) -> Res<()> {
+    let body = serde_json::json!({ "readme": readme }).to_string();
+    match crate::net::send("PUT", &format!("{}/readme", r.api()), Some(token), "application/json", body.as_bytes())? {
+        (204, _) => Ok(()),
+        (status, out) => Err(refusal(&r.server, status, &out)),
+    }
+}
+
 /// Stores a new revision, written in `format`. Settings files the server lacks are uploaded from
 /// `blob` (by SHA-256).
-pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definition, u32), changelog: &str, description: Option<&str>, blob: impl Fn(&str) -> Option<Vec<u8>>) -> Res<Pushed> {
-    let mut body = serde_json::json!({ "base_revision": base, "definition": d.to_wire(format)?, "changelog": changelog });
-    if let Some(text) = description {
+pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definition, u32), notes: Notes, blob: impl Fn(&str) -> Option<Vec<u8>>) -> Res<Pushed> {
+    let mut body = serde_json::json!({ "base_revision": base, "definition": d.to_wire(format)?, "changelog": notes.changelog });
+    if let Some(text) = notes.description {
         body["description"] = text.into();
+    }
+    if let Some(text) = notes.readme {
+        body["readme"] = text.into();
     }
     let body = body.to_string();
     let url = format!("{}/revisions", r.api());
@@ -458,6 +511,48 @@ mod tests {
         assert_eq!(q["device"], "PC");
         assert_eq!(q["challenge"], challenge(&pending().lock().unwrap()[&state].verifier));
         assert!(finish_sign_in(Path::new("."), "unknown", "x").is_err());
+    }
+
+    /// Answers one request with `status` and `body`, and hands back the request's head.
+    fn answer_once(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let status = status.to_string();
+        let handle = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = conn.read(&mut buf).unwrap();
+            write!(conn, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        (server, handle)
+    }
+
+    #[test]
+    fn likes() {
+        assert_eq!(community_of("https://mods.example/host/c/valheim/api/v1/package-listing-index/"), Some("valheim"));
+        assert_eq!(community_of("https://thunderstore.io/api/v1/package/"), None);
+
+        let (server, req) = answer_once("200 OK", r#"{"liked": true, "likes": 3}"#);
+        assert_eq!(like(&server, "valheim", "Team-Cozy_Mod", "tok", "PUT").unwrap(), Some(true));
+        let head = req.join().unwrap();
+        assert!(head.starts_with("PUT /api/v2/communities/valheim/packages/Team/Cozy_Mod/like HTTP/1.1"), "{head}");
+        assert!(head.to_ascii_lowercase().contains("authorization: bearer tok"), "{head}");
+
+        let (server, req) = answer_once("404 Not Found", r#"{"error": "no such endpoint"}"#);
+        assert_eq!(like(&server, "valheim", "Team-Cozy_Mod", "tok", "GET").unwrap(), None, "an older server");
+        req.join().unwrap();
+
+        let (server, req) = answer_once("405 Method Not Allowed", "");
+        assert_eq!(like(&server, "valheim", "Team-Cozy_Mod", "tok", "PUT").unwrap(), None, "an older server's version route");
+        req.join().unwrap();
+
+        let (server, req) = answer_once("403 Forbidden", r#"{"error": "a publishers token is not a person"}"#);
+        assert_eq!(like(&server, "valheim", "Team-Cozy_Mod", "tok", "DELETE").unwrap_err(), format!("{server}: a publishers token is not a person"));
+        req.join().unwrap();
+
+        assert!(like("http://127.0.0.1:9", "valheim", "../x", "tok", "GET").is_err());
     }
 
     #[test]

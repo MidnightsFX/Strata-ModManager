@@ -9,7 +9,8 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   F5 to rescan. Each row shows the newest game version the mod is marked for, in orange when that
   is not the installed version (unless its warning was dismissed). The details panel shows the
   mod's description the way its Workshop page does, with its images, links, headings, lists and
-  tables.
+  tables. *Vote up* gives a Workshop item your thumbs-up through Steam, which must be running; a
+  vote can only be changed on the item's page.
 - **Problems, checked live** as you edit: missing dependencies (one click to activate them, or to
   subscribe to them), mods that are not installed (including a mod that changed its package id),
   incompatible mods, load order rule violations, mods placed above Core, and mods not marked for

@@ -3,6 +3,7 @@ import { CheckCircle2, Circle, Download, ExternalLink, FolderOpen, HardDriveDown
 import { api, workshopUrl, type Issue } from "../../api";
 import type { ModRow } from "../../bindings/ModRow";
 import { workshopId, WorkshopButtons, WorkshopChip } from "../../mods/workshop";
+import { LikeButton } from "../../mods/HostButtons";
 import { IssueList } from "../../mods/OrderedList";
 import { formatBytes, formatDate } from "../../format";
 import { useShell } from "../../shell/store";
@@ -159,6 +160,7 @@ export function ModDetails() {
             <ExternalLink size={14} /> Workshop
           </button>
         )}
+        {ws && <LikeButton game="conan" fetch={{ source: "workshop", id: ws }} host="the Steam Workshop" label />}
         <WorkshopButtons store={useConan} mod={m} />
       </div>
       <IssueList issues={issues} Actions={IssueActions} />

@@ -150,6 +150,15 @@ pub fn worker_main(args: &[String]) -> i32 {
             }
         }
         "update" => wait_installed(&ids),
+        "voteup" => {
+            for &id in &ids {
+                let (ok, message) = match cast_vote(id) {
+                    Ok(()) => (true, String::new()),
+                    Err(e) => (false, e),
+                };
+                emit(WorkerEvent::Result { id: id.to_string(), ok, message });
+            }
+        }
         "children" => {
             let answered = Arc::new(Mutex::new(0usize));
             let mut asked = 0;
@@ -183,6 +192,55 @@ pub fn worker_main(args: &[String]) -> i32 {
     }
     emit(WorkerEvent::Done);
     0
+}
+
+/// The steamworks crate has no vote call, and its `run_callbacks` drops the answer to a call it
+/// did not start, so this calls Steam directly and pumps the callbacks itself until the answer
+/// comes.
+#[cfg(windows)]
+fn cast_vote(id: u64) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::thread::sleep;
+    use steamworks::sys;
+    unsafe {
+        let pipe = sys::SteamAPI_GetHSteamPipe();
+        let call = sys::SteamAPI_ISteamUGC_SetUserItemVote(sys::SteamAPI_SteamUGC_v021(), id, true);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            sys::SteamAPI_ManualDispatch_RunFrame(pipe);
+            let mut cb = std::mem::zeroed();
+            let mut answer = None;
+            while sys::SteamAPI_ManualDispatch_GetNextCallback(pipe, &mut cb) {
+                if cb.m_iCallback == sys::SteamAPICallCompleted_t_k_iCallback as i32 {
+                    let done = cb.m_pubParam.cast::<sys::SteamAPICallCompleted_t>().read_unaligned();
+                    if { done.m_hAsyncCall } == call {
+                        let mut result: sys::SetUserItemVoteResult_t = std::mem::zeroed();
+                        let mut failed = false;
+                        let got = sys::SteamAPI_ManualDispatch_GetAPICallResult(
+                            pipe,
+                            call,
+                            (&mut result as *mut sys::SetUserItemVoteResult_t).cast::<c_void>(),
+                            std::mem::size_of::<sys::SetUserItemVoteResult_t>() as i32,
+                            sys::SetUserItemVoteResult_t_k_iCallback as i32,
+                            &mut failed,
+                        );
+                        let code = result.m_eResult;
+                        answer = Some(match code {
+                            _ if !got || failed => Err("Steam could not be reached.".to_string()),
+                            sys::EResult::k_EResultOK => Ok(()),
+                            other => Err(format!("Steam refused the vote ({}).", format!("{other:?}").trim_start_matches("k_EResult"))),
+                        });
+                    }
+                }
+                sys::SteamAPI_ManualDispatch_FreeLastCallback(pipe);
+            }
+            if let Some(a) = answer {
+                return a;
+            }
+            sleep(Duration::from_millis(50));
+        }
+        Err("Steam did not answer in time.".into())
+    }
 }
 
 #[cfg(not(windows))]
@@ -274,6 +332,19 @@ fn run_with(op: &str, app_id: u32, ids: &[String], wait: Duration, mut on_event:
         return Err(format!("The Steam helper stopped unexpectedly ({status})."));
     }
     Ok(events)
+}
+
+/// Votes a Workshop item up as the Steam user signed in.
+pub fn vote_up(app_id: u32, id: &str) -> Res<()> {
+    let events = run("voteup", app_id, &[id.to_string()], |_| {})?;
+    match events.iter().find_map(|e| match e {
+        WorkerEvent::Result { id: i, ok, message } if i == id => Some((*ok, message)),
+        _ => None,
+    }) {
+        Some((true, _)) => Ok(()),
+        Some((false, m)) => Err(m.clone()),
+        None => Err("Steam did not answer.".into()),
+    }
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ import {
 import { api, workshopUrl } from "../../api";
 import { isOfficial, sourceOf, type Issue, type ModRow, type ModSource } from "./api";
 import { workshopId, WorkshopButtons, WorkshopChip } from "../../mods/workshop";
+import { LikeButton } from "../../mods/HostButtons";
 import { IssueList } from "../../mods/OrderedList";
 import { formatBytes, formatDate } from "../../format";
 import { useRimWorld, versionDismissed } from "./store";
@@ -257,6 +258,7 @@ export function ModDetails() {
           <button className="btn" onClick={() => setRulesFor(m)} title="Your own load order rules for this mod">
             <ListOrdered size={14} /> Rules
           </button>
+          {workshopId(m) && <LikeButton game="rimworld" fetch={{ source: "workshop", id: workshopId(m)! }} host="the Steam Workshop" label />}
           <WorkshopButtons store={useRimWorld} mod={m} />
         </div>
         <IssueList issues={issues} Actions={IssueActions} />

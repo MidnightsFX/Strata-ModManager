@@ -7,7 +7,7 @@ use crate::common::mods::ModRef;
 use crate::sources::curseforge::{self, Class, Page, Query};
 use crate::sources::modrinth::{self, MODRINTH};
 use crate::sources::pending::{self, Pending};
-use crate::sources::{self, Doc, SourceMod, SourceUpdate};
+use crate::sources::{self, Doc, Like, SourceMod, SourceUpdate};
 use crate::util::{blocking, Res};
 use tauri::{AppHandle, Manager};
 
@@ -19,6 +19,24 @@ pub async fn source_details(app: AppHandle, game: GameId, fetch: ModRef) -> Res<
 #[tauri::command]
 pub async fn source_document(app: AppHandle, game: GameId, fetch: ModRef, doc: Doc) -> Res<Option<String>> {
     with_game(app, game, move |app, g| sources::find(&g.sources(app), &fetch)?.document(&fetch, doc)).await
+}
+
+/// The mod's page on its source's site, which may differ from the website its author gave.
+#[tauri::command]
+pub async fn source_page(app: AppHandle, game: GameId, fetch: ModRef) -> Res<Option<String>> {
+    with_game(app, game, move |app, g| sources::find(&g.sources(app), &fetch)?.page(&fetch.id)).await
+}
+
+#[tauri::command]
+pub async fn source_like(app: AppHandle, game: GameId, fetch: ModRef) -> Res<Like> {
+    with_game(app, game, move |app, g| sources::find(&g.sources(app), &fetch)?.like(&fetch.id)).await
+}
+
+/// Likes the mod on its source's site, or with `on` false takes the like back. `version` is the
+/// installed version.
+#[tauri::command]
+pub async fn source_set_like(app: AppHandle, game: GameId, fetch: ModRef, version: Option<String>, on: bool) -> Res<Like> {
+    with_game(app, game, move |app, g| sources::find(&g.sources(app), &fetch)?.set_like(&fetch.id, version.as_deref(), on)).await
 }
 
 /// A description written like a Steam Workshop page's, such as a RimWorld mod's, as safe HTML.

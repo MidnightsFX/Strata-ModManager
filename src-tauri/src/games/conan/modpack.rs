@@ -86,7 +86,7 @@ pub fn snapshot_mods(p: &Profile, c: &Catalog) -> SnapshotMods {
                 version,
                 enabled: true,
                 name: Some(m.name.clone()),
-                url: Some(format!("https://steamcommunity.com/sharedfiles/filedetails/?id={}", e.id)),
+                url: Some(crate::steam::source::item_page(&e.id)),
                 ..Default::default()
             }),
             None => out.unshareable.push((key_of(&e.id), label(e, c))),

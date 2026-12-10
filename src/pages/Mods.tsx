@@ -8,6 +8,7 @@ import { confirmAction, openContextMenu, SeverityIcon, SplitPanes, type MenuItem
 import { gameUi, type ModsUi } from "../games/registry";
 import { compareVersions, isManaged, sourceOf } from "../mods/store";
 import { showLog } from "../mods/LogDialog";
+import { LikeButton, PageButton } from "../mods/HostButtons";
 import { Markdown, ModIcon, Switch } from "../components/parts";
 import { PackBar } from "../modpacks/PackUpdate";
 import { AuthorBar } from "../modpacks/PublishDialogs";
@@ -338,6 +339,7 @@ function issueFix(mods: ModsUi, i: Issue): { label: string; run: () => void } | 
 
 function ModDetails({ mods, mod, issues, config, onRemove }: { mods: ModsUi; mod: ModRow; issues: Issue[]; config?: ConfigFile; onRemove: () => void }) {
   const v = mods.store();
+  const game = useShell((s) => s.game);
   const [tab, setTab] = useState<"readme" | "changelog">("readme");
   const all = v.scan?.mods ?? [];
   const dependants = all.filter((m) => m.dependencies.some((d) => d.key.toLowerCase() === mod.package.toLowerCase()));
@@ -385,6 +387,12 @@ function ModDetails({ mods, mod, issues, config, onRemove }: { mods: ModsUi; mod
             <button className="btn ghost icon" title="Website" onClick={() => api.openUrl(mod.website!)}>
               <Globe size={15} />
             </button>
+          )}
+          {mod.fetch && (
+            <>
+              <PageButton game={game} fetch={mod.fetch} host={mods.sourceName(mod.fetch.source)} />
+              <LikeButton game={game} fetch={mod.fetch} version={mod.version} host={mods.sourceName(mod.fetch.source)} />
+            </>
           )}
           <button className="btn ghost icon danger" title={isManaged(mod) ? "Uninstall" : "Remove"} onClick={onRemove}>
             <Trash2 size={15} />

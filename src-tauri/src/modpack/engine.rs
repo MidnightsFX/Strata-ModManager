@@ -7,7 +7,7 @@ use crate::common::mods::ProgressFn;
 use crate::common::profiles::{self, AnyProfile};
 use crate::files::{rel, walk};
 use crate::formats::ini::{self, Dialect};
-use crate::sources::modhost::{self, Pushed};
+use crate::sources::modhost::{self, Notes, Pushed};
 use crate::sources::pending::Pending;
 use crate::util::{Ctx, Res};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -682,20 +682,32 @@ pub fn author_status<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Re
 fn wire_format(r: &PackRef, d: &Definition) -> Res<u32> {
     match d.lowest_format() {
         1 => Ok(1),
-        n if modhost::formats(&r.server, &r.community)?.contains(&n) => Ok(n),
+        n if modhost::rules(&r.server, &r.community)?.formats.contains(&n) => Ok(n),
         _ => Err(format!("{} cannot store this modpack: it needs a newer Strata Mod Host.", r.server)),
     }
 }
 
-/// Pushes `d` with its (changelog, description); with `overwrite`, a newer revision on the
-/// server is replaced.
-fn push_revision<G: PackGame>(g: &G, cx: &Cx<G::State>, r: &PackRef, base: Option<i64>, (d, snap): (&Definition, &Snapshot), (changelog, description): (&str, Option<&str>), overwrite: bool) -> Res<Pushed> {
+/// The markdown file an author chose as the modpack's README, if the server takes one that long.
+fn read_readme(r: &PackRef, path: &Path) -> Res<String> {
+    let bytes = fs::read(path).ctx(|| format!("Could not read {}", path.display()))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text.", path.display()))?;
+    let text = text.trim_start_matches('\u{feff}').trim().to_string();
+    let max = modhost::rules(&r.server, &r.community)?.max_readme.ok_or_else(|| format!("{} cannot store a README: it needs a newer Strata Mod Host.", r.server))?;
+    let n = text.chars().count();
+    if n > max {
+        return Err(format!("The README is {n} characters long; {} takes at most {max}.", r.server));
+    }
+    Ok(text)
+}
+
+/// Pushes `d`; with `overwrite`, a newer revision on the server is replaced.
+fn push_revision<G: PackGame>(g: &G, cx: &Cx<G::State>, r: &PackRef, base: Option<i64>, (d, snap): (&Definition, &Snapshot), notes: Notes, overwrite: bool) -> Res<Pushed> {
     let token = modhost::token(&root_dir(g, cx), &r.server).ok_or_else(|| format!("Sign in to {} first.", r.server))?;
     let format = wire_format(r, d)?;
     let data = g.data_dir(cx.st);
     let blob = |sha: &str| snap.blobs.get(sha).cloned().or_else(|| fs::read(blob_path(data, sha)).ok());
-    match modhost::push(r, &token, base, (d, format), changelog, description, blob)? {
-        Pushed::Taken { latest } if overwrite => modhost::push(r, &token, Some(latest), (d, format), changelog, description, blob),
+    match modhost::push(r, &token, base, (d, format), notes, blob)? {
+        Pushed::Taken { latest } if overwrite => modhost::push(r, &token, Some(latest), (d, format), notes, blob),
         pushed => Ok(pushed),
     }
 }
@@ -719,10 +731,12 @@ pub fn publish<G: PackGame>(g: &G, cx: &Cx<G::State>, q: PublishRequest) -> Res<
     }
     let r = PackRef { server: q.server.trim().trim_end_matches('/').to_string(), community: g.community().into(), owner: q.owner.trim().to_string(), name: q.name.trim().to_string() };
     modhost::check(&r)?;
+    let readme = q.readme.as_deref().map(|p| read_readme(&r, Path::new(p))).transpose()?;
     let empty = Definition { community: g.community().into(), ..Default::default() };
     let snap = snapshot(g, cx, &q.id, &q.exclude_mods, &q.exclude_files, &[])?;
     let (d, _) = to_publish(&empty, &snap, |_| None, |p| g.dialect(p));
-    match push_revision(g, cx, &r, None, (&d, &snap), ("", Some(q.description.trim())), q.overwrite)? {
+    let notes = Notes { description: Some(q.description.trim()), readme: readme.as_deref(), ..Default::default() };
+    match push_revision(g, cx, &r, None, (&d, &snap), notes, q.overwrite)? {
         Pushed::Taken { latest } => Ok(PushOutcome::Taken { latest }),
         Pushed::Stored { revision, page_url } => published(g, cx, &q.id, (d, &snap), (revision, page_url), |base| PackLink {
             origin: Origin::Modhost(r),
@@ -745,13 +759,21 @@ pub fn push<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, changelog: &st
     if edits.is_empty() {
         return Ok(PushOutcome::Unchanged);
     }
-    match push_revision(g, cx, r, link.applied.parse::<i64>().ok(), (&d, &snap), (changelog.trim(), None), overwrite)? {
+    match push_revision(g, cx, r, link.applied.parse::<i64>().ok(), (&d, &snap), Notes { changelog: changelog.trim(), ..Default::default() }, overwrite)? {
         Pushed::Taken { latest } => Ok(PushOutcome::Taken { latest }),
         Pushed::Stored { revision, page_url } => {
             let link = link.clone();
             published(g, cx, profile, (d, &snap), (revision, page_url), |base| PackLink { applied: revision.to_string(), base, ..link })
         }
     }
+}
+
+pub fn set_readme<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, path: &str) -> Res<()> {
+    let link = link_of(g, cx, profile)?;
+    let (_, r) = author_link(link.as_ref())?;
+    let readme = read_readme(r, Path::new(path))?;
+    let token = modhost::token(&root_dir(g, cx), &r.server).ok_or_else(|| format!("Sign in to {} first.", r.server))?;
+    modhost::set_readme(r, &token, &readme)
 }
 
 fn applied(profile: &str, out: Outcome) -> PackApplied {
@@ -804,5 +826,9 @@ impl<G: PackGame> ModpackOps for G {
 
     fn push(&self, app: &AppHandle, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome> {
         push(self, &Cx { app: Some(app), st: G::state(app) }, profile, changelog, overwrite)
+    }
+
+    fn set_readme(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()> {
+        set_readme(self, &Cx { app: Some(app), st: G::state(app) }, profile, path)
     }
 }

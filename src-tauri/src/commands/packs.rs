@@ -116,6 +116,11 @@ pub async fn pack_push(app: AppHandle, game: GameId, profile: String, changelog:
     with_game(app, game, move |app, g| ops(g)?.push(app, &profile, &changelog, overwrite)).await
 }
 
+#[tauri::command]
+pub async fn pack_set_readme(app: AppHandle, game: GameId, profile: String, path: String) -> Res<()> {
+    with_game(app, game, move |app, g| ops(g)?.set_readme(app, &profile, &path)).await
+}
+
 /// What the author keeps out of the modpack.
 #[tauri::command]
 pub async fn pack_set_exclusions(app: AppHandle, game: GameId, profile: String, exclude_mods: Vec<String>, exclude_files: Vec<String>, exclude_settings: Vec<SettingRef>) -> Res<()> {

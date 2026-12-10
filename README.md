@@ -1,6 +1,6 @@
 # Strata
 
-![Strata: browsing Valheim mods, a profile's mods, a mod's settings and a RimWorld load order](docs/images/preview.gif)
+![Strata: browsing Valheim mods, a profile's mods, a mod's settings, a RimWorld load order, Skyrim mods from Nexus Mods and Minecraft mods from Modrinth](docs/images/preview.gif)
 
 A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft** and **Skyrim** (Special Edition and
 the original), on Windows and Linux.

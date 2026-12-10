@@ -1174,6 +1174,10 @@ body.resizing {
   display: flex;
   gap: 6px;
 }
+.btn.liked,
+.btn.liked:hover:not(:disabled) {
+  color: var(--accent);
+}
 
 /* ---- Saves page --------------------------------------------------------------------------- */
 

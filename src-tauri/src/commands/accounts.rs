@@ -1,8 +1,8 @@
-//! The user's Nexus Mods and CurseForge keys and Strata Mod Host sign-ins, which every game
-//! shares.
+//! The user's Nexus Mods and CurseForge keys, Modrinth token and Strata Mod Host sign-ins, which
+//! every game shares.
 
 use crate::app::Shared;
-use crate::sources::{curseforge, modhost, nexus};
+use crate::sources::{curseforge, modhost, modrinth, nexus};
 use crate::util::{blocking, Res};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -90,6 +90,41 @@ pub async fn curseforge_set_key(app: AppHandle, key: Option<String>) -> Res<bool
         }
         curseforge::save_key(&root(&app), key.as_deref())?;
         Ok(key.is_some())
+    })
+    .await
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ModrinthStatus {
+    has_token: bool,
+    /// The token's account, when Modrinth was asked.
+    user: Option<String>,
+}
+
+/// With `check`, asks Modrinth whose token it is.
+#[tauri::command]
+pub async fn modrinth_status(app: AppHandle, check: bool) -> Res<ModrinthStatus> {
+    blocking(move || {
+        let token = modrinth::load_token(&root(&app));
+        let user = match token.as_deref().filter(|_| check) {
+            Some(t) => Some(modrinth::validate(t)?),
+            None => None,
+        };
+        Ok(ModrinthStatus { has_token: token.is_some(), user })
+    })
+    .await
+}
+
+/// Saves the token after Modrinth accepts it (or forgets it, with None).
+#[tauri::command]
+pub async fn modrinth_set_token(app: AppHandle, token: Option<String>) -> Res<ModrinthStatus> {
+    blocking(move || {
+        let token = token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        let user = token.as_deref().map(modrinth::validate).transpose()?;
+        modrinth::save_token(&root(&app), token.as_deref())?;
+        Ok(ModrinthStatus { has_token: token.is_some(), user })
     })
     .await
 }

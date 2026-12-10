@@ -45,6 +45,8 @@ import type { LaunchRequest } from "./bindings/LaunchRequest";
 import type { Issue } from "./bindings/Issue";
 import type { LoaderInfo } from "./bindings/LoaderInfo";
 import type { ModhostAccount } from "./bindings/ModhostAccount";
+import type { ModLike } from "./bindings/ModLike";
+import type { ModrinthStatus } from "./bindings/ModrinthStatus";
 import type { ModhostServer } from "./bindings/ModhostServer";
 import type { AppLink } from "./bindings/AppLink";
 import type { ModRef } from "./bindings/ModRef";
@@ -93,8 +95,10 @@ export type {
   CurseForgeClass,
   CurseForgePage,
   CurseForgeQuery,
+  ModLike,
   ModrinthPage,
   ModrinthQuery,
+  ModrinthStatus,
   ConfigList,
   Dependency,
   Doc,
@@ -272,6 +276,7 @@ export const api = {
   packAuthorStatus: (game: GameId, profile: string) => invoke<AuthorStatus | null>("pack_author_status", { game, profile }),
   packPublish: (game: GameId, request: PublishRequest) => invoke<PushOutcome>("pack_publish", { game, request }),
   packPush: (game: GameId, profile: string, changelog: string, overwrite: boolean) => invoke<PushOutcome>("pack_push", { game, profile, changelog, overwrite }),
+  packSetReadme: (game: GameId, profile: string, path: string) => invoke<void>("pack_set_readme", { game, profile, path }),
   packSetExclusions: (game: GameId, profile: string, excludeMods: string[], excludeFiles: string[], excludeSettings: SettingRef[]) =>
     invoke<void>("pack_set_exclusions", { game, profile, excludeMods, excludeFiles, excludeSettings }),
   packFollowInstead: (game: GameId, profile: string) => invoke<void>("pack_follow_instead", { game, profile }),
@@ -297,6 +302,11 @@ export const api = {
   /** What `req` leaves out is off. */
   launch: (game: GameId, profile: string, req: Partial<LaunchRequest> = {}) => invoke<Launched>("launch", { game, profile, req }),
   sourceDetails: (game: GameId, fetch: ModRef) => invoke<SourceMod | null>("source_details", { game, fetch }),
+  /** The mod's page on its source's site; the author's website may be somewhere else. */
+  sourcePage: (game: GameId, fetch: ModRef) => invoke<string | null>("source_page", { game, fetch }),
+  sourceLike: (game: GameId, fetch: ModRef) => invoke<ModLike>("source_like", { game, fetch }),
+  /** Likes the mod on its source's site, or with `on` false takes it back; `version` is the installed one. */
+  sourceSetLike: (game: GameId, fetch: ModRef, version: string | null, on: boolean) => invoke<ModLike>("source_set_like", { game, fetch, version, on }),
   /** A version's README or changelog as safe HTML. */
   sourceDocument: (game: GameId, fetch: ModRef, doc: Doc) => invoke<string | null>("source_document", { game, fetch, doc }),
   /** A description in the Workshop's BBCode, such as a RimWorld mod's, as safe HTML. */
@@ -325,6 +335,9 @@ export const api = {
   /** Whether a CurseForge key is saved; with `check`, fails when CurseForge no longer takes it. */
   curseforgeStatus: (check: boolean) => invoke<boolean>("curseforge_status", { check }),
   curseforgeSetKey: (key: string | null) => invoke<boolean>("curseforge_set_key", { key }),
+  /** With `check`, asks Modrinth whose token it is. */
+  modrinthStatus: (check: boolean) => invoke<ModrinthStatus>("modrinth_status", { check }),
+  modrinthSetToken: (token: string | null) => invoke<ModrinthStatus>("modrinth_set_token", { token }),
   modhostAccounts: () => invoke<ModhostAccount[]>("modhost_accounts"),
   /** Opens the server's approval page; returns the sign-in's state. */
   modhostSignIn: (server: string) => invoke<string>("modhost_sign_in", { server }),

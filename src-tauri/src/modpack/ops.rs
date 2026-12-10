@@ -32,6 +32,8 @@ pub trait ModpackOps: Send + Sync {
     /// Publishes what changed since the last revision; with `overwrite`, a newer revision on the
     /// server is replaced.
     fn push(&self, app: &AppHandle, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome>;
+    /// Replaces the README of the modpack the profile publishes with the markdown file at `path`.
+    fn set_readme(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()>;
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -192,6 +194,8 @@ pub struct PublishRequest {
     pub owner: String,
     pub name: String,
     pub description: String,
+    /// The path of a markdown file to publish as the modpack's README.
+    pub readme: Option<String>,
     pub auto: bool,
     pub exclude_mods: Vec<String>,
     pub exclude_files: Vec<String>,

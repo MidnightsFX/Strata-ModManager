@@ -114,7 +114,7 @@ pub fn snapshot_mods(p: &Profile, c: &Catalog, game_version: &str) -> SnapshotMo
             }
             Some((m, version)) => {
                 let id = m.workshop_id().unwrap_or_default().to_string();
-                let url = Some(format!("https://steamcommunity.com/sharedfiles/filedetails/?id={id}"));
+                let url = Some(crate::steam::source::item_page(&id));
                 out.mods.push(PackMod { source: WORKSHOP.into(), id, version, enabled: true, name: Some(m.name.clone()), url, ..Default::default() })
             }
             None => out.unshareable.push((entry_key(e, c), label(e, c))),

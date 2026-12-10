@@ -6,7 +6,8 @@ Strata manages Conan Exiles Enhanced (Steam app 440900) and its Legacy edition (
 - **Mods**: the mods you have, off on the left and in load order on the right, with a details panel
   for the selected mod. Mods load from top to bottom: when two mods change the same thing, the one
   lower in the list wins. Drag to reorder, double-click to turn a mod on or off, Alt+↑/↓ to move,
-  Ctrl+Z / Ctrl+Y to undo and redo, Ctrl+S to save, F5 to rescan.
+  Ctrl+Z / Ctrl+Y to undo and redo, Ctrl+S to save, F5 to rescan. *Vote up* in a Workshop mod's
+  details gives it your thumbs-up through Steam, which must be running.
 - **Where mods come from**: Workshop items Steam downloaded, items SteamCMD downloaded without a
   subscription, and `.pak` files put in the game's `ConanSandbox\Mods` folder by hand. A mod's
   name, author, version, description and edition are read from the `modinfo.json` inside its pak.

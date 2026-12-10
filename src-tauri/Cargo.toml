@@ -43,7 +43,8 @@ winreg = "0.52"
 junction = "1"
 # Subscribing through the Steam client. Only the short-lived worker process loads it; see
 # build.rs for how steam_api64.dll is delay-loaded.
-steamworks = "0.13"
+# raw-bindings for the Workshop vote, which the crate does not wrap.
+steamworks = { version = "0.13", features = ["raw-bindings"] }
 # Without windows-native, keyring keeps passwords in memory only.
 keyring = { version = "3.6", features = ["windows-native"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }

@@ -10,6 +10,7 @@ import { AppearanceSettings } from "../components/AppearanceSettings";
 import { GamesSettings } from "../components/GamesSettings";
 import { NexusSettings } from "../components/NexusSettings";
 import { CurseForgeSettings } from "../components/CurseForgeSettings";
+import { ModrinthSettings } from "../components/ModrinthSettings";
 import { SteamCmdSettings } from "../components/SteamCmdSettings";
 import { ModhostSettings } from "../components/ModhostSettings";
 import { UpdateSettings } from "../components/UpdateSettings";
@@ -147,6 +148,7 @@ export function SettingsPage() {
           </SettingsSection>
           {on("nexus") && <NexusSettings note={sharedWith("nexus")} />}
           {on("curseforge") && <CurseForgeSettings note={sharedWith("curseforge")} />}
+          {on("modrinth") && <ModrinthSettings note={sharedWith("modrinth")} />}
           {settings.steamcmd && <SteamCmdSettings purpose={settings.steamcmd.purpose} onChange={settings.steamcmd.onChange} />}
           <ModhostSettings />
           <UpdateSettings />

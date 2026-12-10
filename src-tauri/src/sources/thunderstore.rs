@@ -2,7 +2,7 @@
 //! index already in memory.
 
 use super::index::{key_text, version_key, Index};
-use super::{markdown, packages, Acquire, Doc, ModSource, SourceMod, SourceUpdate, SourceVersion};
+use super::{markdown, modhost, packages, Acquire, Doc, Like, ModSource, SourceMod, SourceUpdate, SourceVersion};
 use crate::common::mods::{Dependency, ModRef};
 use crate::util::Res;
 use serde::Deserialize;
@@ -16,11 +16,34 @@ pub struct IndexSource {
     all: Vec<Arc<Index>>,
     /// The game's data folder, which holds the package cache.
     data: PathBuf,
+    /// The app's data folder, which holds the Strata Mod Host sign-ins.
+    root: PathBuf,
 }
 
 impl IndexSource {
-    pub fn new(index: Arc<Index>, all: Vec<Arc<Index>>, data: PathBuf) -> Self {
-        IndexSource { index, all, data }
+    pub fn new(index: Arc<Index>, all: Vec<Arc<Index>>, data: PathBuf, root: PathBuf) -> Self {
+        IndexSource { index, all, data, root }
+    }
+
+    fn server(&self) -> &str {
+        self.index.source.api_base.trim_end_matches('/')
+    }
+
+    /// The Strata Mod Host sign-in for this source's server, and the community it lists.
+    /// Thunderstore and Hexium take likes only from their own pages, so they have none.
+    fn sign_in(&self) -> Option<(String, &str)> {
+        Some((modhost::token(&self.root, self.server())?, modhost::community_of(&self.index.source.listing_url)?))
+    }
+
+    fn liked(&self, full_name: &str, method: &str) -> Res<Like> {
+        let Some((token, community)) = self.sign_in() else {
+            let why = modhost::is_known(&self.root, self.server()).then(|| format!("Sign in to {} in Settings to like mods from Strata.", self.server()));
+            return Ok(Like::on_site(why));
+        };
+        Ok(match modhost::like(self.server(), community, full_name, &token, method)? {
+            Some(liked) => Like::here(Some(liked), true),
+            None => Like::on_site(Some(format!("{} does not take likes from Strata.", self.index.source.name))),
+        })
     }
 }
 
@@ -79,6 +102,14 @@ impl ModSource for IndexSource {
                 })
                 .collect(),
         }))
+    }
+
+    fn like(&self, full_name: &str) -> Res<Like> {
+        self.liked(full_name, "GET")
+    }
+
+    fn set_like(&self, full_name: &str, _version: Option<&str>, on: bool) -> Res<Like> {
+        self.liked(full_name, if on { "PUT" } else { "DELETE" })
     }
 
     /// From the package cache when the version was downloaded, otherwise from the site.
@@ -141,7 +172,7 @@ mod tests {
     #[test]
     fn details_acquire_and_updates() {
         let idx = Arc::new(fixture(super::super::builtin("valheim").remove(0), LISTING));
-        let src = IndexSource::new(idx.clone(), vec![idx], std::env::temp_dir());
+        let src = IndexSource::new(idx.clone(), vec![idx], std::env::temp_dir(), std::env::temp_dir());
         let d = src.details("valheimmodding-jotunn").unwrap().unwrap();
         assert_eq!((d.fetch.id.as_str(), d.versions.len()), ("ValheimModding-Jotunn", 2));
         assert_eq!(d.versions[0].dependencies[0].key, "denikson-BepInExPack_Valheim");

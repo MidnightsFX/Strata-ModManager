@@ -22,6 +22,11 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   (double-click puts it back). *Change version* installs any other version its source offers (for a Nexus mod, any
   main or older file); updates then offer the newest again. Problems are checked as you go: BepInEx missing, a dependency missing, off or too old,
   the same mod installed twice, deprecated mods; most have a one-click fix.
+- **A mod's page and likes**: the icons before the bin in a mod's details open its page on the
+  site it came from (the website its author gave may be somewhere else) and like it there: an
+  endorsement on Nexus Mods (with your API key in *Settings*), or a like on a Strata Mod Host
+  server you are signed in to in *Settings*. Thunderstore and Hexium take likes only on their own
+  pages, so there the thumbs-up opens the mod's page for you to like it.
 - **Problems from the log**: the profile's BepInEx log (`BepInEx/LogOutput.log`, which the game
   and the dedicated server both write) is read when the game or server Strata started quits, and
   when you come back to the app after it changed. These show with the other problems, marked

@@ -148,7 +148,8 @@ impl Game for Valheim {
     fn sources(&self, app: &AppHandle) -> Vec<Arc<dyn ModSource>> {
         let st = app.state::<ValheimState>();
         let all = st.indexes();
-        let mut out: Vec<Arc<dyn ModSource>> = all.iter().map(|i| Arc::new(IndexSource::new(i.clone(), all.clone(), st.data_dir.clone())) as Arc<dyn ModSource>).collect();
+        let root = &app.state::<crate::app::Shared>().root_dir;
+        let mut out: Vec<Arc<dyn ModSource>> = all.iter().map(|i| Arc::new(IndexSource::new(i.clone(), all.clone(), st.data_dir.clone(), root.clone())) as Arc<dyn ModSource>).collect();
         out.extend(crate::sources::shared(&DEF, app, &self.sources_off(app)));
         out
     }

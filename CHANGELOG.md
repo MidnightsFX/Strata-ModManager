@@ -1,3 +1,8 @@
+**0.6.0**
+- A modpack you publish can have a README, a markdown file shown on its page on the server, which you can change later from the modpack's menu.
+- A mod's details have a button that opens its page on the site it came from, and a thumbs-up that likes it there, or opens the page when that site only takes likes on its own pages.
+- A Modrinth access token can be added in Settings so the thumbs-up can follow Modrinth projects.
+
 **0.5.1**
 - Problems from a game's log can be dismissed until the game runs again, or ignored for good, and shown again from the problems list.
 

@@ -1,12 +1,15 @@
 //! Modrinth, through its open API. A mod's id is its project id and a version is a version id.
 
-use super::{markdown, Acquire, ModSource, SourceMod, SourceUpdate, SourceVersion};
+use super::{markdown, Acquire, Like, ModSource, SourceMod, SourceUpdate, SourceVersion};
 use crate::common::mods::{Dependency, ModRef};
 use crate::util::Res;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use ts_rs::TS;
 
 pub const MODRINTH: &str = "modrinth";
@@ -320,11 +323,113 @@ pub fn search(q: &Query) -> Res<Page> {
     Ok(Page { total: a.total_hits, mods })
 }
 
-pub struct ModrinthSource;
+pub fn load_token(data: &Path) -> Option<String> {
+    crate::secrets::load(data, "modrinth-token", "modrinth-token")
+}
+
+pub fn save_token(data: &Path, token: Option<&str>) -> Res<()> {
+    *FOLLOWS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    crate::secrets::save(data, "modrinth-token", "modrinth-token", token)
+}
+
+/// A call with the user's personal access token, which Modrinth takes without a `Bearer` prefix.
+/// An error carries Modrinth's own explanation.
+fn authed(method: &str, path: &str, token: &str) -> Res<ureq::Response> {
+    #[derive(Deserialize)]
+    struct Refusal {
+        #[serde(default)]
+        description: String,
+    }
+    match crate::net::agent().request(method, &format!("{API}{path}")).set("Authorization", token).call() {
+        Ok(r) => Ok(r),
+        Err(ureq::Error::Status(401, _)) => Err("Modrinth did not accept the token, or it lacks the scope this needs. Check it in Settings.".into()),
+        Err(ureq::Error::Status(429, _)) => Err("Modrinth's request limit is used up for now. Try again in a minute.".into()),
+        Err(ureq::Error::Status(code, r)) => match r.into_json::<Refusal>().map(|r| r.description).unwrap_or_default() {
+            d if d.is_empty() => Err(format!("Modrinth answered {code} for {path}")),
+            d => Err(format!("Modrinth: {d}")),
+        },
+        Err(ureq::Error::Transport(t)) => Err(format!("Could not reach Modrinth: {t}")),
+    }
+}
+
+#[derive(Deserialize)]
+struct User {
+    id: String,
+    username: String,
+}
+
+/// The token's account name.
+pub fn validate(token: &str) -> Res<String> {
+    Ok(read::<User>(authed("GET", "/user", token)?)?.username)
+}
+
+/// The projects the token's account follows, by id and slug, and when they were read.
+static FOLLOWS: Mutex<Option<(Instant, HashSet<String>)>> = Mutex::new(None);
+
+/// Reading them needs the token's "Read user data" scope.
+fn follows(token: &str, project: &str) -> Res<bool> {
+    #[derive(Deserialize)]
+    struct Followed {
+        id: String,
+        slug: String,
+    }
+    let mut cache = FOLLOWS.lock().unwrap_or_else(|e| e.into_inner());
+    if !cache.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600)) {
+        let user: User = read(authed("GET", "/user", token)?)?;
+        let list: Vec<Followed> = read(authed("GET", &format!("/user/{}/follows", user.id), token)?)?;
+        *cache = Some((Instant::now(), list.into_iter().flat_map(|p| [p.id, p.slug]).collect()));
+    }
+    Ok(cache.as_ref().is_some_and(|(_, set)| set.contains(project)))
+}
+
+/// Follows a project, or stops following it. Modrinth refuses one already in that state with a
+/// 400, which counts as done.
+fn follow(token: &str, project: &str, on: bool) -> Res<()> {
+    match authed(if on { "POST" } else { "DELETE" }, &format!("/project/{project}/follow"), token) {
+        Err(e) if e.contains("already following") || e.contains("not following") => {}
+        r => {
+            r?;
+        }
+    }
+    if let Some((_, set)) = FOLLOWS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if on {
+            set.insert(project.to_string());
+        } else {
+            set.remove(project);
+        }
+    }
+    Ok(())
+}
+
+pub struct ModrinthSource {
+    token: Option<String>,
+}
+
+impl ModrinthSource {
+    pub fn new(token: Option<String>) -> Self {
+        ModrinthSource { token }
+    }
+}
 
 impl ModSource for ModrinthSource {
     fn id(&self) -> &str {
         MODRINTH
+    }
+
+    fn page(&self, id: &str) -> Res<Option<String>> {
+        Ok(Some(format!("https://modrinth.com/project/{id}")))
+    }
+
+    /// A token without the scope to read follows can still follow.
+    fn like(&self, id: &str) -> Res<Like> {
+        let Some(token) = &self.token else { return Ok(Like::on_site(Some("Add a Modrinth token in Settings to follow projects from Strata.".into()))) };
+        Ok(Like::here(follows(token, id).ok(), true))
+    }
+
+    fn set_like(&self, id: &str, _version: Option<&str>, on: bool) -> Res<Like> {
+        let token = self.token.as_deref().ok_or("Add a Modrinth token in Settings first.")?;
+        follow(token, id, on)?;
+        Ok(Like::here(Some(on), true))
     }
 
     /// Lists every version, whatever game version or loader it is for.

@@ -26,6 +26,8 @@ publish modpacks.
   changes it asks first; without the change, the mods it adds or updates are held back and offered again.
 - **Publishing**: *Publish as a modpack…* in a profile's menu, or the *Modpacks* page. It needs a sign-in to the
   server, through the browser or with an API token.
+  - A markdown file chosen as its *README* shows on the modpack's page, and *Change the README…* in the modpack's
+    menu replaces it without a new version. Servers older than Strata Mod Host 0.3.0 take none.
   - The profile's later changes are published by themselves 10 seconds after they settle (*Publish changes
     automatically*), or after *Review*.
   - Settings files shared for the first time always wait for your OK, since they can hold passwords.

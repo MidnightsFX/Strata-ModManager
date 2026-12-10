@@ -118,11 +118,47 @@ pub struct SourceUpdate {
     pub version: String,
 }
 
+/// Whether the user likes a mod on its source's site (a Nexus endorsement, a Workshop vote, a
+/// Modrinth follow), and whether Strata can change that or only the mod's page can.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, rename = "ModLike")]
+pub struct Like {
+    pub here: bool,
+    /// None when the site does not say.
+    pub liked: Option<bool>,
+    /// A like given here can be taken back here; a Workshop vote cannot.
+    pub undo: bool,
+    /// What would let Strata like it here, when it cannot.
+    pub why: Option<String>,
+}
+
+impl Like {
+    pub fn here(liked: Option<bool>, undo: bool) -> Self {
+        Like { here: true, liked, undo, why: None }
+    }
+
+    pub fn on_site(why: Option<String>) -> Self {
+        Like { why, ..Default::default() }
+    }
+}
+
 pub trait ModSource: Send + Sync {
     /// The `source` of the `ModRef`s it serves.
     fn id(&self) -> &str;
     /// None when the source has no such mod.
     fn details(&self, id: &str) -> Res<Option<SourceMod>>;
+    /// The mod's page on the source's site.
+    fn page(&self, id: &str) -> Res<Option<String>> {
+        Ok(self.details(id)?.and_then(|d| d.page))
+    }
+    fn like(&self, _id: &str) -> Res<Like> {
+        Ok(Like::on_site(None))
+    }
+    /// `version` is the installed version, which Nexus Mods asks for with an endorsement.
+    fn set_like(&self, _id: &str, _version: Option<&str>, _on: bool) -> Res<Like> {
+        Err("This site only takes likes on its own pages.".into())
+    }
     /// A version's README or changelog as safe HTML; None when it has none.
     fn document(&self, _version: &ModRef, _doc: Doc) -> Res<Option<String>> {
         Ok(None)
@@ -141,7 +177,7 @@ pub fn shared(def: &GameDef, app: &AppHandle, off: &[String]) -> Vec<Arc<dyn Mod
                 SourceDef::Workshop(id) => Arc::new(WorkshopSource::new(id, app.state::<SteamState>().items.clone())),
                 SourceDef::Nexus(n) => Arc::new(nexus::NexusSource::new(n.domain, n.id, nexus::load_key(root))),
                 SourceDef::CurseForge(id) => Arc::new(curseforge::CurseForgeSource::new(id, curseforge::load_key(root))),
-                SourceDef::Modrinth => Arc::new(modrinth::ModrinthSource),
+                SourceDef::Modrinth => Arc::new(modrinth::ModrinthSource::new(modrinth::load_token(root))),
             }
         })
         .collect()

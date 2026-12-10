@@ -3,14 +3,16 @@
 //! link the site's "Mod Manager Download" button sends to the app.
 
 use super::pending::Pending;
-use super::{or_default, Acquire, ModSource, SourceMod, SourceUpdate, SourceVersion};
+use super::{or_default, Acquire, Like, ModSource, SourceMod, SourceUpdate, SourceVersion};
 use crate::common::mods::{ModRef, NEXUS};
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashSet;
 use std::path::Path;
-use ts_rs::TS;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use ts_rs::TS;
 
 const API: &str = "https://api.nexusmods.com";
 const GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
@@ -50,13 +52,20 @@ fn call(req: ureq::Request, body: Option<serde_json::Value>) -> Res<String> {
     };
     let resp = match resp {
         Ok(r) => r,
-        Err(ureq::Error::Status(401, _)) => return Err("Nexus Mods did not accept the API key. Check it in Settings.".into()),
+        Err(ureq::Error::Status(401, _)) => return Err(BAD_KEY.into()),
         Err(ureq::Error::Status(403, _)) => return Err("Nexus Mods only gives direct downloads to Premium members. Use the Download on Nexus button instead.".into()),
         Err(ureq::Error::Status(410, _)) => return Err("That download link has expired. Click Mod Manager Download on the site again.".into()),
-        Err(ureq::Error::Status(429, _)) => return Err("Nexus Mods' request limit is used up for now. Try again in an hour.".into()),
+        Err(ureq::Error::Status(429, _)) => return Err(LIMIT.into()),
         Err(ureq::Error::Status(code, _)) => return Err(format!("Nexus Mods answered {code} for {url}")),
         Err(ureq::Error::Transport(t)) => return Err(format!("Could not reach Nexus Mods: {t}")),
     };
+    read_answer(resp)
+}
+
+const BAD_KEY: &str = "Nexus Mods did not accept the API key. Check it in Settings.";
+const LIMIT: &str = "Nexus Mods' request limit is used up for now. Try again in an hour.";
+
+fn read_answer(resp: ureq::Response) -> Res<String> {
     {
         let mut rate = RATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = resp.header("X-RL-Daily-Remaining").and_then(|v| v.parse().ok()) {
@@ -91,7 +100,68 @@ pub fn load_key(data: &Path) -> Option<String> {
 }
 
 pub fn save_key(data: &Path, key: Option<&str>) -> Res<()> {
+    *ENDORSED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     crate::secrets::save(data, "nexusmods-api-key", "nexus-key", key)
+}
+
+/// When the key's endorsements were read, and them as (game domain, mod id).
+type Endorsements = (Instant, HashSet<(String, u64)>);
+static ENDORSED: Mutex<Option<Endorsements>> = Mutex::new(None);
+
+/// Whether the key's account endorses a mod. The account's endorsements are read once and kept
+/// for a few minutes, so selecting mods costs one request.
+pub fn endorsed(key: &str, game: &str, mod_id: u64) -> Res<bool> {
+    #[derive(Deserialize)]
+    struct Endorsement {
+        mod_id: u64,
+        domain_name: String,
+        status: String,
+    }
+    let mut cache = ENDORSED.lock().unwrap_or_else(|e| e.into_inner());
+    if !cache.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600)) {
+        let list: Vec<Endorsement> = serde_json::from_str(&call(request("GET", &format!("{API}/v1/user/endorsements.json"), Some(key)), None)?).ctx(|| "Unexpected answer from Nexus Mods".to_string())?;
+        let set = list.into_iter().filter(|e| e.status == "Endorsed").map(|e| (e.domain_name.to_ascii_lowercase(), e.mod_id)).collect();
+        *cache = Some((Instant::now(), set));
+    }
+    Ok(cache.as_ref().is_some_and(|(_, set)| set.contains(&(game.to_string(), mod_id))))
+}
+
+/// Endorses a mod, or withdraws the endorsement; returns whether it is endorsed now.
+pub fn endorse(key: &str, game: &str, mod_id: u64, version: &str, on: bool) -> Res<bool> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        message: String,
+    }
+    let url = format!("{API}/v1/games/{game}/mods/{mod_id}/{}.json", if on { "endorse" } else { "abstain" });
+    let text = match request("POST", &url, Some(key)).send_form(&[("Version", version)]) {
+        Ok(r) => read_answer(r)?,
+        Err(ureq::Error::Status(401, _)) => return Err(BAD_KEY.into()),
+        Err(ureq::Error::Status(429, _)) => return Err(LIMIT.into()),
+        Err(ureq::Error::Status(code, r)) => {
+            let said = r.into_json::<Answer>().map(|a| a.message).unwrap_or_default();
+            return Err(match said.as_str() {
+                "NOT_DOWNLOADED_MOD" => "Nexus Mods only takes endorsements of mods downloaded with your account.".into(),
+                "TOO_SOON_AFTER_DOWNLOAD" => "Nexus Mods takes an endorsement only a while after the download. Try again later.".into(),
+                "IS_OWN_MOD" => "Nexus Mods does not let you endorse your own mod.".into(),
+                "" => format!("Nexus Mods answered {code} for {url}"),
+                other => format!("Nexus Mods: {other}"),
+            });
+        }
+        Err(ureq::Error::Transport(t)) => return Err(format!("Could not reach Nexus Mods: {t}")),
+    };
+    let a: Answer = serde_json::from_str(&text).ctx(|| "Unexpected answer from Nexus Mods".to_string())?;
+    let now = a.status == "Endorsed";
+    if let Some((_, set)) = ENDORSED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if now {
+            set.insert((game.to_string(), mod_id));
+        } else {
+            set.remove(&(game.to_string(), mod_id));
+        }
+    }
+    Ok(now)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -248,10 +318,14 @@ pub fn details(game: &str, game_id: u64, mod_id: u64) -> Res<NexusDetails> {
     info.summary = fix_mojibake(&info.summary);
     Ok(NexusDetails {
         description: super::markdown::bbcode_to_html(&fix_mojibake(&d.m.description)),
-        page: format!("https://www.nexusmods.com/{game}/mods/{mod_id}"),
+        page: mod_page(game, mod_id),
         info,
         files,
     })
+}
+
+pub fn mod_page(game: &str, mod_id: u64) -> String {
+    format!("https://www.nexusmods.com/{game}/mods/{mod_id}")
 }
 
 /// The page that offers a file's "Mod Manager Download" button (it sends an nxm:// link).
@@ -365,6 +439,10 @@ impl NexusSource {
         self.key.as_deref().ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
     }
 
+    fn mod_id(id: &str) -> Res<u64> {
+        id.parse().map_err(|_| format!("Not a Nexus Mods mod id: {id}"))
+    }
+
     fn ids(r: &ModRef) -> Res<(u64, Option<u64>)> {
         let bad = || format!("Not a Nexus Mods file: {}", r.id);
         let file = r.version.as_deref().map(|f| f.parse().map_err(|_| bad())).transpose()?;
@@ -378,8 +456,7 @@ impl ModSource for NexusSource {
     }
 
     fn details(&self, id: &str) -> Res<Option<SourceMod>> {
-        let mod_id: u64 = id.parse().map_err(|_| format!("Not a Nexus Mods mod id: {id}"))?;
-        let d = details(self.domain, self.game_id, mod_id)?;
+        let d = details(self.domain, self.game_id, Self::mod_id(id)?)?;
         let time = |t: &Option<String>| t.as_deref().map(super::index::parse_time).filter(|t| *t > 0);
         let i = d.info;
         Ok(Some(SourceMod {
@@ -412,6 +489,25 @@ impl ModSource for NexusSource {
             name: i.name,
             ..Default::default()
         }))
+    }
+
+    fn page(&self, id: &str) -> Res<Option<String>> {
+        Ok(Some(mod_page(self.domain, Self::mod_id(id)?)))
+    }
+
+    fn like(&self, id: &str) -> Res<Like> {
+        let Some(key) = &self.key else { return Ok(Like::on_site(Some("Add your Nexus Mods API key in Settings to endorse mods from Strata.".into()))) };
+        Ok(Like::here(Some(endorsed(key, self.domain, Self::mod_id(id)?)?), true))
+    }
+
+    /// Nexus asks which version is endorsed; without the installed one it gets the newest.
+    fn set_like(&self, id: &str, version: Option<&str>, on: bool) -> Res<Like> {
+        let mod_id = Self::mod_id(id)?;
+        let version = match version {
+            Some(v) => v.to_string(),
+            None => details(self.domain, self.game_id, mod_id)?.info.version,
+        };
+        Ok(Like::here(Some(endorse(self.key()?, self.domain, mod_id, &version, on)?), true))
     }
 
     /// Premium accounts download through the API; others start each download on the site,

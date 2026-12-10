@@ -30,7 +30,7 @@
 - A file only you can download (from Nexus Mods without Premium, or from CurseForge when its author
   turned off downloads by other apps) is looked for in your Downloads folder by its name, and for
   CurseForge by its fingerprint as well. Nothing is installed until you click Install.
-- The Nexus Mods and CurseForge keys stay on this machine, in Windows' Credential Manager. The nxm:// link handler is only registered when you
+- The Nexus Mods and CurseForge keys and the Modrinth token stay on this machine, in Windows' Credential Manager. The nxm:// link handler is only registered when you
   turn it on, and turning it off gives the links back to whichever program had them. The installed
   app registers strata:// links for your Windows user when it starts; such a link only ever
   offers to add a mod source or follow a modpack, or finishes a Strata Mod Host sign-in you started,

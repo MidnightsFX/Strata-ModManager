@@ -13,7 +13,10 @@ of its own: the launcher signs you in and runs the game.
   each kind. The switch turns a file off by adding `.disabled` to its name, which the game skips.
   A mod's name, version, authors and description come from the jar's `fabric.mod.json`,
   `quilt.mod.json` or (Neo)Forge `mods.toml`, and a pack's from its `pack.mcmeta`. Mods a jar
-  carries inside it count as installed.
+  carries inside it count as installed. In a mod's details, the icons before the bin open its page
+  on Modrinth or CurseForge, and the thumbs-up follows a Modrinth project once a Modrinth access
+  token is in *Settings* (with the Read user data and Write user data scopes). CurseForge has no
+  likes, so there it opens the page.
 - **Problems, checked live**: mods in a profile with no mod loader, a required mod that is missing
   (one click to install it from Modrinth) or off (one click to turn it on), mods made for another
   loader or another Minecraft version, and the same mod installed twice.

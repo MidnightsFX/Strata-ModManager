@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, MoreHorizontal, Upload } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { Check, FileText, MoreHorizontal, Upload, X } from "lucide-react";
 import { api, errorText, type AuthorStatus, type FileEdit, type ModEdit, type PackContents, type PackServer, type PublishRequest } from "../api";
 import type { ShareMod } from "../bindings/ShareMod";
 import { formatBytes } from "../format";
@@ -19,6 +20,11 @@ function shortPath(p: string): string {
 /** Modpack and team names on a Strata Mod Host server. */
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 const packName = (s: string) => s.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
+
+async function chooseReadme(): Promise<string | null> {
+  const f = await openDialog({ multiple: false, title: "The modpack's README", filters: [{ name: "Markdown", extensions: ["md", "markdown"] }] });
+  return typeof f === "string" ? f : null;
+}
 
 function pageUrl(s: AuthorStatus): string | null {
   const o = s.origin;
@@ -72,6 +78,13 @@ export function AuthorBar() {
       await a.check();
     }
   };
+  const changeReadme = async () => {
+    const p = active();
+    const path = p && (await chooseReadme());
+    if (!p || !path) return;
+    const ok = await useShell.getState().run("Uploading the README…", () => api.packSetReadme(useShell.getState().game, p.id, path).then(() => true));
+    if (ok) useShell.getState().toast("success", `Changed the README of ${packTitle(s.origin)}.`);
+  };
   const signOut = async () => {
     const ok = await useShell.getState().run("Signing out…", () => api.modhostSignOut(server).then(() => true));
     if (!ok) return;
@@ -106,6 +119,7 @@ export function AuthorBar() {
         items={[
           { label: "Publish changes automatically", icon: s.auto ? <Check size={14} /> : <span style={{ width: 14 }} />, onClick: setAuto },
           { label: "Choose what is shared…", onClick: () => a.setChoosing(true) },
+          ...(s.signedIn ? [{ label: "Change the README…", onClick: changeReadme }] : []),
           ...(page ? [{ label: "Open its page", onClick: () => api.openUrl(page) }] : []),
           ...(s.signedIn ? [{ label: `Sign out of ${server}`, onClick: signOut }] : []),
           { separator: true },
@@ -426,6 +440,7 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
   const [owner, setOwner] = useState("");
   const [name, setName] = useState(packName(profile?.name ?? ""));
   const [description, setDescription] = useState("");
+  const [readme, setReadme] = useState("");
   const [auto, setAuto] = useState(true);
   const [mods, setMods] = useState<string[]>([]);
   const [files, setFiles] = useState<string[]>([]);
@@ -451,9 +466,13 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
   }, [id]);
 
   const signInTo = (s: string) => s.trim() && a.startSignIn(s.trim());
+  const pickReadme = async () => {
+    const f = await chooseReadme();
+    if (f) setReadme(f);
+  };
   const valid = !!account && NAME.test(name) && NAME.test(owner) && description.length <= 250 && !!contents;
   const publish = async () => {
-    const req: PublishRequest = { id, server, owner, name, description, auto, excludeMods: mods, excludeFiles: files, overwrite: false };
+    const req: PublishRequest = { id, server, owner, name, description, readme: readme || null, auto, excludeMods: mods, excludeFiles: files, overwrite: false };
     const title = name.replace(/_/g, " ");
     const once = (overwrite: boolean) => shell.run("Publishing…", () => api.packPublish(ui.id, { ...req, overwrite }));
     const r = await once(false);
@@ -556,6 +575,18 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Letters, digits and _" />
             <label>Description</label>
             <input className="input" value={description} maxLength={250} onChange={(e) => setDescription(e.target.value)} placeholder="One line about the modpack" />
+            <label>README</label>
+            <div className="row" style={{ gap: 8 }}>
+              <input className={`input grow${readme ? " mono" : ""}`} readOnly value={readme} title={readme} placeholder="Optional markdown file, shown on the modpack's page" />
+              <button className="btn" onClick={pickReadme}>
+                <FileText size={14} /> Choose…
+              </button>
+              {readme && (
+                <button className="btn ghost icon" title="No README" onClick={() => setReadme("")}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
             <span />
             <label className="check">
               <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />

@@ -9,7 +9,9 @@ game folder in *Settings*.
   Where two mods have the same file, the one lower in the list wins: the mod's details say which
   mod wins over which, and *Let … win* or *Move up* and *Move down* in a mod's menu change that.
   Turning a mod off keeps it installed for when you want it back; removing it takes it out of the
-  profile, and its files are deleted once no profile uses it.
+  profile, and its files are deleted once no profile uses it. In a mod's details, the icons before
+  the bin open its Nexus Mods page and endorse it with your API key (Nexus only takes an endorsement
+  of a mod your account downloaded, a while after the download).
 - **The game folder**: Skyrim only loads mods from its own `Data` folder, so the profile in use is
   put there, and every change to its mods updates it at once. With the mods folder on the game's
   drive (the default is Strata's own folder; *Settings* moves it), files go in as hard links, which
