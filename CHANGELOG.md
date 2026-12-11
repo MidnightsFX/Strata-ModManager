@@ -1,3 +1,6 @@
+**0.7.0**
+- Adds Grounded 2: mods from Nexus Mods or archives, including UE4SS and the mods that need it, each profile put into the game folder when it is in use.
+
 **0.6.1**
 - A modpack you publish can have an icon, which you can change later from the modpack's menu, and modpacks show their icons wherever Strata lists them.
 

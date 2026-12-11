@@ -142,6 +142,9 @@ src/                     UI (React + TypeScript)
                          drop, the install plan, the dialog for downloads only the user can start,
                          and the log a problem was found in (LogDialog.tsx)
   modpacks/              following and publishing modpacks
+  deploy/                what games whose mods Strata puts into the game folder share: their
+                         commands (api.ts), stores (store.ts), Mods page parts, settings fields,
+                         profile texts, and the FOMOD installer dialog (fomod.tsx)
   components/            dialogs, menus, the page toolbar (Toolbar.tsx: what does not fit moves into
                          its "…" menu) and the settings sections games share, and the Config page's
                          text editor (CodeEditor.tsx, CodeMirror) with its JSON and YAML checks
@@ -151,8 +154,9 @@ src/                     UI (React + TypeScript)
   games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
   games/conan/           Conan Exiles' commands, store, Mods-page parts and server options
   games/minecraft/       Minecraft's commands, store, version and loader dialog, Mods-page parts
-  games/skyrim/          both Skyrim editions from one factory (index.tsx): commands, stores, Mods and
-                         Plugins page parts, settings with LOOT, and the FOMOD dialog (fomod.tsx)
+  games/skyrim/          both Skyrim editions from one factory (index.tsx) on `deploy/`: the Plugins
+                         page's commands, store and parts, and settings with LOOT
+  games/grounded2/       Grounded 2's GameUi, all from `deploy/`
 src-tauri/src/
   lib.rs                 start-up, and the command table: the shared commands take a game; each
                          game's own commands start with its id
@@ -167,6 +171,11 @@ src-tauri/src/
                          from findings, matching names in a log to mods, the log viewer, the
                          problems the user hid, and noticing when a game or server Strata
                          started quits)
+  common/deploy/         games whose mods are archives kept once each in a mods folder and put into
+                         the game folder: the engine and its `Hooks`, each game's own part
+                         (mod.rs), installs from Nexus Mods and disk (install.rs), FOMOD installers
+                         (fomod.rs), the installed mods (store.rs), and hard links or copies into
+                         the game folder (place.rs)
   games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
@@ -183,11 +192,12 @@ src-tauri/src/
                          Modrinth and CurseForge (install.rs), Mojang, Fabric and Quilt versions
                          and the launcher's installations (launcher.rs), the game log and crash
                          reports (logs.rs), and its commands
-  games/skyrim/          both editions in one module: game paths and stores (game.rs), plugin headers
-                         (plugin.rs), plugins.txt and checks (loadorder.rs), archive layouts
-                         (layout.rs), FOMOD installers (fomod.rs), the installed mods (store.rs),
-                         hard links into the game folder (deploy.rs), LOOT (loot.rs), and its
-                         commands (commands.rs)
+  games/skyrim/          both editions in one module on `common/deploy`: game paths and stores
+                         (game.rs), plugin headers (plugin.rs), plugins.txt and checks
+                         (loadorder.rs), archive layouts (layout.rs), LOOT (loot.rs), and its
+                         hooks and Plugins page commands (commands.rs)
+  games/grounded2/       Grounded 2 on `common/deploy`: game paths, UE4SS checks and hooks (mod.rs),
+                         and where each kind of mod's files go (layout.rs)
   games/*/modpack.rs     each game's side of modpacks, its PackGame
   modpack/               the modpack definition and the two formats Mod Host stores (wire.rs), the
                          3-way merge (merge.rs), what a new revision changes (publish.rs), and the
@@ -197,7 +207,8 @@ src-tauri/src/
                          (curseforge.rs), Modrinth (modrinth.rs), downloads only the user can
                          start (pending.rs), READMEs,
                          Strata Mod Host modpacks and sign-in (modhost.rs)
-  formats/               settings files: BepInEx .cfg and Unreal-style .ini (ini.rs)
+  formats/               settings files: BepInEx .cfg and Unreal-style .ini (ini.rs), and the
+                         Windows-1252 text of older games' files (cp1252.rs)
   files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
   update.rs              finding and installing a new version of Strata from its GitHub releases
@@ -246,6 +257,10 @@ that has the capabilities they need, so a new game writes only what is its own.
    - Modpacks: the game implements `PackGame` (`modpack/engine.rs`) in its `modpack.rs`, and the
      engine gives it `ModpackOps`. Its Mod Host community needs to be among Mod Host's Strata games,
      and in the communities of the shared `modpack-definitions.json`.
+   - Mods kept in a mods folder and put into the game folder: the game implements `Hooks`
+     (`common/deploy/mod.rs`) for where it is, how an archive's files lay out and where each goes,
+     keeps an `Engine` of them in Tauri's care, and hands it out from `deploy()`, which the shared
+     `deploy_*`, `fomod_*` and `nexus_*` commands use. Its UI builds on `src/deploy/`.
    - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
      names, less those the user turned off (`sources_off`, the `disabledSources` of its
      settings). A game with sources of its own, such as Valheim's package indexes, puts them
@@ -287,6 +302,10 @@ that has the capabilities they need, so a new game writes only what is its own.
   modpack updates while the game runs.
 - Skyrim: modpacks, Nexus collections, BSA archives' contents in file conflicts, Mod Organizer 2
   and Vortex imports, the Microsoft Store edition's folders, and Linux (Proton) paths.
+- Grounded 2: modpacks, problems from its logs and UE4SS's, mods that only change its settings
+  files (`Engine.ini`), picking one of several versions an archive holds, and the Xbox app's copy
+  of the game (its `WinGRTS` program folder is handled, but finding it, starting it and its
+  settings folder are untested).
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. macOS builds are written for but have not been tried.
 

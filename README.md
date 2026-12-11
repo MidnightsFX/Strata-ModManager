@@ -2,10 +2,10 @@
 
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings, a RimWorld load order, Skyrim mods from Nexus Mods and Minecraft mods from Modrinth](docs/images/preview.gif)
 
-A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft** and **Skyrim** (Special Edition and
-the original), on Windows and Linux.
+A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft**, **Skyrim** (Special Edition and
+the original) and **Grounded 2**, on Windows and Linux.
 
-More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Modpacks](docs/modpacks.md) ·
+More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [Modpacks](docs/modpacks.md) ·
 [Safety and stored files](docs/data.md) · [Development](docs/development.md)
 
 ## Install and get started
@@ -34,6 +34,8 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    CurseForge), click **Install**, then **Launch Minecraft** and press **Play** in the Minecraft Launcher.
 8. **Skyrim:** find mods in **Browse** (Nexus Mods) or **Install from file**, answer their installers, order the
    plugins on **Plugins** (**Auto-sort** uses LOOT once it is set up in **Settings**), **Save**, then **Launch**.
+9. **Grounded 2:** find mods in **Browse** (Nexus Mods) or **Install from file**, get UE4SS when a mod needs it, then
+   **Launch Grounded 2**.
 
 ## Modpacks
 

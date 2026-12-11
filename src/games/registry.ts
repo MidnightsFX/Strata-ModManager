@@ -11,6 +11,7 @@ import type { Fitting } from "../bindings/Fitting";
 import { useShell } from "../shell/store";
 import type { Summary } from "../shell/summary";
 import { conan } from "./conan";
+import { grounded2 } from "./grounded2";
 import { minecraft } from "./minecraft";
 import { rimworld } from "./rimworld";
 import { skyrim, skyrimse } from "./skyrim";
@@ -246,7 +247,7 @@ export interface GameUi {
   reload?: () => Promise<void>;
 }
 
-export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim];
+export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim, grounded2];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];

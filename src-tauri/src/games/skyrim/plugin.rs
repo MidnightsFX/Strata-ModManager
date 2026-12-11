@@ -1,6 +1,7 @@
 //! What a plugin (.esm, .esp, .esl) says about itself in its TES4 header record.
 
 use super::Edition;
+use crate::formats::cp1252;
 use crate::util::{Ctx, Res};
 use std::fs::File;
 use std::io::Read;
@@ -43,35 +44,9 @@ impl Header {
     }
 }
 
-/// Plugin names are Windows-1252, like the game's plugins.txt.
-pub fn decode_1252(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| cp1252_char(b)).collect()
-}
-
-const HIGH: [char; 32] = [
-    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
-];
-
-fn cp1252_char(b: u8) -> char {
-    match b {
-        0x80..=0x9f => HIGH[(b - 0x80) as usize],
-        _ => b as char,
-    }
-}
-
-/// None for a character Windows-1252 cannot hold.
-pub fn encode_1252(s: &str) -> Option<Vec<u8>> {
-    s.chars()
-        .map(|c| match c as u32 {
-            0..=0x7f | 0xa0..=0xff => Some(c as u32 as u8),
-            _ => HIGH.iter().position(|&h| h == c).map(|i| 0x80 + i as u8),
-        })
-        .collect()
-}
-
 fn zstring(data: &[u8]) -> String {
     let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-    decode_1252(&data[..end])
+    cp1252::decode(&data[..end])
 }
 
 pub fn parse(bytes: &[u8]) -> Res<Header> {
@@ -130,7 +105,7 @@ pub mod tests {
             body.extend_from_slice(data);
         };
         sub(b"HEDR", &[0x9a, 0x99, 0xd9, 0x3f, 1, 0, 0, 0, 0, 8, 0, 0]);
-        sub(b"CNAM", &[encode_1252(author).unwrap(), vec![0]].concat());
+        sub(b"CNAM", &[cp1252::encode(author).unwrap(), vec![0]].concat());
         sub(b"SNAM", b"A test plugin\0");
         for m in masters {
             sub(b"MAST", format!("{m}\0").as_bytes());
@@ -158,12 +133,5 @@ pub mod tests {
         assert!(esp.is_light("Mod.esl", Edition::Se) && !esp.is_light("Mod.esl", Edition::Le));
         assert!(parse(b"TES3 not skyrim at all, really").is_err());
         assert!(parse(&make(0, 44, &["A.esm"], "x")[..30]).is_err());
-    }
-
-    #[test]
-    fn windows_1252_round_trips() {
-        let s = "Café – “quoted” ™.esp";
-        assert_eq!(decode_1252(&encode_1252(s).unwrap()), s);
-        assert_eq!(encode_1252("日本.esp"), None);
     }
 }

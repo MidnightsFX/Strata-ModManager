@@ -10,7 +10,7 @@ import type { Edition } from "./api";
 import { PLUGINS, type Skyrim } from "./store";
 
 export function pluginsUi(k: Skyrim, e: Edition): OrderedModsUi {
-  const { useSkyrim, useMods, usePlugins } = k;
+  const { useGame, useMods, usePlugins } = k;
 
   /** Shows the mod a plugin comes from on the Mods page. */
   const showMod = (key: string) => {
@@ -47,7 +47,7 @@ export function pluginsUi(k: Skyrim, e: Edition): OrderedModsUi {
 
   function Banners() {
     const s = usePlugins();
-    const env = useSkyrim((x) => x.env);
+    const env = useGame((x) => x.env);
     const setView = useShell((x) => x.setView);
     return (
       <>
@@ -65,7 +65,7 @@ export function pluginsUi(k: Skyrim, e: Edition): OrderedModsUi {
             <button className="btn small" onClick={() => s.gameActive && s.setActive(s.gameActive)}>
               Take the game's order
             </button>
-            <button className="btn small" onClick={() => useSkyrim.getState().deploy().then(() => usePlugins.getState().refresh())}>
+            <button className="btn small" onClick={() => useGame.getState().deploy().then(() => usePlugins.getState().refresh())}>
               Write this profile's order
             </button>
           </div>

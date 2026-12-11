@@ -1,4 +1,4 @@
-//! FOMOD installers: the `fomod/ModuleConfig.xml` many Skyrim mods carry, which asks the user
+//! FOMOD installers: the `fomod/ModuleConfig.xml` many Nexus Mods archives carry, which asks the user
 //! which of the archive's files to install. This reads the installer, works out what each step
 //! shows for the choices made so far, and lists the files those choices install.
 
@@ -56,7 +56,7 @@ enum Cond {
 #[derive(Debug, Clone, PartialEq)]
 struct FileItem {
     source: String,
-    /// Relative to Data; None installs it at its source path.
+    /// Relative to the mod's folder; None installs it at its source path.
     destination: Option<String>,
     /// The destination ends in a slash: a folder to put the file in, under its own name.
     into: bool,
@@ -105,8 +105,41 @@ pub struct Installer {
 
 /// What the installer's conditions ask about the profile.
 pub trait Context {
-    /// `Active`, `Inactive` or `Missing`, for a plugin or any other file in Data.
+    /// `Active`, `Inactive` or `Missing`, for a plugin or any other file of the game's.
     fn file_state(&self, name: &str) -> &'static str;
+}
+
+/// What the profile has, as installers ask about it.
+#[derive(Debug, Clone)]
+pub struct FilesCtx {
+    /// The plugins it loads, and those it has but does not load, by lowercase name.
+    pub active: HashSet<String>,
+    pub present: HashSet<String>,
+    /// Folders whose files are there for the game: its own and the profile's enabled mods'.
+    pub dirs: Vec<PathBuf>,
+    /// Whether a name is a plugin, which only `active` and `present` answer for.
+    pub is_plugin: fn(&str) -> bool,
+}
+
+impl Default for FilesCtx {
+    fn default() -> Self {
+        FilesCtx { active: HashSet::new(), present: HashSet::new(), dirs: Vec::new(), is_plugin: |_| false }
+    }
+}
+
+impl Context for FilesCtx {
+    fn file_state(&self, name: &str) -> &'static str {
+        let k = name.replace('\\', "/").to_lowercase();
+        if self.active.contains(&k) {
+            "Active"
+        } else if self.present.contains(&k) {
+            "Inactive"
+        } else if !(self.is_plugin)(&k) && self.dirs.iter().any(|d| d.join(&k).exists()) {
+            "Active"
+        } else {
+            "Missing"
+        }
+    }
 }
 
 /// The options chosen in each group, by "step.group" (indexes into the installer's own lists).
@@ -204,7 +237,7 @@ fn decode(bytes: &[u8]) -> String {
         [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
         [b'<', 0, ..] => utf16(true, bytes),
         [0, b'<', ..] => utf16(false, bytes),
-        _ => String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| super::plugin::decode_1252(bytes)),
+        _ => String::from_utf8(bytes.to_vec()).unwrap_or_else(|_| crate::formats::cp1252::decode(bytes)),
     }
 }
 
@@ -478,7 +511,7 @@ impl Installer {
             let src = crate::archive::safe_join(&self.base, &f.source).or_else(|| f.source.is_empty().then(|| self.base.clone())).ok_or_else(|| format!("The installer names an unsafe path: {}", f.source))?;
             let dest = match &f.destination {
                 Some(d) => d.clone(),
-                // A file without a destination keeps its path; a folder's contents go to Data.
+                // A file without a destination keeps its path; a folder's contents go to the top of the mod.
                 None if f.folder => String::new(),
                 None => f.source.clone(),
             };

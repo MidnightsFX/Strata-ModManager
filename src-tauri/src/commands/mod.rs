@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod config;
+pub mod deploy;
 pub mod launch;
 pub mod logs;
 pub mod mods;

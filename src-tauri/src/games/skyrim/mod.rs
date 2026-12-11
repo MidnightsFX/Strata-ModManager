@@ -1,14 +1,12 @@
 //! The Elder Scrolls V: Skyrim, the original game and Special Edition (which Anniversary Edition
 //! is too). Mods come from Nexus Mods or archives on disk and are kept once each in a mods folder;
 //! a profile is the mods it uses in priority order and its plugin load order. Skyrim only loads
-//! mods from its own folder, so the profile in use is deployed there (see `deploy`).
+//! mods from its own folder, so the profile in use is deployed there (`common::deploy`).
 //!
 //! Both editions are one module and answer the same `skyrim_*` commands, which name the edition by
 //! its game id.
 
 pub mod commands;
-mod deploy;
-mod fomod;
 mod game;
 mod layout;
 mod loadorder;
@@ -16,9 +14,9 @@ mod loot;
 mod plugin;
 #[cfg(test)]
 mod real_tests;
-mod store;
 
 use crate::common::config::ConfigOps;
+use crate::common::deploy::DeployOps;
 use crate::common::game::{Commands, Detected, Game, GameDef, LaunchRequest, Launched, NexusGame, SourceDef};
 use crate::common::mods::{InstallResult, Issue, ModRef, ModsOps, Scan};
 use crate::common::order::{LoadOrder, SortResult};
@@ -76,23 +74,8 @@ impl Game for Skyrim {
 
     fn commands(&self) -> Commands {
         Box::new(tauri::generate_handler![
-            commands::skyrim_init,
-            commands::skyrim_save_settings,
-            commands::skyrim_order_mods,
             commands::skyrim_plugins,
             commands::skyrim_save_plugins,
-            commands::skyrim_check_updates,
-            commands::skyrim_install_file,
-            commands::skyrim_reinstall,
-            commands::skyrim_deploy,
-            commands::skyrim_purge,
-            commands::skyrim_fomod_waiting,
-            commands::skyrim_fomod_view,
-            commands::skyrim_fomod_answer,
-            commands::skyrim_nexus_search,
-            commands::skyrim_nexus_open_download,
-            commands::skyrim_nexus_link_info,
-            commands::skyrim_nexus_install,
             commands::skyrim_loot_info,
             commands::skyrim_loot_setup,
             commands::skyrim_loot_set_path,
@@ -101,7 +84,7 @@ impl Game for Skyrim {
 
     fn detect(&self, app: &AppHandle) -> Detected {
         let env = state(app, self.0).env();
-        Detected { installed: env.exe.is_some(), dir: env.game_dir }
+        Detected { installed: env.loc.exe.is_some(), dir: env.loc.game_dir }
     }
 
     fn data_dir(&self, app: &AppHandle) -> PathBuf {
@@ -109,19 +92,19 @@ impl Game for Skyrim {
     }
 
     fn switch_profile(&self, app: &AppHandle, id: &str) -> Res<Option<String>> {
-        commands::switch_profile(state(app, self.0), id)
+        state(app, self.0).switch_profile(id)
     }
 
     fn create_profile(&self, app: &AppHandle, req: &NewProfile) -> Res<String> {
-        commands::create_profile(state(app, self.0), req)
+        state(app, self.0).create_profile(req)
     }
 
     fn launch(&self, app: &AppHandle, profile: &str, req: &LaunchRequest) -> Res<Launched> {
-        commands::launch(state(app, self.0), profile, req)
+        state(app, self.0).launch(profile, req)
     }
 
     fn delete_profile(&self, app: &AppHandle, id: &str) -> Res<()> {
-        commands::delete_profile(state(app, self.0), id)
+        state(app, self.0).delete_profile(id)
     }
 
     fn profile_lock<'a>(&self, app: &'a AppHandle) -> Option<MutexGuard<'a, ()>> {
@@ -140,38 +123,42 @@ impl Game for Skyrim {
         Some(self)
     }
 
+    fn deploy<'a>(&self, app: &'a AppHandle) -> Option<&'a dyn DeployOps> {
+        Some(state(app, self.0))
+    }
+
     fn sources_off(&self, app: &AppHandle) -> Vec<String> {
-        state(app, self.0).settings().disabled_sources.clone()
+        state(app, self.0).settings().common.disabled_sources.clone()
     }
 }
 
 impl ModsOps for Skyrim {
     fn scan(&self, app: &AppHandle, profile: &str) -> Res<Scan> {
-        commands::scan(state(app, self.0), profile)
+        state(app, self.0).scan(profile)
     }
 
     fn set_enabled(&self, app: &AppHandle, profile: &str, keys: &[String], enabled: bool) -> Res<Scan> {
-        commands::set_enabled(state(app, self.0), profile, keys, enabled)
+        state(app, self.0).set_enabled(profile, keys, enabled)
     }
 
     fn remove(&self, app: &AppHandle, profile: &str, keys: &[String]) -> Res<Scan> {
-        commands::remove(state(app, self.0), profile, keys)
+        state(app, self.0).remove(profile, keys)
     }
 
     fn plan(&self, app: &AppHandle, profile: &str, requests: &[Request]) -> Res<Plan> {
-        commands::plan(state(app, self.0), profile, requests)
+        state(app, self.0).plan(profile, requests)
     }
 
     fn plan_updates(&self, app: &AppHandle, profile: &str, keys: Option<&[String]>) -> Res<Plan> {
-        commands::plan_updates(state(app, self.0), profile, keys)
+        state(app, self.0).plan_updates(profile, keys)
     }
 
     fn install(&self, app: &AppHandle, profile: &str, items: &[PlanItem]) -> Res<InstallResult> {
-        commands::install(app, state(app, self.0), profile, items)
+        state(app, self.0).install(app, profile, items)
     }
 
     fn install_file(&self, app: &AppHandle, profile: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
-        commands::install_downloaded(app, state(app, self.0), profile, fetch, path)
+        state(app, self.0).install_downloaded(app, profile, fetch, path)
     }
 }
 
@@ -193,8 +180,7 @@ impl ConfigOps for Skyrim {
     }
 
     fn owners(&self, app: &AppHandle, _profile: &str) -> Res<Vec<String>> {
-        let st = state(app, self.0);
-        let mut names: Vec<String> = store::load(&st.data_dir).into_values().map(|m| m.name).collect();
+        let mut names = state(app, self.0).mod_names();
         names.push("Skyrim".into());
         Ok(names)
     }

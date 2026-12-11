@@ -46,6 +46,18 @@ pub fn place(src: &Path, dst: &Path) -> Res<()> {
     Ok(())
 }
 
+/// The drive or share a path is on, to tell whether two folders can hard-link.
+fn volume(p: &Path) -> Option<String> {
+    match p.components().next()? {
+        std::path::Component::Prefix(pre) => Some(pre.as_os_str().to_string_lossy().to_ascii_lowercase()),
+        _ => Some(String::new()),
+    }
+}
+
+pub fn same_volume(a: &Path, b: &Path) -> bool {
+    volume(a).is_some_and(|x| Some(x) == volume(b))
+}
+
 /// Copies a folder tree (no links, so the copy is independent).
 pub fn copy_tree(src: &Path, dst: &Path) -> Res<()> {
     fs::create_dir_all(dst).ctx(|| format!("Could not create {}", dst.display()))?;
@@ -93,4 +105,16 @@ pub fn move_to_trash(path: &Path, trash: &Path) -> Res<PathBuf> {
 /// A file disabled the r2modman way: `<name>.old`.
 pub fn is_disabled_name(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("old"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn drives_decide_whether_folders_can_be_linked() {
+        assert!(same_volume(Path::new(r"C:\Games\Skyrim"), Path::new(r"c:\Users\me\mods")));
+        assert!(!same_volume(Path::new(r"D:\Games\Skyrim"), Path::new(r"C:\Users\me\mods")));
+    }
 }

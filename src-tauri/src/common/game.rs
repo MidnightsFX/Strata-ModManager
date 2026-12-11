@@ -2,6 +2,7 @@
 //! (`Game`), and the registry of every game (`Games`, kept in Tauri's state).
 
 use super::config::ConfigOps;
+use super::deploy::DeployOps;
 use super::mods::{ModsOps, NEXUS, WORKSHOP};
 use crate::modpack::ModpackOps;
 use super::import::Importer;
@@ -194,6 +195,10 @@ pub trait Game: Send + Sync {
     }
     /// A game whose mods load in the order of the profile's list.
     fn load_order(&self) -> Option<&dyn LoadOrder> {
+        None
+    }
+    /// A game whose mods Strata keeps in a mods folder and puts into the game folder.
+    fn deploy<'a>(&self, _app: &'a AppHandle) -> Option<&'a dyn DeployOps> {
         None
     }
     /// A game whose profiles can follow and publish modpacks on Strata Mod Host.

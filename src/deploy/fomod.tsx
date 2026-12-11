@@ -3,13 +3,15 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Loader2, PackageCheck } from "lucide-react";
-import { errorText } from "../../api";
-import { Modal } from "../../components/ui";
-import { useShell } from "../../shell/store";
-import type { FomodGroupKind } from "../../bindings/FomodGroupKind";
-import type { FomodGroupView } from "../../bindings/FomodGroupView";
-import type { FomodOptionView } from "../../bindings/FomodOptionView";
-import type { FomodView, FomodWaiting, Selections, SkyrimApi, SkyrimGame } from "./api";
+import { errorText, type GameId } from "../api";
+import { Modal } from "../components/ui";
+import { useShell } from "../shell/store";
+import type { FomodGroupKind } from "../bindings/FomodGroupKind";
+import type { FomodGroupView } from "../bindings/FomodGroupView";
+import type { FomodOptionView } from "../bindings/FomodOptionView";
+import type { DeployApi, FomodView, FomodWaiting, Selections } from "./api";
+
+type Answers = Pick<DeployApi, "fomodWaiting" | "fomodView" | "fomodAnswer">;
 
 const RULES: Record<FomodGroupKind, string> = {
   exactlyOne: "Choose one",
@@ -37,7 +39,7 @@ function satisfied(g: FomodGroupView): boolean {
  * Answers the installers of mods being installed: an install waits in the backend until the
  * user picks their options here, or cancels.
  */
-export function fomodHost(game: SkyrimGame, sk: SkyrimApi) {
+export function fomodHost(game: GameId, sk: Answers) {
   const useQueue = create<{ waiting: FomodWaiting[] }>(() => ({ waiting: [] }));
   const add = (w: FomodWaiting) => useQueue.setState((s) => (s.waiting.some((x) => x.session === w.session) ? s : { waiting: [...s.waiting, w] }));
   const done = (session: number) => useQueue.setState((s) => ({ waiting: s.waiting.filter((x) => x.session !== session) }));
@@ -49,7 +51,7 @@ export function fomodHost(game: SkyrimGame, sk: SkyrimApi) {
     useEffect(() => {
       if (listening) return;
       listening = true;
-      listen<FomodWaiting>("skyrim-fomod", (e) => e.payload.game === game && add(e.payload));
+      listen<FomodWaiting>("fomod", (e) => e.payload.game === game && add(e.payload));
       // An install may already be waiting, from before this window loaded.
       sk.fomodWaiting()
         .then((list) => list.forEach(add))
@@ -60,7 +62,7 @@ export function fomodHost(game: SkyrimGame, sk: SkyrimApi) {
   };
 }
 
-function FomodDialog({ waiting, sk, onDone }: { waiting: FomodWaiting; sk: SkyrimApi; onDone: () => void }) {
+function FomodDialog({ waiting, sk, onDone }: { waiting: FomodWaiting; sk: Answers; onDone: () => void }) {
   const [view, setView] = useState<FomodView | null>(null);
   const [step, setStep] = useState(0);
   const [focus, setFocus] = useState<FomodOptionView | null>(null);

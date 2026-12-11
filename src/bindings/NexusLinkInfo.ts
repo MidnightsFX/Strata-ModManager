@@ -3,4 +3,4 @@
 /**
  * What an nxm:// link points at, to show before installing it.
  */
-export type SkyrimLinkInfo = { modId: number, fileId: number, modName: string, fileName: string, version: string, };
+export type NexusLinkInfo = { modId: number, fileId: number, modName: string, fileName: string, version: string, };

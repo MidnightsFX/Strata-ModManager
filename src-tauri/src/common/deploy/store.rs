@@ -1,9 +1,8 @@
 //! The mods Strata installed for one game: a folder each in the mods folder, named by the mod's
-//! key, holding the mod's files as they go into Data (game-folder files under `root/`), and
+//! key, holding the mod's files laid out the way the game's `Hooks::target` places them, and
 //! `mods.json`, what Strata knows about each. Profiles name mods by key, so one copy serves them all.
 
 use super::fomod::{self, Choice};
-use super::layout;
 use crate::common::mods::ModRef;
 use crate::util::{now, read_json, write_json, Ctx, Res};
 use serde::{Deserialize, Serialize};
@@ -56,10 +55,15 @@ pub fn save(data: &Path, c: &Catalog) -> Res<()> {
 pub const STAGING: &str = ".staging";
 pub const DOWNLOADS: &str = ".downloads";
 
+/// `name` as a folder name Windows takes, which may be empty.
+pub fn folder_name(name: &str) -> String {
+    let clean: String = name.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).collect();
+    clean.trim().trim_matches('.').trim().chars().take(80).collect()
+}
+
 /// A folder name for a mod called `name`, not yet taken.
 pub fn new_key(name: &str, catalog: &Catalog, mods_dir: &Path) -> String {
-    let clean: String = name.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).collect();
-    let mut base: String = clean.trim().trim_matches('.').trim().chars().take(80).collect();
+    let mut base = folder_name(name);
     if base.is_empty() || base.starts_with('.') {
         base = "Mod".into();
     }
@@ -113,11 +117,6 @@ pub fn gather(files: &[(PathBuf, String)], out: &Path) -> Res<usize> {
     Ok(count)
 }
 
-/// The files of a plain archive (no installer), laid out for the mod folder.
-pub fn plain_files(staged: &Path) -> Res<Vec<(PathBuf, String)>> {
-    layout::plan(staged)
-}
-
 /// Puts a finished mod folder at its key, replacing the old one.
 pub fn commit(out: &Path, mods_dir: &Path, key: &str) -> Res<PathBuf> {
     let dest = mods_dir.join(key);
@@ -158,18 +157,13 @@ pub fn download_path(mods_dir: &Path, mod_id: u64, file_id: u64, file_name: &str
     mods_dir.join(DOWNLOADS).join(format!("{mod_id}-{file_id}-{}", if safe.is_empty() { "download".into() } else { safe }))
 }
 
-/// The plugins at the top of a mod folder, where the game finds them.
-pub fn plugins_of(dir: &Path) -> Vec<String> {
-    super::game::plugin_files(dir)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn keys_are_folder_names_not_taken() {
-        let dir = std::env::temp_dir().join(format!("strata-skyrim-keys-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-store-keys-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("Taken")).unwrap();
         let mut c = Catalog::new();
@@ -183,7 +177,7 @@ mod tests {
 
     #[test]
     fn gathering_moves_files_and_copies_repeats() {
-        let dir = std::env::temp_dir().join(format!("strata-skyrim-gather-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-store-gather-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let src = dir.join("staged/a.esp");
         fs::create_dir_all(src.parent().unwrap()).unwrap();

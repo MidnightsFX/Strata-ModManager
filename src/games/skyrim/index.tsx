@@ -2,6 +2,9 @@ import { useMemo } from "react";
 import { Ban, Compass, FileCog, Layers, ListOrdered, Settings2, Users } from "lucide-react";
 import logoLe from "../../assets/games/skyrim.png";
 import logoSe from "../../assets/games/skyrimse.png";
+import { deployModsUi } from "../../deploy/mods";
+import { fomodHost } from "../../deploy/fomod";
+import { deployProfilesUi } from "../../deploy/profiles";
 import { summarize, type Summary } from "../../shell/summary";
 import { useShell } from "../../shell/store";
 import { isDirty } from "../../mods/ordered";
@@ -14,29 +17,26 @@ import { ProfilesPage } from "../../pages/Profiles";
 import { SettingsPage } from "../../pages/Settings";
 import type { GameUi, SidebarParts } from "../registry";
 import type { Edition } from "./api";
-import { fomodHost } from "./fomod";
-import { modsUi } from "./mods";
 import { pluginsUi } from "./plugins";
-import { profilesUi } from "./profiles";
 import { settingsUi } from "./settings";
 import { createSkyrim } from "./store";
 
 function skyrimUi(e: Edition, logo: string, about: string): GameUi {
   const k = createSkyrim(e.game);
-  const { useSkyrim, useMods, usePlugins } = k;
+  const { useGame, useMods, usePlugins } = k;
   const nexus = nexusBrowse({
     game: e.game,
     search: k.api.nexusSearch,
     adult: () => false,
     useScan: () => useMods((s) => s.scan),
-    install: (modId, fileId) => void useSkyrim.getState().installNexus(modId, fileId),
+    install: (modId, fileId) => void useGame.getState().installNexus(modId, fileId),
   });
-  const mods = modsUi(k, e, nexus.show);
+  const mods = deployModsUi(k, { showNexus: nexus.show, loader: { name: e.scriptExtender, nexusMod: e.scriptExtenderMod } });
   const ordered = pluginsUi(k, e);
   const Hosts = fomodHost(e.game, k.api);
 
   function useSidebar(): SidebarParts {
-    const s = useSkyrim();
+    const s = useGame();
     const scan = useMods((m) => m.scan);
     const plugins = usePlugins();
     const on = scan?.mods.filter((m) => m.enabled).length ?? 0;
@@ -82,12 +82,17 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
       { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
       { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
     ],
-    useLoaded: () => ({ ready: useSkyrim((s) => s.ready), error: useSkyrim((s) => s.loadError) }),
-    load: () => useSkyrim.getState().init(),
+    useLoaded: () => ({ ready: useGame((s) => s.ready), error: useGame((s) => s.loadError) }),
+    load: () => useGame.getState().init(),
     loadingText: `Reading your ${e.name} mods…`,
     useSidebar,
     useSummary,
-    profiles: profilesUi(k),
+    profiles: deployProfilesUi(k, {
+      blurb: "Each profile is a set of the installed mods in its own order, with its own plugin load order. The profile in use is the one in the game folder.",
+      namePlaceholder: "e.g. Survival playthrough",
+      starts: [{ value: "new", label: "No mods, the game's own plugins" }],
+      copyNote: ", with its mods and load order",
+    }),
     mods,
     ordered,
     // The game's .ini files are outside every profile, so a modpack carries none of them.
@@ -96,7 +101,7 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
     browse: { useTabs: () => [{ id: "nexus", label: "Nexus Mods", source: "nexus", Panel: nexus.Panel }] },
     Hosts,
     keys: (ev) => {
-      if (!useSkyrim.getState().ready) return;
+      if (!useGame.getState().ready) return;
       const ctrl = ev.ctrlKey || ev.metaKey;
       if (ctrl && ev.key.toLowerCase() === "f") {
         ev.preventDefault();
@@ -108,14 +113,14 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
         void useMods.getState().rescan();
       }
     },
-    canLeave: () => confirmLeave(ordered, useSkyrim.getState().profile?.name),
+    canLeave: () => confirmLeave(ordered, useGame.getState().profile?.name),
     closeWarning: async () => {
-      const s = useSkyrim.getState();
+      const s = useGame.getState();
       return s.ready && isDirty(usePlugins.getState()) ? `The load order of ${s.profile?.name ?? "this profile"} has unsaved changes.` : null;
     },
-    handleLinks: (links) => useSkyrim.getState().handleLinks(links),
+    handleLinks: (links) => useGame.getState().handleLinks(links),
     reload: async () => {
-      if (useSkyrim.getState().ready) await useSkyrim.getState().init();
+      if (useGame.getState().ready) await useGame.getState().init();
     },
   };
 }

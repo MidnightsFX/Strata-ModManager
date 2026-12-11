@@ -2,6 +2,10 @@
 
 export type SkyrimSettings = { 
 /**
+ * Starts the game without the script extender's loader even when it is there.
+ */
+skipScriptExtender: boolean, 
+/**
  * Overrides the detected game folder. Empty means "detect".
  */
 gameDir: string, 
@@ -13,8 +17,4 @@ modsDir: string, activeProfile?: string,
 /**
  * Mod sources the user turned off, by id.
  */
-disabledSources: Array<string>, 
-/**
- * Starts the game without the script extender's loader even when it is there.
- */
-skipScriptExtender: boolean, };
+disabledSources: Array<string>, };

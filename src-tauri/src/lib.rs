@@ -1,4 +1,4 @@
-//! Strata: a mod manager for RimWorld (Steam Workshop) and Valheim (BepInEx).
+//! Strata: a mod manager for many games.
 
 mod app;
 mod archive;
@@ -81,6 +81,21 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::mods::mods_plan_updates,
         commands::mods::mods_install,
         commands::mods::mods_install_file,
+        commands::deploy::deploy_init,
+        commands::deploy::deploy_save_settings,
+        commands::deploy::deploy_order_mods,
+        commands::deploy::deploy_check_updates,
+        commands::deploy::deploy_install_file,
+        commands::deploy::deploy_reinstall,
+        commands::deploy::deploy_apply,
+        commands::deploy::deploy_purge,
+        commands::deploy::fomod_waiting,
+        commands::deploy::fomod_view,
+        commands::deploy::fomod_answer,
+        commands::deploy::nexus_search,
+        commands::deploy::nexus_open_download,
+        commands::deploy::nexus_link_info,
+        commands::deploy::nexus_install,
         commands::logs::logs_stamp,
         commands::logs::logs_view,
         commands::logs::logs_open,

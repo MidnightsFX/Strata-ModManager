@@ -1,11 +1,12 @@
 //! The plugin load order: a profile's list, the game's plugins.txt (and the original game's
 //! loadorder.txt), the problems a list has, and sorting masters ahead of the plugins that need them.
 
-use super::plugin::{self, Header};
+use super::plugin::Header;
 use super::Edition;
 use crate::common::mods::{Issue, IssueKind};
 use crate::common::order::SortResult;
 use crate::common::Severity;
+use crate::formats::cp1252;
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -68,7 +69,7 @@ pub fn implicit(edition: Edition, game_dir: Option<&Path>, available: &Plugins) 
     };
     if edition == Edition::Se {
         if let Some(text) = game_dir.and_then(|d| fs::read(d.join("Skyrim.ccc")).ok()) {
-            names.extend(plugin::decode_1252(&text).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string));
+            names.extend(cp1252::decode(&text).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string));
         }
     }
     let mut seen = HashSet::new();
@@ -164,14 +165,14 @@ pub fn add_new(list: &mut Vec<Entry>, names: &[String]) {
     }
 }
 
-fn write_lines(path: &Path, preamble: &str, lines: &[String], cp1252: bool) -> Res<()> {
+fn write_lines(path: &Path, preamble: &str, lines: &[String], ansi: bool) -> Res<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ctx(|| format!("Could not create {}", parent.display()))?;
     }
     let mut bytes = preamble.as_bytes().to_vec();
     for l in lines {
-        if cp1252 {
-            bytes.extend(plugin::encode_1252(l).ok_or_else(|| format!("{l} has a character the game cannot read in plugins.txt. Rename the plugin."))?);
+        if ansi {
+            bytes.extend(cp1252::encode(l).ok_or_else(|| format!("{l} has a character the game cannot read in plugins.txt. Rename the plugin."))?);
         } else {
             bytes.extend_from_slice(l.as_bytes());
         }
@@ -204,7 +205,7 @@ pub fn write(edition: Edition, local_dir: &Path, list: &[Entry], available: &Plu
 
 fn read_lines(path: &Path) -> Option<Vec<String>> {
     let bytes = fs::read(path).ok()?;
-    let text = String::from_utf8(bytes.clone()).unwrap_or_else(|_| plugin::decode_1252(&bytes));
+    let text = String::from_utf8(bytes.clone()).unwrap_or_else(|_| cp1252::decode(&bytes));
     Some(text.lines().map(|l| l.trim().trim_start_matches('\u{feff}').to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect())
 }
 
@@ -333,7 +334,7 @@ pub fn sort_masters(edition: Edition, available: &Plugins, implicit: &[String], 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::skyrim::plugin::tests::make;
+    use crate::games::skyrim::plugin::{self, tests::make};
 
     fn plugin(name: &str, flags: u32, masters: &[&str]) -> (String, Plugin) {
         (key(name), Plugin { name: name.into(), path: PathBuf::from(name), header: plugin::parse(&make(flags, 44, masters, "")), owner: None })

@@ -62,7 +62,7 @@ pub fn library_folders(root: &Path) -> Vec<PathBuf> {
     libs
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
     norm(a) == norm(b)
 }

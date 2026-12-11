@@ -29,8 +29,8 @@ fn both_editions_are_found_on_this_pc() {
     for edition in [Edition::Le, Edition::Se] {
         let env = game::detect(edition, &Settings::default(), &test_root(), Some(Path::new(r"C:\local")));
         println!("{env:#?}");
-        assert!(env.problems.is_empty(), "{:?}", env.problems);
-        let dir = env.game_dir.expect("game folder");
+        assert!(env.loc.problems.is_empty(), "{:?}", env.loc.problems);
+        let dir = env.loc.game_dir.clone().expect("game folder");
         assert!(Path::new(&dir).join(edition.exe()).is_file());
         assert_eq!(env.store, "steam");
         assert!(env.my_games.is_some_and(|d| d.ends_with(if edition == Edition::Le { r"My Games\Skyrim" } else { r"My Games\Skyrim Special Edition" })));

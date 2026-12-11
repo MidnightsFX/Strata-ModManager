@@ -2,6 +2,7 @@
 //! .ini files in, the script extender, and the user's settings for it.
 
 use super::Edition;
+use crate::common::deploy::{self, Common, Location};
 use crate::steam::library;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -12,25 +13,27 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase", default)]
 #[ts(export, rename = "SkyrimSettings")]
 pub struct Settings {
-    /// Overrides the detected game folder. Empty means "detect".
-    pub game_dir: String,
-    /// Where installed mods are kept. Empty means Strata's own folder for the game. On the game's
-    /// drive, putting mods in the game folder takes no time or space.
-    pub mods_dir: String,
-    #[ts(optional)]
-    pub active_profile: Option<String>,
-    /// Mod sources the user turned off, by id.
-    pub disabled_sources: Vec<String>,
+    #[serde(flatten)]
+    pub common: Common,
     /// Starts the game without the script extender's loader even when it is there.
     pub skip_script_extender: bool,
+}
+
+impl deploy::Settings for Settings {
+    fn common(&self) -> &Common {
+        &self.common
+    }
+    fn common_mut(&mut self) -> &mut Common {
+        &mut self.common
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename = "SkyrimEnv")]
 pub struct Env {
-    pub game_dir: Option<String>,
-    pub exe: Option<String>,
+    #[serde(flatten)]
+    pub loc: Location,
     /// The script extender's loader in the game folder, deployed or put there by hand.
     pub script_extender: Option<String>,
     /// Where the game came from, which names its folders: steam, gog, epic or microsoft.
@@ -39,25 +42,23 @@ pub struct Env {
     pub local_dir: Option<String>,
     /// Documents\My Games\<game>: its .ini files, saves and logs.
     pub my_games: Option<String>,
-    pub mods_dir: String,
-    /// The mods folder is on the game's drive, so mods go into the game folder as hard links.
-    pub links: bool,
-    /// Things the user should fix in Settings.
-    pub problems: Vec<String>,
+}
+
+impl deploy::Env for Env {
+    fn loc(&self) -> &Location {
+        &self.loc
+    }
 }
 
 impl Env {
     pub fn game_dir(&self) -> Option<PathBuf> {
-        self.game_dir.as_ref().map(PathBuf::from)
+        self.loc.game_dir()
     }
     pub fn data_dir(&self) -> Option<PathBuf> {
         self.game_dir().map(|d| d.join("Data"))
     }
     pub fn local_dir(&self) -> Option<PathBuf> {
         self.local_dir.as_ref().map(PathBuf::from)
-    }
-    pub fn mods_dir(&self) -> PathBuf {
-        PathBuf::from(&self.mods_dir)
     }
 }
 
@@ -147,43 +148,19 @@ fn documents() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Documents"))
 }
 
-/// The drive or share a path is on, to tell whether two folders can hard-link.
-fn volume(p: &Path) -> Option<String> {
-    match p.components().next()? {
-        std::path::Component::Prefix(pre) => Some(pre.as_os_str().to_string_lossy().to_ascii_lowercase()),
-        _ => Some(String::new()),
-    }
-}
-
-pub fn same_volume(a: &Path, b: &Path) -> bool {
-    volume(a).is_some_and(|x| Some(x) == volume(b))
-}
-
 /// `local_appdata` is %LOCALAPPDATA%, where the game keeps plugins.txt.
 pub fn detect(edition: Edition, settings: &Settings, data_dir: &Path, local_appdata: Option<&Path>) -> Env {
-    let chosen = Some(settings.game_dir.trim()).filter(|d| !d.is_empty()).map(PathBuf::from);
-    let game_dir = chosen.or_else(|| library::find_app(edition.app_id(), edition.steam_dir()).map(|f| f.install_dir));
-    let mods_dir = Some(settings.mods_dir.trim()).filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| data_dir.join("mods"));
-    let mut env = Env { mods_dir: mods_dir.display().to_string(), store: "steam".into(), ..Default::default() };
-    let Some(dir) = game_dir else {
-        env.problems.push(format!("{} was not found. Set its folder in Settings.", edition.name()));
-        return env;
-    };
-    let exe = dir.join(edition.exe());
-    if !exe.is_file() {
-        env.problems.push(format!("{} has no {}. Check the game folder in Settings.", dir.display(), edition.exe()));
-    } else {
-        env.exe = Some(exe.display().to_string());
-    }
+    let loc = Location::detect(edition.name(), &settings.common, data_dir, || library::find_app(edition.app_id(), edition.steam_dir()).map(|f| f.install_dir), edition.exe());
+    let Some(dir) = loc.game_dir() else { return Env { loc, store: "steam".into(), ..Default::default() } };
     let store = store_of(edition, &dir);
     let folder = folder_name(edition, store);
-    env.store = store.into();
-    env.local_dir = local_appdata.map(|l| l.join(folder).display().to_string());
-    env.my_games = documents().map(|d| d.join("My Games").join(folder).display().to_string());
-    env.script_extender = Some(dir.join(edition.script_extender_exe())).filter(|p| p.is_file()).map(|p| p.display().to_string());
-    env.links = same_volume(&dir, &mods_dir);
-    env.game_dir = Some(dir.display().to_string());
-    env
+    Env {
+        store: store.into(),
+        local_dir: local_appdata.map(|l| l.join(folder).display().to_string()),
+        my_games: documents().map(|d| d.join("My Games").join(folder).display().to_string()),
+        script_extender: Some(dir.join(edition.script_extender_exe())).filter(|p| p.is_file()).map(|p| p.display().to_string()),
+        loc,
+    }
 }
 
 /// The game's processes, while it runs.
@@ -217,12 +194,5 @@ mod tests {
         fs::write(dir.join("EOSSDK-Win64-Shipping.dll"), "").unwrap();
         assert_eq!(folder_name(Edition::Se, store_of(Edition::Se, &dir)), "Skyrim Special Edition EPIC");
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn drives_decide_whether_mods_can_be_linked() {
-        assert!(same_volume(Path::new(r"C:\Games\Skyrim"), Path::new(r"c:\Users\me\mods")));
-        assert!(!same_volume(Path::new(r"D:\Games\Skyrim"), Path::new(r"C:\Users\me\mods")));
     }
 }

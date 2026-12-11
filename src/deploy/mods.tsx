@@ -1,12 +1,12 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronDown, FileArchive, HardDriveUpload, PackageX, RefreshCw, RotateCw } from "lucide-react";
-import type { Issue, ModRow } from "../../api";
-import { Dropdown, type MenuItem } from "../../components/ui";
-import { isManaged } from "../../mods/store";
-import { useShell } from "../../shell/store";
-import type { ModsUi } from "../registry";
-import type { Edition } from "./api";
-import type { Skyrim } from "./store";
+import type { Issue, ModRow } from "../api";
+import { Dropdown, type MenuItem } from "../components/ui";
+import type { ModsUi } from "../games/registry";
+import { isManaged } from "../mods/store";
+import { useShell } from "../shell/store";
+import type { DeployLocation, DeploySettings } from "./api";
+import type { Deploy } from "./store";
 
 /** The keys of the profile's mods with `keys` moved to `at`, counted in the list without them. */
 function moved(all: string[], keys: string[], at: number): string[] {
@@ -15,16 +15,27 @@ function moved(all: string[], keys: string[], at: number): string[] {
   return [...rest.slice(0, i), ...keys, ...rest.slice(i)];
 }
 
-export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void): ModsUi {
-  const { useSkyrim, useMods } = k;
+export interface DeployModsOptions {
+  /** Selects a mod in the Nexus Mods tab of Browse. */
+  showNexus: (modId: number) => void;
+  /** A loader most mods need, which a banner offers while the profile does not have it. */
+  loader?: { name: string; nexusMod: number };
+}
+
+/** The Mods page's parts for a game whose mods Strata puts into the game folder. */
+export function deployModsUi<S extends DeploySettings, E extends DeployLocation>({ useGame, useMods }: Deploy<S, E>, o: DeployModsOptions): ModsUi {
   const keys = () => useMods.getState().scan?.mods.map((m) => m.key) ?? [];
   const place = (m: ModRow, at: (index: number, count: number) => number) => {
     const all = keys();
-    void useSkyrim.getState().orderMods(moved(all, [m.key], at(all.indexOf(m.key), all.length)));
+    void useGame.getState().orderMods(moved(all, [m.key], at(all.indexOf(m.key), all.length)));
+  };
+  const showNexus = (modId: number) => {
+    o.showNexus(modId);
+    void useShell.getState().setView("browse");
   };
 
   function Toolbar() {
-    const s = useSkyrim();
+    const s = useGame();
     const busy = useShell((x) => x.busy);
     const install = async () => {
       const picked = await openDialog({ multiple: true, title: "Mod archives", filters: [{ name: "Mod archives", extensions: ["zip", "7z", "rar"] }] });
@@ -56,7 +67,7 @@ export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void
   }
 
   function Banners() {
-    const env = useSkyrim((s) => s.env);
+    const env = useGame((s) => s.env);
     // The scan looks at the game folder each time, where `env` is as it was when the game loaded.
     const scan = useMods((m) => m.scan);
     const setView = useShell((x) => x.setView);
@@ -71,17 +82,11 @@ export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void
             </button>
           </div>
         ))}
-        {env.gameDir && scan && !scan.loader && (
+        {o.loader && env.gameDir && scan && !scan.loader && (
           <div className="banner">
-            <span className="grow">Many mods need {e.scriptExtender}, which is not in the game folder.</span>
-            <button
-              className="btn small"
-              onClick={() => {
-                showNexus(e.scriptExtenderMod);
-                void setView("browse");
-              }}
-            >
-              Get {e.scriptExtender}
+            <span className="grow">Many mods need {o.loader.name}, which is not in the game folder.</span>
+            <button className="btn small" onClick={() => showNexus(o.loader!.nexusMod)}>
+              Get {o.loader.name}
             </button>
           </div>
         )}
@@ -102,7 +107,7 @@ export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void
           <ArrowDown size={14} />
         </button>
         {isManaged(mod) && (
-          <button className="btn" title="Installs it again from its archive, asking its installer's questions again" onClick={() => useSkyrim.getState().reinstall(mod.key)}>
+          <button className="btn" title="Installs it again from its archive, asking its installer's questions again" onClick={() => useGame.getState().reinstall(mod.key)}>
             <RotateCw size={14} /> Reinstall
           </button>
         )}
@@ -116,10 +121,14 @@ export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void
     { label: "Move down", icon: <ArrowDown size={14} />, onClick: () => place(m, (at) => at + 1) },
     { label: "Move to top", icon: <ArrowUpToLine size={14} />, onClick: () => place(m, () => 0) },
     { label: "Move to bottom", icon: <ArrowDownToLine size={14} />, onClick: () => place(m, (_, count) => count) },
-    ...(isManaged(m) ? [{ label: "Reinstall", icon: <RotateCw size={14} />, onClick: () => useSkyrim.getState().reinstall(m.key) }] : []),
+    ...(isManaged(m) ? [{ label: "Reinstall", icon: <RotateCw size={14} />, onClick: () => useGame.getState().reinstall(m.key) }] : []),
   ];
 
   const fix = (i: Issue) => {
+    if (i.kind === "missingDependency" && i.fetch?.source === "nexus") {
+      const id = Number(i.fetch.id);
+      return { label: `Get ${i.other ?? "it"}`, run: () => showNexus(id) };
+    }
     if (i.kind !== "duplicateFiles" || !i.key || !i.other) return null;
     const other = i.other;
     const name = useMods.getState().scan?.mods.find((m) => m.key === other)?.name ?? other;
@@ -127,7 +136,7 @@ export function modsUi(k: Skyrim, e: Edition, showNexus: (modId: number) => void
       label: `Let ${name} win`,
       run: () => {
         const all = keys();
-        void useSkyrim.getState().orderMods(moved(all, [other], all.filter((x) => x !== other).indexOf(i.key!) + 1));
+        void useGame.getState().orderMods(moved(all, [other], all.filter((x) => x !== other).indexOf(i.key!) + 1));
       },
     };
   };

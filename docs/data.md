@@ -8,11 +8,11 @@
 - Minecraft: the launcher's installations file is only changed while the launcher is closed, and
   only Strata's own installations in it. Fabric and Quilt version files go into
   `.minecraft\versions` as their installers would write them.
-- Skyrim: the profile in use goes into the game folder as hard links or copies, each recorded in
-  `deployed.json`. A game file a mod replaces is kept as `<file>.strata-original` and put back when
-  the mod goes. A file Strata put there that someone changed since is left alone, and nothing in
-  the game folder changes while the game runs. `plugins.txt` (and the original game's
-  `loadorder.txt`) are written whole, as the game writes them.
+- Skyrim and Grounded 2: the profile in use goes into the game folder as hard links or copies,
+  each recorded in `deployed.json`. A game file a mod replaces is kept as `<file>.strata-original`
+  and put back when the mod goes. A file Strata put there that someone changed since is left
+  alone, and nothing in the game folder changes while the game runs. Skyrim's `plugins.txt` (and
+  the original game's `loadorder.txt`) are written whole, as the game writes them.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
   instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
 - Valheim: files are only ever copied into the game or server folder at launch, each recorded with
@@ -80,6 +80,7 @@ skyrimse\mods.json                      every installed mod: its source, version
 skyrimse\mods\<mod>\                    the installed mods, once each (Settings → Mods folder moves them)
 skyrimse\mods\.downloads\               the archives mods came from, for reinstalls; deleted with the last mod using them
 skyrimse\deployed.json                  the files put in the game folder, and what they replaced
+grounded2\                              the same files as skyrimse\, without a plugin load order
 loot\, loot.json                        LOOT, when set up by the app, and the LOOT.exe you chose instead
 loot-data\                              that LOOT's settings, masterlists and log, apart from a LOOT you run yourself
 ```

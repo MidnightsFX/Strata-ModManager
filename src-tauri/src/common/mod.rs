@@ -1,6 +1,7 @@
 //! What every game uses the same way.
 
 pub mod config;
+pub mod deploy;
 pub mod game;
 pub mod import;
 pub mod mods;
