@@ -90,6 +90,9 @@ pub struct Summary {
     pub date_updated: String,
     pub latest_revision: i64,
     pub page_url: String,
+    /// None for a modpack without an icon, or a server too old to have them.
+    #[serde(default)]
+    pub icon_url: Option<String>,
     #[serde(default)]
     pub latest: Option<RevisionMeta>,
 }
@@ -133,13 +136,16 @@ pub struct PackRules {
     /// The longest README it takes, in characters; None for a server that takes none.
     #[serde(default)]
     pub max_readme: Option<usize>,
+    /// The largest icon it takes, in bytes; None for a server that takes none.
+    #[serde(default)]
+    pub max_icon: Option<usize>,
 }
 
-/// A server older than format 2 does not say, and takes format 1 and no README.
+/// A server older than format 2 does not say, and takes format 1, no README and no icon.
 pub fn rules(server: &str, community: &str) -> Res<PackRules> {
     let server = server.trim_end_matches('/');
     let c: Community = crate::net::get_json(&format!("{server}/api/v2/communities/{community}")).map_err(|e| format!("{server} has no {community} community, or did not answer: {e}"))?;
-    Ok(c.modpacks.unwrap_or(PackRules { formats: vec![1], max_readme: None }))
+    Ok(c.modpacks.unwrap_or(PackRules { formats: vec![1], max_readme: None, max_icon: None }))
 }
 
 pub fn revision(r: &PackRef, revision: i64) -> Res<Revision> {
@@ -437,13 +443,49 @@ pub enum Pushed {
     Taken { latest: i64 },
 }
 
-/// The text that goes with a revision. The modpack's description and README are replaced only
+/// What goes with a revision. The modpack's description, README and icon are replaced only
 /// when given.
 #[derive(Default, Clone, Copy)]
 pub struct Notes<'a> {
     pub changelog: &'a str,
     pub description: Option<&'a str>,
     pub readme: Option<&'a str>,
+    /// The SHA-256 of the icon's image, which the server asks for like a settings file it lacks.
+    pub icon: Option<&'a str>,
+}
+
+/// An image to publish as a modpack's icon, for a server that takes icons of up to `max` bytes
+/// (None for one that takes none). The server checks its size in pixels.
+pub fn read_icon(path: &Path, server: &str, max: Option<usize>) -> Res<Vec<u8>> {
+    let max = max.ok_or_else(|| format!("{server} cannot store an icon: it needs a newer Strata Mod Host."))?;
+    let size = std::fs::metadata(path).ctx(|| format!("Could not read {}", path.display()))?.len();
+    if size > max as u64 {
+        return Err(format!("The icon is {} KB; {server} takes at most {} KB.", size.div_ceil(1024), max / 1024));
+    }
+    let b = std::fs::read(path).ctx(|| format!("Could not read {}", path.display()))?;
+    let image = b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(&[0xFF, 0xD8, 0xFF]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP");
+    if !image {
+        return Err(format!("{} is not a PNG, JPEG or WebP image.", path.display()));
+    }
+    Ok(b)
+}
+
+fn upload_blob(r: &PackRef, token: &str, sha: &str, bytes: &[u8]) -> Res<()> {
+    match crate::net::send("PUT", &format!("{}/api/v2/blobs/{sha}", r.server), Some(token), "application/octet-stream", bytes)? {
+        (200 | 201, _) => Ok(()),
+        (status, out) => Err(refusal(&r.server, status, &out)),
+    }
+}
+
+/// Replaces the modpack's icon without a revision.
+pub fn set_icon(r: &PackRef, token: &str, image: &[u8]) -> Res<()> {
+    let sha = sha256_hex(image);
+    upload_blob(r, token, &sha, image)?;
+    let body = serde_json::json!({ "icon": sha }).to_string();
+    match crate::net::send("PUT", &format!("{}/icon", r.api()), Some(token), "application/json", body.as_bytes())? {
+        (204, _) => Ok(()),
+        (status, out) => Err(refusal(&r.server, status, &out)),
+    }
 }
 
 /// Replaces the modpack's README without a revision.
@@ -465,6 +507,9 @@ pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definiti
     if let Some(text) = notes.readme {
         body["readme"] = text.into();
     }
+    if let Some(sha) = notes.icon {
+        body["icon"] = sha.into();
+    }
     let body = body.to_string();
     let url = format!("{}/revisions", r.api());
     for _ in 0..2 {
@@ -479,10 +524,7 @@ pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definiti
             422 => {
                 for sha in json()["missing"].as_array().into_iter().flatten().filter_map(|s| s.as_str()) {
                     let bytes = blob(sha).ok_or_else(|| format!("A settings file to publish is gone ({sha}). Publish again."))?;
-                    let (s, o) = crate::net::send("PUT", &format!("{}/api/v2/blobs/{sha}", r.server), Some(token), "application/octet-stream", &bytes)?;
-                    if !matches!(s, 200 | 201) {
-                        return Err(refusal(&r.server, s, &o));
-                    }
+                    upload_blob(r, token, sha, &bytes)?;
                 }
             }
             _ => return Err(refusal(&r.server, status, &out)),
@@ -513,20 +555,84 @@ mod tests {
         assert!(finish_sign_in(Path::new("."), "unknown", "x").is_err());
     }
 
-    /// Answers one request with `status` and `body`, and hands back the request's head.
-    fn answer_once(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
-        use std::io::{Read, Write};
+    /// Each request's head and body.
+    type Requests = std::thread::JoinHandle<Vec<(String, Vec<u8>)>>;
+
+    /// Answers one request per (status, body), in order.
+    fn serve(answers: Vec<(&'static str, String)>) -> (String, Requests) {
+        use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let server = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        let status = status.to_string();
         let handle = std::thread::spawn(move || {
-            let (mut conn, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let n = conn.read(&mut buf).unwrap();
-            write!(conn, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            String::from_utf8_lossy(&buf[..n]).into_owned()
+            let answer = |(status, body): (&str, String)| {
+                let mut conn = BufReader::new(listener.accept().unwrap().0);
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") && conn.read_line(&mut head).unwrap() > 0 {}
+                let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|n| n.trim().parse::<usize>().unwrap())).unwrap_or(0);
+                let mut sent = vec![0; len];
+                conn.read_exact(&mut sent).unwrap();
+                write!(conn.get_mut(), "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                (head, sent)
+            };
+            answers.into_iter().map(answer).collect()
         });
         (server, handle)
+    }
+
+    fn answer_once(status: &'static str, body: &str) -> (String, std::thread::JoinHandle<String>) {
+        let (server, requests) = serve(vec![(status, body.to_string())]);
+        (server, std::thread::spawn(move || requests.join().unwrap().remove(0).0))
+    }
+
+    #[test]
+    fn icons_go_with_a_push_or_alone() {
+        let pack = |server: &str| PackRef { server: server.into(), community: "valheim".into(), owner: "Team".into(), name: "Pack".into() };
+        let icon = b"\x89PNG\r\n\x1a\n...".to_vec();
+        let sha = sha256_hex(&icon);
+        let stored = r#"{"revision": 1, "page_url": "p"}"#.to_string();
+        let (server, requests) = serve(vec![("422 Unprocessable Entity", format!(r#"{{"missing": ["{sha}"]}}"#)), ("201 Created", String::new()), ("201 Created", stored)]);
+        let d = Definition { community: "valheim".into(), ..Default::default() };
+        let notes = Notes { icon: Some(&sha), ..Default::default() };
+        let pushed = push(&pack(&server), "tok", None, (&d, 1), notes, |s| (s == sha).then(|| icon.clone())).unwrap();
+        assert!(matches!(pushed, Pushed::Stored { revision: 1, .. }));
+        let sent = requests.join().unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&sent[0].1).unwrap()["icon"], sha.as_str());
+        assert!(sent[1].0.starts_with(&format!("PUT /api/v2/blobs/{sha} HTTP/1.1")), "{}", sent[1].0);
+        assert_eq!((&sent[1].1, &sent[2].1), (&icon, &sent[0].1), "the icon, then the same push again");
+
+        let (server, requests) = serve(vec![("200 OK", String::new()), ("204 No Content", String::new())]);
+        set_icon(&pack(&server), "tok", &icon).unwrap();
+        let sent = requests.join().unwrap();
+        assert_eq!(sent[0].1, icon, "uploaded first, though the server has it");
+        assert!(sent[1].0.starts_with("PUT /api/v2/communities/valheim/modpacks/Team/Pack/icon HTTP/1.1"), "{}", sent[1].0);
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&sent[1].1).unwrap(), serde_json::json!({"icon": sha}));
+
+        let refused = r#"{"error": "the icon is 2048x256 pixels; it is at most 1024 a side"}"#.to_string();
+        let (server, requests) = serve(vec![("201 Created", String::new()), ("400 Bad Request", refused)]);
+        assert_eq!(set_icon(&pack(&server), "tok", &icon).unwrap_err(), format!("{server}: the icon is 2048x256 pixels; it is at most 1024 a side"));
+        requests.join().unwrap();
+    }
+
+    #[test]
+    fn icon_files() {
+        let dir = std::env::temp_dir().join(format!("strata-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let png = file("icon.png", b"\x89PNG\r\n\x1a\n....");
+        assert_eq!(read_icon(&png, "S", Some(1024)).unwrap().len(), 12);
+        for ok in [&b"\xFF\xD8\xFF\xE0"[..], b"RIFF\0\0\0\0WEBPVP8 "] {
+            assert!(read_icon(&file("icon", ok), "S", Some(1024)).is_ok());
+        }
+        assert_eq!(read_icon(&png, "S", None).unwrap_err(), "S cannot store an icon: it needs a newer Strata Mod Host.");
+        assert_eq!(read_icon(&file("big.png", &[0; 3000]), "S", Some(2048)).unwrap_err(), "The icon is 3 KB; S takes at most 2 KB.");
+        let svg = file("icon.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>");
+        assert_eq!(read_icon(&svg, "S", Some(1024)).unwrap_err(), format!("{} is not a PNG, JPEG or WebP image.", svg.display()));
+        assert!(read_icon(&dir.join("gone.png"), "S", Some(1024)).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

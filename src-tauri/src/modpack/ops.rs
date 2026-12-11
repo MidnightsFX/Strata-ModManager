@@ -34,6 +34,8 @@ pub trait ModpackOps: Send + Sync {
     fn push(&self, app: &AppHandle, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome>;
     /// Replaces the README of the modpack the profile publishes with the markdown file at `path`.
     fn set_readme(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()>;
+    /// Replaces the icon of the modpack the profile publishes with the image at `path`.
+    fn set_icon(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()>;
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -196,6 +198,8 @@ pub struct PublishRequest {
     pub description: String,
     /// The path of a markdown file to publish as the modpack's README.
     pub readme: Option<String>,
+    /// The path of a PNG, JPEG or WebP image to publish as the modpack's icon.
+    pub icon: Option<String>,
     pub auto: bool,
     pub exclude_mods: Vec<String>,
     pub exclude_files: Vec<String>,

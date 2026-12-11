@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Toolbar } from "../components/Toolbar";
-import { Boxes, ChevronLeft, ChevronRight, ExternalLink, Link2, Search, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Link2, Search, Upload } from "lucide-react";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
 import { Modal, prompt } from "../components/ui";
@@ -8,7 +8,8 @@ import { gameUi } from "../games/registry";
 import { packLink, packTitle, plural, usePacks } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
 import { ModNotes } from "../modpacks/PublishDialogs";
-import { api, errorText, type GameId, type PackListing, type PackMakeup, type PackServer, type PackSummary, type ProfileSummary } from "../api";
+import { ModIcon } from "../components/parts";
+import { api, errorText, type GameId, type Origin, type PackListing, type PackMakeup, type PackServer, type PackSummary, type ProfileSummary } from "../api";
 import { switchProfile } from "./Profiles";
 
 /** Why a modpack profile has more or fewer mods than its modpack names. */
@@ -77,6 +78,23 @@ function Makeup({ game, profile }: { game: GameId; profile: ProfileSummary }) {
       )}
     </>
   );
+}
+
+/** The icon of a modpack a profile follows or publishes, as its server has it now. */
+function PackIcon({ origin }: { origin: Origin }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const key = JSON.stringify(origin);
+  useEffect(() => {
+    let live = true;
+    api.packSummary(origin).then(
+      (s) => live && setUrl(s?.iconUrl ?? null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return <ModIcon src={url} name={packTitle(origin)} size={36} />;
 }
 
 export function ModpacksPage() {
@@ -159,7 +177,7 @@ export function ModpacksPage() {
               {following.map((p) => (
                 <div key={p.id} className={`card${p.id === current ? " current" : ""}`}>
                   <div className="card-head">
-                    {p.publishes ? <Upload size={18} /> : <Boxes size={18} />}
+                    <PackIcon origin={p.modpack!} />
                     <div className="grow" style={{ minWidth: 0 }}>
                       <h3 className="ellipsis">{p.name}</h3>
                       <div className="faint ellipsis" style={{ fontSize: 12 }}>
@@ -231,7 +249,7 @@ export function ModpacksPage() {
                 return (
                   <div key={`${m.owner}/${m.name}`} className="card">
                     <div className="card-head">
-                      <Boxes size={18} />
+                      <ModIcon src={m.iconUrl} name={m.name} size={40} />
                       <div className="grow" style={{ minWidth: 0 }}>
                         <h3 className="ellipsis">{m.name.replace(/_/g, " ")}</h3>
                         <div className="faint" style={{ fontSize: 12 }}>

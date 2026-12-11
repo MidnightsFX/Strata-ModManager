@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { ArrowUpCircle, Check, Download, Loader2 } from "lucide-react";
 import { useShell } from "../shell/store";
-import { api, errorText } from "../api";
+import { api, errorText, type PackSummary } from "../api";
 
 /** A mod's icon: a local file, a URL, or its first letter. */
 export function ModIcon({ src, name, size = 32 }: { src?: string | null; name: string; size?: number }) {
@@ -13,6 +13,21 @@ export function ModIcon({ src, name, size = 32 }: { src?: string | null; name: s
     <span className="entry-icon" style={{ width: size, height: size }}>
       {url && !failed ? <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
     </span>
+  );
+}
+
+/** A modpack's icon, owner and description, as its server has them. */
+export function PackHeader({ pack }: { pack: PackSummary }) {
+  return (
+    <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+      <ModIcon src={pack.iconUrl} name={pack.name} size={56} />
+      <div style={{ minWidth: 0 }}>
+        <div className="faint">
+          by {pack.owner} · version {pack.latestRevision}
+        </div>
+        {pack.description && <div className="dim">{pack.description}</div>}
+      </div>
+    </div>
   );
 }
 

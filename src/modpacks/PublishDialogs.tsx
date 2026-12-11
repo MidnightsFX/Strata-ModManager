@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Check, FileText, MoreHorizontal, Upload, X } from "lucide-react";
-import { api, errorText, type AuthorStatus, type FileEdit, type ModEdit, type PackContents, type PackServer, type PublishRequest } from "../api";
+import { Check, FileText, ImageIcon, MoreHorizontal, Upload, X } from "lucide-react";
+import { api, errorText, type AuthorStatus, type FileEdit, type GameId, type ModEdit, type PackContents, type PackServer, type PublishRequest } from "../api";
 import type { ShareMod } from "../bindings/ShareMod";
 import { formatBytes } from "../format";
 import { useShell } from "../shell/store";
 import { confirmAction, Dropdown, Modal } from "../components/ui";
+import { ModIcon } from "../components/parts";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { editCount, sameSetting, useAuthor } from "./publish";
@@ -21,10 +22,12 @@ function shortPath(p: string): string {
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 const packName = (s: string) => s.trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
 
-async function chooseReadme(): Promise<string | null> {
-  const f = await openDialog({ multiple: false, title: "The modpack's README", filters: [{ name: "Markdown", extensions: ["md", "markdown"] }] });
+async function chooseFile(title: string, filter: { name: string; extensions: string[] }): Promise<string | null> {
+  const f = await openDialog({ multiple: false, title, filters: [filter] });
   return typeof f === "string" ? f : null;
 }
+const chooseReadme = () => chooseFile("The modpack's README", { name: "Markdown", extensions: ["md", "markdown"] });
+const chooseIcon = () => chooseFile("The modpack's icon", { name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] });
 
 function pageUrl(s: AuthorStatus): string | null {
   const o = s.origin;
@@ -78,12 +81,12 @@ export function AuthorBar() {
       await a.check();
     }
   };
-  const changeReadme = async () => {
+  const replace = async (what: string, choose: () => Promise<string | null>, send: (game: GameId, profile: string, path: string) => Promise<void>) => {
     const p = active();
-    const path = p && (await chooseReadme());
+    const path = p && (await choose());
     if (!p || !path) return;
-    const ok = await useShell.getState().run("Uploading the README…", () => api.packSetReadme(useShell.getState().game, p.id, path).then(() => true));
-    if (ok) useShell.getState().toast("success", `Changed the README of ${packTitle(s.origin)}.`);
+    const ok = await useShell.getState().run(`Uploading the ${what}…`, () => send(useShell.getState().game, p.id, path).then(() => true));
+    if (ok) useShell.getState().toast("success", `Changed the ${what} of ${packTitle(s.origin)}.`);
   };
   const signOut = async () => {
     const ok = await useShell.getState().run("Signing out…", () => api.modhostSignOut(server).then(() => true));
@@ -119,7 +122,12 @@ export function AuthorBar() {
         items={[
           { label: "Publish changes automatically", icon: s.auto ? <Check size={14} /> : <span style={{ width: 14 }} />, onClick: setAuto },
           { label: "Choose what is shared…", onClick: () => a.setChoosing(true) },
-          ...(s.signedIn ? [{ label: "Change the README…", onClick: changeReadme }] : []),
+          ...(s.signedIn
+            ? [
+                { label: "Change the README…", onClick: () => replace("README", chooseReadme, api.packSetReadme) },
+                { label: "Change the icon…", onClick: () => replace("icon", chooseIcon, api.packSetIcon) },
+              ]
+            : []),
           ...(page ? [{ label: "Open its page", onClick: () => api.openUrl(page) }] : []),
           ...(s.signedIn ? [{ label: `Sign out of ${server}`, onClick: signOut }] : []),
           { separator: true },
@@ -441,6 +449,7 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
   const [name, setName] = useState(packName(profile?.name ?? ""));
   const [description, setDescription] = useState("");
   const [readme, setReadme] = useState("");
+  const [icon, setIcon] = useState("");
   const [auto, setAuto] = useState(true);
   const [mods, setMods] = useState<string[]>([]);
   const [files, setFiles] = useState<string[]>([]);
@@ -466,13 +475,13 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
   }, [id]);
 
   const signInTo = (s: string) => s.trim() && a.startSignIn(s.trim());
-  const pickReadme = async () => {
-    const f = await chooseReadme();
-    if (f) setReadme(f);
+  const pick = (choose: () => Promise<string | null>, set: (path: string) => void) => async () => {
+    const f = await choose();
+    if (f) set(f);
   };
   const valid = !!account && NAME.test(name) && NAME.test(owner) && description.length <= 250 && !!contents;
   const publish = async () => {
-    const req: PublishRequest = { id, server, owner, name, description, readme: readme || null, auto, excludeMods: mods, excludeFiles: files, overwrite: false };
+    const req: PublishRequest = { id, server, owner, name, description, readme: readme || null, icon: icon || null, auto, excludeMods: mods, excludeFiles: files, overwrite: false };
     const title = name.replace(/_/g, " ");
     const once = (overwrite: boolean) => shell.run("Publishing…", () => api.packPublish(ui.id, { ...req, overwrite }));
     const r = await once(false);
@@ -578,11 +587,24 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
             <label>README</label>
             <div className="row" style={{ gap: 8 }}>
               <input className={`input grow${readme ? " mono" : ""}`} readOnly value={readme} title={readme} placeholder="Optional markdown file, shown on the modpack's page" />
-              <button className="btn" onClick={pickReadme}>
+              <button className="btn" onClick={pick(chooseReadme, setReadme)}>
                 <FileText size={14} /> Choose…
               </button>
               {readme && (
                 <button className="btn ghost icon" title="No README" onClick={() => setReadme("")}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <label>Icon</label>
+            <div className="row" style={{ gap: 8 }}>
+              <ModIcon src={icon || null} name={name || "?"} size={30} />
+              <input className={`input grow${icon ? " mono" : ""}`} readOnly value={icon} title={icon} placeholder="Optional PNG, JPEG or WebP image, at most 1024 pixels a side" />
+              <button className="btn" onClick={pick(chooseIcon, setIcon)}>
+                <ImageIcon size={14} /> Choose…
+              </button>
+              {icon && (
+                <button className="btn ghost icon" title="No icon" onClick={() => setIcon("")}>
                   <X size={14} />
                 </button>
               )}

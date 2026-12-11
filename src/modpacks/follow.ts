@@ -1,8 +1,10 @@
+import { createElement } from "react";
 import { create } from "zustand";
 import { api, errorText, type Origin, type PackApplied, type PackSource, type PackStatus } from "../api";
 import { packageName } from "../format";
 import { useShell } from "../shell/store";
 import { choose, confirmAction, prompt } from "../components/ui";
+import { PackHeader } from "../components/parts";
 import { gameUi, type GameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { showPending } from "../mods/PendingDialog";
@@ -197,7 +199,8 @@ export const usePacks = create<PackState>((set, get) => ({
       if (!ok) return;
     }
     const already = info.following.length ? ` ${info.following.join(", ")} already follow${info.following.length === 1 ? "s" : ""} it.` : "";
-    const name = await prompt(`Follow ${title}`, `A new profile gets the modpack's mods and settings, and its updates as they come out.${already} Name it:`, title);
+    const intro = info.origin.kind === "modhost" ? createElement(PackHeader, { pack: info.summary }) : undefined;
+    const name = await prompt(`Follow ${title}`, `A new profile gets the modpack's mods and settings, and its updates as they come out.${already} Name it:`, title, intro);
     if (!name?.trim()) return;
     if (missing.length && !(await get().addSources(missing))) return;
     await get().subscribe(info.origin, name.trim());

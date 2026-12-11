@@ -269,6 +269,7 @@ export const api = {
   packLinkInfo: (game: GameId, link: string) => invoke<PackLinkInfo>("pack_link_info", { game, link }),
   packServers: (game: GameId) => invoke<PackServer[]>("pack_servers", { game }),
   packBrowse: (game: GameId, server: string, text: string, page: number) => invoke<PackListing>("pack_browse", { game, query: { server, text, page } }),
+  packSummary: (origin: Origin) => invoke<PackSummary | null>("pack_summary", { origin }),
   packSetOptions: (game: GameId, profile: string, auto: boolean, mirror: boolean) => invoke<void>("pack_set_options", { game, profile, auto, mirror }),
   packUnlink: (game: GameId, profile: string) => invoke<void>("pack_unlink", { game, profile }),
   packContents: (game: GameId, profile: string) => invoke<PackContents>("pack_contents", { game, profile }),
@@ -277,6 +278,7 @@ export const api = {
   packPublish: (game: GameId, request: PublishRequest) => invoke<PushOutcome>("pack_publish", { game, request }),
   packPush: (game: GameId, profile: string, changelog: string, overwrite: boolean) => invoke<PushOutcome>("pack_push", { game, profile, changelog, overwrite }),
   packSetReadme: (game: GameId, profile: string, path: string) => invoke<void>("pack_set_readme", { game, profile, path }),
+  packSetIcon: (game: GameId, profile: string, path: string) => invoke<void>("pack_set_icon", { game, profile, path }),
   packSetExclusions: (game: GameId, profile: string, excludeMods: string[], excludeFiles: string[], excludeSettings: SettingRef[]) =>
     invoke<void>("pack_set_exclusions", { game, profile, excludeMods, excludeFiles, excludeSettings }),
   packFollowInstead: (game: GameId, profile: string) => invoke<void>("pack_follow_instead", { game, profile }),

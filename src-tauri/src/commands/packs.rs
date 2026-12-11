@@ -4,8 +4,8 @@ use super::with_game;
 use crate::common::game::{Game, GameId};
 use crate::common::profiles::{self, AnyProfile};
 use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLink, PackLinkInfo, PackMakeup, PackQuery, PackServer, PackStatus, PublishRequest, PushOutcome, SettingRef};
-use crate::sources::modhost::{self, Listing};
-use crate::util::Res;
+use crate::sources::modhost::{self, Listing, Summary};
+use crate::util::{blocking, Res};
 use std::collections::HashMap;
 use tauri::AppHandle;
 
@@ -52,6 +52,19 @@ pub async fn pack_link_info(app: AppHandle, game: GameId, link: String) -> Res<P
 #[tauri::command]
 pub async fn pack_servers(app: AppHandle, game: GameId) -> Res<Vec<PackServer>> {
     with_game(app, game, |app, g| ops(g)?.servers(app)).await
+}
+
+/// What a modpack's server says of it now, for its icon; None for a modpack package.
+#[tauri::command]
+pub async fn pack_summary(origin: Origin) -> Res<Option<Summary>> {
+    blocking(move || match origin {
+        Origin::Modhost(r) => {
+            modhost::check(&r)?;
+            modhost::summary(&r).map(Some)
+        }
+        Origin::Package { .. } => Ok(None),
+    })
+    .await
 }
 
 /// A page of the game's modpacks on a Mod Host server.
@@ -119,6 +132,11 @@ pub async fn pack_push(app: AppHandle, game: GameId, profile: String, changelog:
 #[tauri::command]
 pub async fn pack_set_readme(app: AppHandle, game: GameId, profile: String, path: String) -> Res<()> {
     with_game(app, game, move |app, g| ops(g)?.set_readme(app, &profile, &path)).await
+}
+
+#[tauri::command]
+pub async fn pack_set_icon(app: AppHandle, game: GameId, profile: String, path: String) -> Res<()> {
+    with_game(app, game, move |app, g| ops(g)?.set_icon(app, &profile, &path)).await
 }
 
 /// What the author keeps out of the modpack.

@@ -49,7 +49,7 @@ interface Choice {
 
 type Pending =
   | { type: "choice"; title: string; message: ReactNode; choices: Choice[]; resolve: (v: string | null) => void }
-  | { type: "prompt"; title: string; label: string; initial: string; resolve: (v: string | null) => void };
+  | { type: "prompt"; title: string; label: string; initial: string; intro?: ReactNode; resolve: (v: string | null) => void };
 
 const useDialogQueue = create<{ pending: Pending | null }>(() => ({ pending: null }));
 
@@ -61,8 +61,9 @@ export async function confirmAction(title: string, message: ReactNode, confirm =
   return (await choose(title, message, [{ label: confirm, value: "yes", kind: danger ? "danger" : "primary" }])) === "yes";
 }
 
-export function prompt(title: string, label: string, initial = ""): Promise<string | null> {
-  return new Promise((resolve) => useDialogQueue.setState({ pending: { type: "prompt", title, label, initial, resolve } }));
+/** `intro`, when given, shows above the label. */
+export function prompt(title: string, label: string, initial = "", intro?: ReactNode): Promise<string | null> {
+  return new Promise((resolve) => useDialogQueue.setState({ pending: { type: "prompt", title, label, initial, intro, resolve } }));
 }
 
 export function DialogHost() {
@@ -92,6 +93,7 @@ export function DialogHost() {
           </>
         }
       >
+        {pending.intro}
         <div>
           <div className="label">{pending.label}</div>
           <input

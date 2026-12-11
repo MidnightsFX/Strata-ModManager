@@ -1,3 +1,6 @@
+**0.6.1**
+- A modpack you publish can have an icon, which you can change later from the modpack's menu, and modpacks show their icons wherever Strata lists them.
+
 **0.6.0**
 - A modpack you publish can have a README, a markdown file shown on its page on the server, which you can change later from the modpack's menu.
 - A mod's details have a button that opens its page on the site it came from, and a thumbs-up that likes it there, or opens the page when that site only takes likes on its own pages.

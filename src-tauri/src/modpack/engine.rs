@@ -700,6 +700,11 @@ fn read_readme(r: &PackRef, path: &Path) -> Res<String> {
     Ok(text)
 }
 
+/// The image an author chose as the modpack's icon, if the server takes one that large.
+fn read_icon(r: &PackRef, path: &Path) -> Res<Vec<u8>> {
+    modhost::read_icon(path, &r.server, modhost::rules(&r.server, &r.community)?.max_icon)
+}
+
 /// Pushes `d`; with `overwrite`, a newer revision on the server is replaced.
 fn push_revision<G: PackGame>(g: &G, cx: &Cx<G::State>, r: &PackRef, base: Option<i64>, (d, snap): (&Definition, &Snapshot), notes: Notes, overwrite: bool) -> Res<Pushed> {
     let token = modhost::token(&root_dir(g, cx), &r.server).ok_or_else(|| format!("Sign in to {} first.", r.server))?;
@@ -732,10 +737,16 @@ pub fn publish<G: PackGame>(g: &G, cx: &Cx<G::State>, q: PublishRequest) -> Res<
     let r = PackRef { server: q.server.trim().trim_end_matches('/').to_string(), community: g.community().into(), owner: q.owner.trim().to_string(), name: q.name.trim().to_string() };
     modhost::check(&r)?;
     let readme = q.readme.as_deref().map(|p| read_readme(&r, Path::new(p))).transpose()?;
+    let icon = q.icon.as_deref().map(|p| read_icon(&r, Path::new(p))).transpose()?;
     let empty = Definition { community: g.community().into(), ..Default::default() };
-    let snap = snapshot(g, cx, &q.id, &q.exclude_mods, &q.exclude_files, &[])?;
+    let mut snap = snapshot(g, cx, &q.id, &q.exclude_mods, &q.exclude_files, &[])?;
     let (d, _) = to_publish(&empty, &snap, |_| None, |p| g.dialect(p));
-    let notes = Notes { description: Some(q.description.trim()), readme: readme.as_deref(), ..Default::default() };
+    let icon = icon.map(|bytes| {
+        let sha = sha256_hex(&bytes);
+        snap.blobs.insert(sha.clone(), bytes);
+        sha
+    });
+    let notes = Notes { description: Some(q.description.trim()), readme: readme.as_deref(), icon: icon.as_deref(), ..Default::default() };
     match push_revision(g, cx, &r, None, (&d, &snap), notes, q.overwrite)? {
         Pushed::Taken { latest } => Ok(PushOutcome::Taken { latest }),
         Pushed::Stored { revision, page_url } => published(g, cx, &q.id, (d, &snap), (revision, page_url), |base| PackLink {
@@ -774,6 +785,14 @@ pub fn set_readme<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, path: &s
     let readme = read_readme(r, Path::new(path))?;
     let token = modhost::token(&root_dir(g, cx), &r.server).ok_or_else(|| format!("Sign in to {} first.", r.server))?;
     modhost::set_readme(r, &token, &readme)
+}
+
+pub fn set_icon<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, path: &str) -> Res<()> {
+    let link = link_of(g, cx, profile)?;
+    let (_, r) = author_link(link.as_ref())?;
+    let icon = read_icon(r, Path::new(path))?;
+    let token = modhost::token(&root_dir(g, cx), &r.server).ok_or_else(|| format!("Sign in to {} first.", r.server))?;
+    modhost::set_icon(r, &token, &icon)
 }
 
 fn applied(profile: &str, out: Outcome) -> PackApplied {
@@ -830,5 +849,9 @@ impl<G: PackGame> ModpackOps for G {
 
     fn set_readme(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()> {
         set_readme(self, &Cx { app: Some(app), st: G::state(app) }, profile, path)
+    }
+
+    fn set_icon(&self, app: &AppHandle, profile: &str, path: &str) -> Res<()> {
+        set_icon(self, &Cx { app: Some(app), st: G::state(app) }, profile, path)
     }
 }

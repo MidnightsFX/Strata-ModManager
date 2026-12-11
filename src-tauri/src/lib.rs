@@ -100,6 +100,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::packs::pack_publish,
         commands::packs::pack_push,
         commands::packs::pack_set_readme,
+        commands::packs::pack_set_icon,
+        commands::packs::pack_summary,
         commands::packs::pack_set_exclusions,
         commands::packs::pack_follow_instead,
         commands::accounts::nexus_status,

@@ -4,7 +4,11 @@ export type PublishRequest = { id: string, server: string, owner: string, name: 
 /**
  * The path of a markdown file to publish as the modpack's README.
  */
-readme: string | null, auto: boolean, excludeMods: Array<string>, excludeFiles: Array<string>, 
+readme: string | null, 
+/**
+ * The path of a PNG, JPEG or WebP image to publish as the modpack's icon.
+ */
+icon: string | null, auto: boolean, excludeMods: Array<string>, excludeFiles: Array<string>, 
 /**
  * Replace a modpack of that name that exists already.
  */

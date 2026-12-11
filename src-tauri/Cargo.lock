@@ -3791,7 +3791,7 @@ checksum = "ae139f051204a4af015d4f0ed3a1f7a51020d03a44c7cf249168c543d88131e9"
 
 [[package]]
 name = "strata"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "ammonia",
  "base64 0.22.1",

@@ -28,6 +28,10 @@ publish modpacks.
   server, through the browser or with an API token.
   - A markdown file chosen as its *README* shows on the modpack's page, and *Change the README…* in the modpack's
     menu replaces it without a new version. Servers older than Strata Mod Host 0.3.0 take none.
+  - An image chosen as its *Icon* (PNG, JPEG or WebP, at most 512 KB and 1024 pixels a side) shows beside the
+    modpack on the server's site, on the *Modpacks* page and when following it, and *Change the icon…* in the
+    modpack's menu replaces it without a new version. A modpack without one shows its first letter. Servers older
+    than Strata Mod Host 0.3.0 take none.
   - The profile's later changes are published by themselves 10 seconds after they settle (*Publish changes
     automatically*), or after *Review*.
   - Settings files shared for the first time always wait for your OK, since they can hold passwords.
