@@ -145,13 +145,18 @@ src/                     UI (React + TypeScript)
   deploy/                what games whose mods Strata puts into the game folder share: their
                          commands (api.ts), stores (store.ts), Mods page parts, settings fields,
                          profile texts, and the FOMOD installer dialog (fomod.tsx)
+  bepinex/               what BepInEx games with a folder per profile share: their commands
+                         (api.ts), stores (store.ts), the Mods, Browse, Profiles and Settings
+                         parts, the launch, import, linked-folder and version dialogs, and the
+                         GameUi they are built from (index.tsx)
   components/            dialogs, menus, the page toolbar (Toolbar.tsx: what does not fit moves into
                          its "…" menu) and the settings sections games share, and the Config page's
                          text editor (CodeEditor.tsx, CodeMirror) with its JSON and YAML checks
                          and formatting (configText.ts)
   games/registry.ts      every game the UI knows, and what each shared page needs from it
   games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
-  games/valheim/         Valheim's commands, stores, Browse tabs, server options and its own pages
+  games/valheim/         Valheim on `bepinex/`: its modpacks and server options
+  games/vrising/         V Rising on `bepinex/`: its server options
   games/conan/           Conan Exiles' commands, store, Mods-page parts and server options
   games/minecraft/       Minecraft's commands, store, version and loader dialog, Mods-page parts
   games/skyrim/          both Skyrim editions from one factory (index.tsx) on `deploy/`: the Plugins
@@ -171,6 +176,11 @@ src-tauri/src/
                          from findings, matching names in a log to mods, the log viewer, the
                          problems the user hid, and noticing when a game or server Strata
                          started quits)
+  common/bepinex/        BepInEx games with a folder per profile: what each game says about itself
+                         (`Def`) and its `Game` (mod.rs), profiles, install rules, scanning,
+                         launching and Doorstop (game.rs), the loader copy (deploy.rs), local mods,
+                         imports, config files, the BepInEx log (logs.rs), and the `bepinex_*`
+                         commands (commands.rs)
   common/deploy/         games whose mods are archives kept once each in a mods folder and put into
                          the game folder: the engine and its `Hooks`, each game's own part
                          (mod.rs), installs from Nexus Mods and disk (install.rs), FOMOD installers
@@ -181,9 +191,10 @@ src-tauri/src/
                          imports, the rule graph and sorting (sorter.rs), community and user rules
                          (rules.rs), problem checks (issues.rs), profiles and share codes
                          (profiles.rs), and its commands (commands.rs)
-  games/valheim/         profiles, install rules, scanning, launching, the loader copy, local mods,
-                         imports, config files, the dedicated server, the BepInEx log (logs.rs),
-                         and its commands (commands.rs)
+  games/valheim/         Valheim on `common/bepinex`: its `Def` (mod.rs), the dedicated server's
+                         options and joining a server (server.rs), and modpacks
+  games/vrising/         V Rising on `common/bepinex`: its `Def` (mod.rs) and the server's options
+                         (server.rs)
   games/conan/           game paths and edition (game.rs), what a pak says about itself (pak.rs),
                          scanning (scan.rs), modlist.txt, required mods from Steam (required.rs),
                          problem checks, the dedicated server, and its commands (commands.rs)
@@ -261,6 +272,10 @@ that has the capabilities they need, so a new game writes only what is its own.
      (`common/deploy/mod.rs`) for where it is, how an archive's files lay out and where each goes,
      keeps an `Engine` of them in Tauri's care, and hands it out from `deploy()`, which the shared
      `deploy_*`, `fomod_*` and `nexus_*` commands use. Its UI builds on `src/deploy/`.
+   - BepInEx mods with a folder per profile: the game describes itself in a `common::bepinex::Def`
+     (Steam app, program, BepInExPack, r2modman folder, how to join a server, its dedicated
+     server) and hands out a `BepGame`, which the shared `bepinex_*` commands use. Its UI is
+     `createBep` and `bepinexUi` from `src/bepinex/`, with its own server options.
    - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
      names, less those the user turned off (`sources_off`, the `disabledSources` of its
      settings). A game with sources of its own, such as Valheim's package indexes, puts them
@@ -302,6 +317,10 @@ that has the capabilities they need, so a new game writes only what is its own.
   modpack updates while the game runs.
 - Skyrim: modpacks, Nexus collections, BSA archives' contents in file conflicts, Mod Organizer 2
   and Vortex imports, the Microsoft Store edition's folders, and Linux (Proton) paths.
+- V Rising: modpacks, joining a server from the launch options, the server's settings files as
+  forms, and Linux. A profile used by both the game and the server works, but the two have
+  different code, so BepInEx rebuilds the profile's interop files (about a minute) each time it
+  switches between them; keeping interop per program in the profile would avoid that.
 - Grounded 2: modpacks, problems from its logs and UE4SS's, mods that only change its settings
   files (`Engine.ini`), picking one of several versions an archive holds, and the Xbox app's copy
   of the game (its `WinGRTS` program folder is handled, but finding it, starting it and its
@@ -313,5 +332,5 @@ that has the capabilities they need, so a new game writes only what is its own.
 
 Ideas from [RimSort](https://github.com/RimSort/RimSort),
 [r2modman](https://github.com/ebkr/r2modmanPlus) and [Gale](https://github.com/Kesomannen/gale); the
-Valheim install rules follow Thunderstore's, so profiles stay interchangeable with theirs. The community load order rules and the tier lists
+BepInEx install rules follow Thunderstore's, so profiles stay interchangeable with theirs. The community load order rules and the tier lists
 come from RimSort's projects.

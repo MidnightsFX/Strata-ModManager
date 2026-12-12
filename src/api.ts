@@ -131,7 +131,7 @@ export type {
   UpdateProgress,
 };
 
-export type GameId = "rimworld" | "valheim" | "conan" | "minecraft" | "skyrim" | "skyrimse" | "grounded2";
+export type GameId = "rimworld" | "valheim" | "conan" | "minecraft" | "skyrim" | "skyrimse" | "grounded2" | "vrising";
 
 /** The mod sources any game can have, by id. */
 export type SharedSource = "workshop" | "nexus" | "curseforge" | "modrinth";

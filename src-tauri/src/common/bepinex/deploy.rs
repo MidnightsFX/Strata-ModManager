@@ -16,6 +16,9 @@ pub const FOREIGN: &str = "FOREIGN_FILES:";
 
 const DOORSTOP_FILES: [&str; 3] = ["winhttp.dll", "doorstop_config.ini", ".doorstop_version"];
 const DOORSTOP_DIRS: [&str; 1] = ["doorstop_libs"];
+/// The .NET runtime BepInEx's IL2CPP build runs on. Launches point Doorstop at the profile's copy,
+/// but the server a V Rising mod (ServerLaunchFix) starts for single player looks next to the game.
+const RUNTIME_DIR: &str = "dotnet";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -41,8 +44,9 @@ pub fn hash_file(p: &Path) -> Option<String> {
 }
 
 /// What goes into the game folder: Doorstop's files, plus other DLLs at the profile's root
-/// (proxy DLLs some tools use), as (source, path relative to the game folder).
-pub fn files_to_deploy(profile_dir: &Path) -> Vec<(PathBuf, String)> {
+/// (proxy DLLs some tools use), and with `runtime` the profile's .NET runtime, as (source, path
+/// relative to the game folder).
+pub fn files_to_deploy(profile_dir: &Path, runtime: bool) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(profile_dir) {
         for e in rd.flatten() {
@@ -54,7 +58,7 @@ pub fn files_to_deploy(profile_dir: &Path) -> Vec<(PathBuf, String)> {
             }
         }
     }
-    for d in DOORSTOP_DIRS {
+    for d in DOORSTOP_DIRS.iter().chain(runtime.then_some(&RUNTIME_DIR)) {
         for f in walk(&profile_dir.join(d)) {
             out.push((f.clone(), rel(profile_dir, &f)));
         }
@@ -63,14 +67,15 @@ pub fn files_to_deploy(profile_dir: &Path) -> Vec<(PathBuf, String)> {
     out
 }
 
-/// Copies the profile's Doorstop into `target` (the game or server folder). Files that are
-/// already there and were not put there by the app are only replaced with `replace_foreign`,
-/// after keeping a copy next to them; otherwise the error lists them after [`FOREIGN`].
-pub fn deploy(data: &Path, profile_dir: &Path, target: &Path, replace_foreign: bool) -> Res<()> {
+/// Copies the profile's Doorstop into `target` (the game or server folder), with its .NET runtime
+/// when `runtime`. Files that are already there and were not put there by the app are only
+/// replaced with `replace_foreign`, after keeping a copy next to them; otherwise the error lists
+/// them after [`FOREIGN`].
+pub fn deploy(data: &Path, profile_dir: &Path, target: &Path, runtime: bool, replace_foreign: bool) -> Res<()> {
     let mut rec: Deployed = read_json(&record_path(data)).unwrap_or_default();
     let mut foreign = Vec::new();
     let mut work = Vec::new();
-    for (src, rel_path) in files_to_deploy(profile_dir) {
+    for (src, rel_path) in files_to_deploy(profile_dir, runtime) {
         let dst = target.join(&rel_path);
         let key = dst.display().to_string();
         let src_hash = hash_file(&src).ok_or_else(|| format!("Could not read {}", src.display()))?;
@@ -134,8 +139,13 @@ pub fn restore(data: &Path) -> Res<Vec<String>> {
                 fs::rename(b, &p).ctx(|| format!("Could not put back {key}"))?;
             }
         }
-        if let Some(dir) = p.parent().filter(|d| d.file_name().is_some_and(|n| n == "doorstop_libs")) {
-            let _ = fs::remove_dir(dir);
+        let ours = |d: &Path| d.file_name().is_some_and(|n| DOORSTOP_DIRS.iter().chain([&RUNTIME_DIR]).any(|x| n == *x));
+        if let Some(top) = p.ancestors().skip(1).find(|d| ours(d)) {
+            for d in p.ancestors().skip(1) {
+                if fs::remove_dir(d).is_err() || d == top {
+                    break;
+                }
+            }
         }
     }
     rec.files = keep;
@@ -157,7 +167,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("strata-deploy-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (data, prof, game) = (root.join("data"), root.join("profile"), root.join("game"));
-        for (f, body) in [("winhttp.dll", "ds4"), ("doorstop_config.ini", "ini"), ("version.dll", "proxy"), ("profile.json", "{}"), ("doorstop_libs/a.so", "so")] {
+        for (f, body) in [("winhttp.dll", "ds4"), ("doorstop_config.ini", "ini"), ("version.dll", "proxy"), ("profile.json", "{}"), ("doorstop_libs/a.so", "so"), ("dotnet/coreclr.dll", "clr")] {
             let p = prof.join(f);
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, body).unwrap();
@@ -166,26 +176,33 @@ mod tests {
         fs::write(game.join("valheim.exe"), "exe").unwrap();
         fs::write(game.join("winhttp.dll"), "someone else's").unwrap();
 
-        let err = deploy(&data, &prof, &game, false).unwrap_err();
+        let err = deploy(&data, &prof, &game, true, false).unwrap_err();
         assert!(err.starts_with(FOREIGN) && err.contains("winhttp.dll"));
         assert!(!game.join("doorstop_config.ini").exists());
 
-        deploy(&data, &prof, &game, true).unwrap();
+        deploy(&data, &prof, &game, true, true).unwrap();
         assert_eq!(fs::read_to_string(game.join("winhttp.dll")).unwrap(), "ds4");
         assert!(game.join("version.dll").is_file());
         assert!(game.join("doorstop_libs/a.so").is_file());
+        assert!(game.join("dotnet/coreclr.dll").is_file());
         assert!(!game.join("profile.json").exists());
         // A second launch finds its own files and asks nothing.
-        deploy(&data, &prof, &game, false).unwrap();
+        deploy(&data, &prof, &game, true, false).unwrap();
+        // A server folder gets Doorstop without the runtime.
+        let server = root.join("server");
+        deploy(&data, &prof, &server, false, false).unwrap();
+        assert!(server.join("winhttp.dll").is_file() && !server.join("dotnet").exists());
 
         // A file changed by someone else after deploying is left alone.
         fs::write(game.join("version.dll"), "changed").unwrap();
         let removed = restore(&data).unwrap();
-        assert_eq!(removed.len(), 3);
+        assert_eq!(removed.len(), 8);
         assert_eq!(fs::read_to_string(game.join("winhttp.dll")).unwrap(), "someone else's");
         assert_eq!(fs::read_to_string(game.join("version.dll")).unwrap(), "changed");
         assert!(!game.join("doorstop_config.ini").exists());
         assert!(!game.join("doorstop_libs").exists());
+        assert!(!game.join("dotnet").exists());
+        assert!(!server.join("winhttp.dll").exists());
         assert!(game.join("valheim.exe").is_file());
         fs::remove_dir_all(&root).unwrap();
     }

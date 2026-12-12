@@ -3,7 +3,7 @@
 
 use crate::files::{is_disabled_name, walk};
 use super::install::{is_loader, loader_present, owned_dirs};
-use super::profile::VProfile;
+use super::profile::Profile;
 pub use crate::common::mods::{Issue, IssueKind, LoaderInfo, ModRow, Scan};
 pub use crate::common::Severity;
 use crate::common::mods::{Dependency, InstalledBy, ModRef, NEXUS};
@@ -108,7 +108,7 @@ fn row(key: String, package: String, fetch: Option<ModRef>, installed_by: Instal
     }
 }
 
-pub fn scan(profile_dir: &Path, p: &VProfile) -> Scan {
+pub fn scan(profile_dir: &Path, p: &Profile) -> Scan {
     let mut mods = Vec::new();
     let mut loader = LoaderInfo {
         name: "BepInEx".into(),
@@ -142,7 +142,7 @@ pub fn scan(profile_dir: &Path, p: &VProfile) -> Scan {
             files: dll_names(&files),
             installed_at: (m.installed_at > 0).then_some(m.installed_at),
             linked_path: m.linked_path.clone(),
-            pack_key: super::modpack::from_source(m).then(|| super::modpack::local_key(m)),
+            pack_key: m.from_source().then(|| m.pack_key()),
             ..row(m.full_name.clone(), m.full_name.clone(), m.fetch(), InstalledBy::Strata, manifest, dep_source(&m.source))
         });
     }
@@ -296,7 +296,7 @@ mod tests {
             installed_at: 0,
             ..Default::default()
         };
-        let p = VProfile { mods: vec![im("Owner-A", true), im("Owner-B", false)], ..Default::default() };
+        let p = Profile { mods: vec![im("Owner-A", true), im("Owner-B", false)], ..Default::default() };
         let s = scan(&dir, &p);
         let keys: Vec<&str> = s.mods.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["Owner-A", "Owner-B", "local:plugins/Loose.dll", "local:plugins/MyBuild", "local:plugins/Other", "local:patchers/Pre.dll"]);

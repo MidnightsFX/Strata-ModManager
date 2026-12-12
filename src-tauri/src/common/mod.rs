@@ -1,5 +1,6 @@
 //! What every game uses the same way.
 
+pub mod bepinex;
 pub mod config;
 pub mod deploy;
 pub mod game;

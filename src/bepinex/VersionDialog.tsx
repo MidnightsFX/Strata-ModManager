@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { formatBytes, formatCount, formatDate } from "../../format";
-import { Modal } from "../../components/ui";
-import { useValheim, useValheimMods } from "./store";
-import { api } from "../../api";
-import { isManaged } from "../../mods/store";
+import { formatBytes, formatCount, formatDate } from "../format";
+import { Modal } from "../components/ui";
+import type { Bep } from "./store";
+import { api } from "../api";
+import { isManaged } from "../mods/store";
 import { nexusOf, type ModRow } from "./api";
 
 /** A version a mod can switch to: a package version, or a Nexus file. */
@@ -22,11 +22,11 @@ export interface VersionChoice {
 const NEXUS_VERSIONS = ["MAIN", "UPDATE", "OLD_VERSION"];
 
 /** The versions a mod's source offers, newest first; null while loading, or for a mod that has no source. */
-export function useVersions(mod: ModRow): VersionChoice[] | null {
+export function useVersions(b: Bep, mod: ModRow): VersionChoice[] | null {
   const source = mod.fetch?.source;
   const id = mod.fetch?.id;
   const current = mod.fetch?.version;
-  const fetched = useValheim((s) => s.sources.find((x) => x.id === source)?.fetched);
+  const fetched = b.useGame((s) => s.sources.find((x) => x.id === source)?.fetched);
   const [versions, setVersions] = useState<VersionChoice[] | null>(null);
   const managed = isManaged(mod);
   useEffect(() => {
@@ -34,7 +34,7 @@ export function useVersions(mod: ModRow): VersionChoice[] | null {
     if (!managed || mod.linkedPath || !source || !id) return;
     let live = true;
     api
-      .sourceDetails("valheim", { source, id })
+      .sourceDetails(b.game, { source, id })
       .then((d) => {
         const all = d?.versions ?? [];
         const kind = all.find((x) => x.id === current)?.kind;
@@ -52,9 +52,9 @@ export function useVersions(mod: ModRow): VersionChoice[] | null {
   return versions;
 }
 
-export function VersionDialog({ mod, versions, onClose }: { mod: ModRow; versions: VersionChoice[]; onClose: () => void }) {
-  const installNexus = useValheim((s) => s.installNexus);
-  const installPackage = useValheimMods((s) => s.install);
+export function VersionDialog({ b, mod, versions, onClose }: { b: Bep; mod: ModRow; versions: VersionChoice[]; onClose: () => void }) {
+  const installNexus = b.useGame((s) => s.installNexus);
+  const installPackage = b.useMods((s) => s.install);
   const [picked, setPicked] = useState(() => (versions.find((x) => x.installed) ?? versions[0]).id);
   const choice = versions.find((x) => x.id === picked) ?? versions[0];
   const install = (c: VersionChoice) => {

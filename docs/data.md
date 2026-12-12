@@ -14,8 +14,8 @@
   alone, and nothing in the game folder changes while the game runs. Skyrim's `plugins.txt` (and
   the original game's `loadorder.txt`) are written whole, as the game writes them.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
-  instead of erasing it. Removing a local Valheim mod moves it to the profile's `.trash` folder.
-- Valheim: files are only ever copied into the game or server folder at launch, each recorded with
+  instead of erasing it. Removing a local Valheim or V Rising mod moves it to the profile's `.trash` folder.
+- Valheim and V Rising: files are only ever copied into the game or server folder at launch, each recorded with
   its hash in `deployed.json`. A file there that the app did not put there is replaced only after
   asking, and kept as `.strata-backup`. Restoring the vanilla game folder removes only the app's
   files that nobody changed since, and puts back what they replaced.
@@ -67,6 +67,7 @@ valheim\cache\packages\<source>\        downloaded packages (Settings → Clean 
 valheim\deployed.json                   the loader files copied into game and server folders
 valheim\server.json                     the dedicated server the app started
 valheim\dedicated-server\               the dedicated server, when the app installed it with SteamCMD
+vrising\                                the same files as valheim\
 conan\settings.json                     settings, and the mods set to load first or last
 conan\profiles\<id>\                    one folder per profile (profile.json, server\ with its server settings)
 conan\cache\required.json               which Workshop items each mod requires, as Steam said

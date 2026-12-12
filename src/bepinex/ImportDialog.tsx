@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FileArchive, Loader2 } from "lucide-react";
-import { errorText } from "../../api";
-import { useShell } from "../../shell/store";
-import { Modal } from "../../components/ui";
-import { useValheim } from "./store";
-import { vh, type Imported, type OtherProfile, type ProfileView } from "./api";
+import { errorText } from "../api";
+import { useShell } from "../shell/store";
+import { Modal } from "../components/ui";
+import type { Bep } from "./store";
+import type { Imported, OtherProfile, ProfileView } from "./api";
 
 type Tab = "managers" | "file" | "code";
 
 /** New profiles from Gale and r2modman profiles, `.r2z` exports and profile codes. */
-export function ImportDialog({ onClose }: { onClose: () => void }) {
-  const v = useValheim();
+export function ImportDialog({ b, onClose }: { b: Bep; onClose: () => void }) {
+  const v = b.useGame();
+  const vh = b.api;
+  const builtins = v.sources.filter((s) => !s.custom).map((s) => s.name);
   const shell = useShell();
   const [tab, setTab] = useState<Tab>("managers");
   const [others, setOthers] = useState<OtherProfile[] | null>(null);
@@ -87,13 +89,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       </div>
       {tab === "managers" && (
         <>
-          <div className="dim">The profile's folder is copied, with its mods and their settings; the original stays as it is. Mods from Thunderstore or Hexium can be updated from here; the rest show as local mods. Gale keeps its launch options in its own database, so those do not come along.</div>
+          <div className="dim">The profile's folder is copied, with its mods and their settings; the original stays as it is. Mods from {builtins.join(" or ")} can be updated from here; the rest show as local mods. Gale keeps its launch options in its own database, so those do not come along.</div>
           {others === null ? (
             <div className="faint row">
               <Loader2 size={14} className="spin" /> Looking for profiles…
             </div>
           ) : others.length === 0 ? (
-            <div className="faint">No Gale or r2modman Valheim profiles on this computer.</div>
+            <div className="faint">No Gale or r2modman {b.name} profiles on this computer.</div>
           ) : (
             <div className="plan-list" style={{ maxHeight: 300 }}>
               {others.map((o) => (
@@ -121,7 +123,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       )}
       {tab === "code" && (
         <>
-          <div className="dim">A code from r2modman or Gale's "Export as code". It is looked up on Thunderstore, then Hexium.</div>
+          <div className="dim">A code from r2modman or Gale's "Export as code". It is looked up on {builtins.join(", then ")}.</div>
           <input className="input mono" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. 018f3c2a-…" />
         </>
       )}

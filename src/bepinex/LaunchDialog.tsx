@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { errorText } from "../../api";
-import { useShell } from "../../shell/store";
-import { Modal } from "../../components/ui";
-import { useValheim } from "./store";
-import { vh, type Graphics, type LaunchMode, type LaunchOptions, type VProfile, type WindowMode } from "./api";
+import { errorText } from "../api";
+import { useShell } from "../shell/store";
+import { Modal } from "../components/ui";
+import type { Bep } from "./store";
+import type { BepProfile, Graphics, LaunchMode, LaunchOptions, WindowMode } from "./api";
 
 const MODES: [LaunchMode, string][] = [
   ["direct", "Directly (needs Steam running)"],
@@ -26,11 +26,12 @@ const GRAPHICS: [Graphics, string][] = [
  * Launch options of a profile (each field inherits the game's default unless set), or with
  * `defaults` the game's defaults themselves.
  */
-export function LaunchDialog({ profileId, defaults, onClose }: { profileId: string; defaults?: boolean; onClose: () => void }) {
-  const v = useValheim();
+export function LaunchDialog({ b, profileId, defaults, onClose }: { b: Bep; profileId: string; defaults?: boolean; onClose: () => void }) {
+  const v = b.useGame();
+  const vh = b.api;
   const shell = useShell();
   const base = v.settings?.launch ?? {};
-  const [profile, setProfile] = useState<VProfile | null>(v.profile?.id === profileId ? v.profile : null);
+  const [profile, setProfile] = useState<BepProfile | null>(v.profile?.id === profileId ? v.profile : null);
   const [draft, setDraft] = useState<LaunchOptions>(defaults ? base : (profile?.launch ?? {}));
   const [command, setCommand] = useState("");
   const [consoleWin, setConsoleWin] = useState<boolean | null>(null);
@@ -144,18 +145,22 @@ export function LaunchDialog({ profileId, defaults, onClose }: { profileId: stri
           ))}
         </select>
 
-        <label>Game console</label>
-        <select className="select" value={consoleValue} onChange={(e) => set({ console: e.target.value === "" ? null : e.target.value === "on" })}>
-          {defaults ? <option value="">Off</option> : inherit(base.console ? "on" : "off")}
-          <option value="on">On (-console, F5 in game)</option>
-          {!defaults && <option value="off">Off</option>}
-        </select>
+        {b.joins && (
+          <>
+            <label>Game console</label>
+            <select className="select" value={consoleValue} onChange={(e) => set({ console: e.target.value === "" ? null : e.target.value === "on" })}>
+              {defaults ? <option value="">Off</option> : inherit(base.console ? "on" : "off")}
+              <option value="on">On (-console, F5 in game)</option>
+              {!defaults && <option value="off">Off</option>}
+            </select>
 
-        <label>Join a server</label>
-        <div className="row">
-          <input className="input grow mono" placeholder={!defaults && base.connect ? base.connect : "ip:port, e.g. 127.0.0.1:2456"} value={draft.connect ?? ""} onChange={(e) => set({ connect: e.target.value || null })} />
-          <input className="input mono" style={{ width: 150 }} type="password" placeholder="password" value={draft.password ?? ""} onChange={(e) => set({ password: e.target.value || null })} />
-        </div>
+            <label>Join a server</label>
+            <div className="row">
+              <input className="input grow mono" placeholder={!defaults && base.connect ? base.connect : "ip:port, e.g. 127.0.0.1:2456"} value={draft.connect ?? ""} onChange={(e) => set({ connect: e.target.value || null })} />
+              <input className="input mono" style={{ width: 150 }} type="password" placeholder="password" value={draft.password ?? ""} onChange={(e) => set({ password: e.target.value || null })} />
+            </div>
+          </>
+        )}
 
         <label>More options</label>
         <input className="input mono" placeholder="e.g. -popupwindow" value={draft.extraArgs ?? ""} onChange={(e) => set({ extraArgs: e.target.value || null })} />

@@ -34,6 +34,7 @@ impl LaunchPlan {
     pub fn spawn_hidden(&self) -> Res<u32> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
         use windows_sys::Win32::System::Threading::{CreateProcessW, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
         let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
         let program = wide(self.program.as_os_str());
@@ -49,6 +50,9 @@ impl LaunchPlan {
         // SAFETY: every pointer is to a buffer that outlives the call, the structs are zeroed
         // with their size set as the API requires, and both returned handles are closed here.
         unsafe {
+            // Ignoring Ctrl+C is inherited: if whatever started the app turned it off, the server
+            // would ignore the Ctrl+C that stops it cleanly (a V Rising server did).
+            SetConsoleCtrlHandler(None, 0);
             let mut si: STARTUPINFOW = std::mem::zeroed();
             si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
             si.dwFlags = STARTF_USESHOWWINDOW;

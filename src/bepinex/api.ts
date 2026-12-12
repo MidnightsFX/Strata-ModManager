@@ -1,11 +1,9 @@
-// Typed wrappers around the Valheim commands (src-tauri/src/valheim/commands.rs).
-
 import { invoke } from "@tauri-apps/api/core";
-import type { InstallResult, ProfileSummary, Scan } from "../../api";
-import type { Issue } from "../../bindings/Issue";
-import type { ModRow } from "../../bindings/ModRow";
-import type { Origin } from "../../bindings/Origin";
-import type { NexusPage } from "../../mods/NexusBrowse";
+import type { GameId, InstallResult, ProfileSummary, Scan } from "../api";
+import type { Issue } from "../bindings/Issue";
+import type { ModRow } from "../bindings/ModRow";
+import type { Origin } from "../bindings/Origin";
+import type { NexusPage } from "../mods/NexusBrowse";
 
 export type { Issue, ModRow, Origin };
 
@@ -27,21 +25,6 @@ export interface LaunchOptions {
   extraArgs?: string | null;
 }
 
-export interface ValheimServerOptions {
-  name: string;
-  port: number;
-  world: string;
-  password: string;
-  public: boolean;
-  crossplay: boolean;
-  saveDir: string;
-  preset: string;
-  modifiers: Record<string, string>;
-  saveInterval: number;
-  backups: number;
-  extraArgs: string;
-}
-
 export interface SourceConfig {
   id: string;
   name: string;
@@ -49,7 +32,7 @@ export interface SourceConfig {
   apiBase: string;
 }
 
-export interface VSettings {
+export interface BepSettings {
   gameDir?: string | null;
   serverDir?: string | null;
   activeProfile?: string | null;
@@ -61,7 +44,7 @@ export interface VSettings {
   showDeprecated: boolean;
 }
 
-export interface VEnv {
+export interface BepEnv {
   steamRoot?: string | null;
   gameDir?: string | null;
   exe?: string | null;
@@ -82,7 +65,7 @@ export interface InstalledMod {
   files?: string[];
 }
 
-export interface VProfile {
+export interface BepProfile {
   id: string;
   name: string;
   mods: InstalledMod[];
@@ -115,18 +98,18 @@ export interface SourceStatus {
   error?: string | null;
 }
 
-export interface VInit {
-  env: VEnv;
-  settings: VSettings;
+export interface BepInit {
+  env: BepEnv;
+  settings: BepSettings;
   profiles: ProfileSummary[];
-  profile: VProfile;
+  profile: BepProfile;
   scan: Scan;
   sources: SourceStatus[];
   dataDir: string;
 }
 
 export interface ProfileView {
-  profile: VProfile;
+  profile: BepProfile;
   profiles: ProfileSummary[];
 }
 
@@ -234,40 +217,52 @@ export interface LinkInfo {
   version: string;
 }
 
-export const vh = {
-  init: () => invoke<VInit>("valheim_init"),
-  refreshSources: (force: boolean) => invoke<SourceStatus[]>("valheim_refresh_sources", { force }),
-  saveSettings: (settings: VSettings) => invoke<VEnv>("valheim_save_settings", { settings }),
-  updateProfile: (id: string, launch: LaunchOptions, notes: string) => invoke<VProfile>("valheim_update_profile", { id, launch, notes }),
-  installLoader: (id: string) => invoke<InstallResult>("valheim_install_loader", { id }),
-  search: (id: string, query: Query) => invoke<Page>("valheim_search", { id, query }),
-  localReadme: (id: string, key: string, kind: "readme" | "changelog") => invoke<string | null>("valheim_local_readme", { id, key, kind }),
-  cleanCache: () => invoke<[number, number]>("valheim_clean_cache"),
-  launchCommand: (id: string, vanilla: boolean, own?: LaunchOptions | null, defaults?: LaunchOptions | null) =>
-    invoke<string>("valheim_launch_command", { id, vanilla, own, defaults }),
-  getProfile: (id: string) => invoke<VProfile>("valheim_get_profile", { id }),
-  restoreVanilla: () => invoke<string[]>("valheim_restore_vanilla"),
-  bepinexConsole: (id: string) => invoke<boolean | null>("valheim_bepinex_console", { id }),
-  setBepinexConsole: (id: string, on: boolean) => invoke<void>("valheim_set_bepinex_console", { id, on }),
-  localPackages: () => invoke<LocalFolder[]>("valheim_local_packages"),
-  linkLocal: (id: string, req: { path: string; kind: LocalKind; name: string; version?: string | null; dlls?: string[] }) =>
-    invoke<InstallResult>("valheim_link_local", { id, req }),
-  syncLinked: (id: string) => invoke<{ synced: string[]; scan: Scan }>("valheim_sync_linked", { id }),
-  inspectFile: (path: string) => invoke<Inspection>("valheim_inspect_file", { path }),
-  installFile: (id: string, path: string) => invoke<InstallResult>("valheim_install_file", { id, path }),
-  adopt: (id: string, key: string) => invoke<Scan>("valheim_adopt", { id, key }),
-  testSource: (base: string, community: string) => invoke<SourceTest>("valheim_test_source", { base, community }),
-  sourceLinkInfo: (link: string) => invoke<SourceLinkInfo>("valheim_source_link_info", { link }),
-  otherProfiles: () => invoke<OtherProfile[]>("valheim_other_profiles"),
-  importFolder: (path: string, name: string) => invoke<ProfileView>("valheim_import_folder", { path, name }),
-  importR2z: (path: string, name: string) => invoke<Imported>("valheim_import_r2z", { path, name }),
-  importCode: (code: string, name: string) => invoke<Imported>("valheim_import_code", { code, name }),
-  exportR2z: (id: string, path: string) => invoke<number>("valheim_export_r2z", { id, path }),
-  nexusSearch: (text: string, sort: string, offset: number, adult: boolean) => invoke<NexusPage>("valheim_nexus_search", { text, sort, offset, adult }),
-  nexusOpenDownload: (modId: number, fileId: number) => invoke<void>("valheim_nexus_open_download", { modId, fileId }),
-  nexusLinkInfo: (link: string) => invoke<LinkInfo>("valheim_nexus_link_info", { link }),
-  nexusInstall: (id: string, modId: number, fileId: number, link?: string | null) => invoke<InstallResult>("valheim_nexus_install", { id, modId, fileId, link }),
-};
+/** The commands of a BepInEx game. */
+export function bepApi(game: GameId) {
+  return {
+    init: () => invoke<BepInit>("bepinex_init", { game }),
+    refreshSources: (force: boolean) => invoke<SourceStatus[]>("bepinex_refresh_sources", { game, force }),
+    saveSettings: (settings: BepSettings) => invoke<BepEnv>("bepinex_save_settings", { game, settings }),
+    updateProfile: (id: string, launch: LaunchOptions, notes: string) => invoke<BepProfile>("bepinex_update_profile", { game, id, launch, notes }),
+    installLoader: (id: string) => invoke<InstallResult>("bepinex_install_loader", { game, id }),
+    search: (id: string, query: Query) => invoke<Page>("bepinex_search", { game, id, query }),
+    localReadme: (id: string, key: string, kind: "readme" | "changelog") => invoke<string | null>("bepinex_local_readme", { game, id, key, kind }),
+    cleanCache: () => invoke<[number, number]>("bepinex_clean_cache", { game }),
+    launchCommand: (id: string, vanilla: boolean, own?: LaunchOptions | null, defaults?: LaunchOptions | null) =>
+      invoke<string>("bepinex_launch_command", { game, id, vanilla, own, defaults }),
+    getProfile: (id: string) => invoke<BepProfile>("bepinex_get_profile", { game, id }),
+    restoreVanilla: () => invoke<string[]>("bepinex_restore_vanilla", { game }),
+    bepinexConsole: (id: string) => invoke<boolean | null>("bepinex_console", { game, id }),
+    setBepinexConsole: (id: string, on: boolean) => invoke<void>("bepinex_set_console", { game, id, on }),
+    localPackages: () => invoke<LocalFolder[]>("bepinex_local_packages", { game }),
+    linkLocal: (id: string, req: { path: string; kind: LocalKind; name: string; version?: string | null; dlls?: string[] }) =>
+      invoke<InstallResult>("bepinex_link_local", { game, id, req }),
+    syncLinked: (id: string) => invoke<{ synced: string[]; scan: Scan }>("bepinex_sync_linked", { game, id }),
+    inspectFile: (path: string) => invoke<Inspection>("bepinex_inspect_file", { game, path }),
+    installFile: (id: string, path: string) => invoke<InstallResult>("bepinex_install_file", { game, id, path }),
+    adopt: (id: string, key: string) => invoke<Scan>("bepinex_adopt", { game, id, key }),
+    testSource: (base: string, community: string) => invoke<SourceTest>("bepinex_test_source", { base, community }),
+    sourceLinkInfo: (link: string) => invoke<SourceLinkInfo>("bepinex_source_link_info", { game, link }),
+    otherProfiles: () => invoke<OtherProfile[]>("bepinex_other_profiles", { game }),
+    importFolder: (path: string, name: string) => invoke<ProfileView>("bepinex_import_folder", { game, path, name }),
+    importR2z: (path: string, name: string) => invoke<Imported>("bepinex_import_r2z", { game, path, name }),
+    importCode: (code: string, name: string) => invoke<Imported>("bepinex_import_code", { game, code, name }),
+    exportR2z: (id: string, path: string) => invoke<number>("bepinex_export_r2z", { game, id, path }),
+    nexusSearch: (text: string, sort: string, offset: number, adult: boolean) => invoke<NexusPage>("nexus_search", { game, text, sort, offset, adult }),
+    nexusOpenDownload: (modId: number, fileId: number) => invoke<void>("nexus_open_download", { game, modId, fileId }),
+    nexusLinkInfo: (link: string) => invoke<LinkInfo>("bepinex_nexus_link_info", { game, link }),
+    nexusInstall: (id: string, modId: number, fileId: number, link?: string | null) => invoke<InstallResult>("bepinex_nexus_install", { game, id, modId, fileId, link }),
+  };
+}
+
+export type BepApi = ReturnType<typeof bepApi>;
+
+/** The BepInEx packs of each game's community, as `install::LOADERS` lists them. */
+const LOADERS = ["denikson-bepinexpack_valheim", "1f31a-bepinex_valheim_full", "bepinex-bepinexpack_v_rising"];
+
+export function isLoader(fullName: string): boolean {
+  return LOADERS.includes(fullName.toLowerCase());
+}
 
 export function nexusOf(m: ModRow): { modId: number; fileId: number } | null {
   return m.fetch?.source === "nexus" ? { modId: Number(m.fetch.id), fileId: Number(m.fetch.version) } : null;

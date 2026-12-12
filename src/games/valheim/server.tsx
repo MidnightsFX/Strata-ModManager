@@ -1,8 +1,22 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Gamepad2 } from "lucide-react";
 import type { ServerUi } from "../registry";
-import { useValheim } from "./store";
-import type { ValheimServerOptions } from "./api";
+import type { Bep } from "../../bepinex/store";
+
+interface ValheimServerOptions {
+  name: string;
+  port: number;
+  world: string;
+  password: string;
+  public: boolean;
+  crossplay: boolean;
+  saveDir: string;
+  preset: string;
+  modifiers: Record<string, string>;
+  saveInterval: number;
+  backups: number;
+  extraArgs: string;
+}
 
 const PRESETS = ["", "Normal", "Casual", "Easy", "Hard", "Hardcore", "Immersive", "Hammer"];
 /** The world modifiers and the settings the game's own world menu offers for each. */
@@ -92,14 +106,16 @@ const Options: ServerUi["Options"] = ({ options, set }) => {
   );
 };
 
-// No modpack update check before joining: the game has to match the mods the server already runs.
-function Running({ busy, profile }: { busy: boolean; profile: string }) {
-  const v = useValheim();
-  return (
-    <button className="btn" disabled={busy || !v.env?.exe} onClick={() => v.launch(false, profile)} title="Start the game with the server's profile and join the server">
-      <Gamepad2 size={14} /> Join from the game
-    </button>
-  );
-}
+export function valheimServerUi(b: Bep): ServerUi {
+  // No modpack update check before joining: the game has to match the mods the server already runs.
+  function Running({ busy, profile }: { busy: boolean; profile: string }) {
+    const v = b.useGame();
+    return (
+      <button className="btn" disabled={busy || !v.env?.exe} onClick={() => v.launch(false, profile)} title="Start the game with the server's profile and join the server">
+        <Gamepad2 size={14} /> Join from the game
+      </button>
+    );
+  }
 
-export const serverUi: ServerUi = { name: "Valheim Dedicated Server", Options, Running };
+  return { name: "Valheim Dedicated Server", Options, Running };
+}

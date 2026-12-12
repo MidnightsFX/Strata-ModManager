@@ -4,8 +4,9 @@
 use crate::common::import::OtherProfile;
 use crate::files::{is_disabled_name, rel, walk};
 use super::install::{is_loader, SUBDIR_ROUTES};
-use super::profile::{self, InstalledMod, VProfile};
+use super::profile::{self, InstalledMod, Profile};
 use super::scan::read_manifest;
+use super::Def;
 use crate::sources::index::Index;
 use crate::util::{Ctx, Res};
 use base64::Engine;
@@ -16,24 +17,24 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Where Gale and r2modman keep their Valheim profiles on this machine.
-pub fn manager_roots() -> Vec<(&'static str, PathBuf)> {
+/// Where Gale and r2modman keep the game's profiles on this machine.
+pub fn manager_roots(def: &Def) -> Vec<(&'static str, PathBuf)> {
     let mut roots = Vec::new();
     #[cfg(windows)]
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        roots.push(("Gale", appdata.join("com.kesomannen.gale").join("valheim").join("profiles")));
-        roots.push(("r2modman", appdata.join("r2modmanPlus-local").join("Valheim").join("profiles")));
+        roots.push(("Gale", appdata.join("com.kesomannen.gale").join(def.community()).join("profiles")));
+        roots.push(("r2modman", appdata.join("r2modmanPlus-local").join(def.r2modman).join("profiles")));
     }
     #[cfg(not(windows))]
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        roots.push(("Gale", home.join(".local/share/com.kesomannen.gale/valheim/profiles")));
-        roots.push(("r2modman", home.join(".config/r2modmanPlus-local/Valheim/profiles")));
+        roots.push(("Gale", home.join(".local/share/com.kesomannen.gale").join(def.community()).join("profiles")));
+        roots.push(("r2modman", home.join(".config/r2modmanPlus-local").join(def.r2modman).join("profiles")));
     }
     roots
 }
 
-pub fn other_profiles() -> Vec<OtherProfile> {
-    other_profiles_in(&manager_roots())
+pub fn other_profiles(def: &Def) -> Vec<OtherProfile> {
+    other_profiles_in(&manager_roots(def))
 }
 
 /// The profile folders (those with a `BepInEx` folder) under each manager's root.
@@ -104,7 +105,7 @@ pub fn free_name(data: &Path, name: &str, manager: &str) -> String {
 }
 
 /// The profile the app makes on its first start, still unused: worth replacing by imports.
-pub fn is_untouched_starter(data: &Path, p: &VProfile) -> bool {
+pub fn is_untouched_starter(data: &Path, p: &Profile) -> bool {
     p.mods.is_empty() && p.header.last_launched.is_none() && p.header.imported_from.is_none() && profile::path(data, &p.header.id).is_ok_and(|d| walk(&d).len() <= 1)
 }
 
@@ -164,7 +165,7 @@ fn source_of(indexes: &[Arc<Index>], full_name: &str) -> Option<(String, String)
 /// Copies another manager's profile folder into a new profile and works out which of its
 /// folders are source packages, so they can be updated. Everything else stays as unmanaged
 /// mods. The original is not changed.
-pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]) -> Res<VProfile> {
+pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]) -> Res<Profile> {
     if !src.join("BepInEx").is_dir() {
         return Err(format!("{} is not a BepInEx profile.", src.display()));
     }
@@ -289,7 +290,7 @@ pub fn write_configs(dir: &Path, files: &[(String, Vec<u8>)]) -> Res<usize> {
 
 /// An `.r2z` of a profile: its source packages (local and Nexus mods have no place in it) and
 /// its config files.
-pub fn write_r2z(p: &VProfile, dir: &Path, to: &Path) -> Res<usize> {
+pub fn write_r2z(p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
     let mods: Vec<R2xMod> = p
         .mods
         .iter()

@@ -1,5 +1,5 @@
 //! Where a package's files go in a profile: the Thunderstore install rules r2modman and Gale
-//! use for Valheim, so profiles stay interchangeable with theirs.
+//! use for BepInEx games, so profiles stay interchangeable with theirs.
 //!
 //! A mod owns the folder `BepInEx/<route>/<Owner-Name>/` of every route it puts files in, so
 //! removing or disabling it also covers files it wrote there at runtime. Config files are
@@ -13,12 +13,14 @@ use crate::util::{Ctx, Res};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Packages that are BepInEx itself.
-pub const LOADERS: [&str; 2] = ["denikson-BepInExPack_Valheim", "1F31A-BepInEx_Valheim_Full"];
-pub const LOADER: &str = LOADERS[0];
+/// Packages that are BepInEx itself, in each game's Thunderstore community.
+pub const LOADERS: [&str; 3] = ["denikson-BepInExPack_Valheim", "1F31A-BepInEx_Valheim_Full", "BepInEx-BepInExPack_V_Rising"];
 
-/// Routes whose files go into a folder named after the package.
+/// Routes whose files go into a folder named after the package. `SlimVML` is Valheim's.
 pub const SUBDIR_ROUTES: [&str; 5] = ["plugins", "patchers", "core", "monomod", "SlimVML"];
+
+/// Where BepInEx and its mods keep their settings files, in a profile.
+pub const CONFIG_DIR: &str = "BepInEx/config/";
 
 /// Files at a package's root that describe it rather than belong to the mod loader.
 const PACKAGE_META: [&str; 4] = ["manifest.json", "icon.png", "readme.md", "changelog.md"];
@@ -56,7 +58,7 @@ pub fn route(rel_path: &str, full_name: &str) -> Dest {
 }
 
 /// The mod loader's files and where each goes: the contents of the package's folder that holds
-/// `BepInEx/core` (`BepInExPack_Valheim/`) are copied into the profile's root.
+/// `BepInEx/core` (such as `BepInExPack_Valheim/`) are copied into the profile's root.
 pub fn loader_files(files: &[String]) -> Vec<(String, String)> {
     let prefix = files
         .iter()
@@ -176,13 +178,13 @@ pub fn set_enabled(profile_dir: &Path, m: &InstalledMod, enabled: bool) -> Res<(
     set_files_enabled(&files, enabled)
 }
 
-/// Whether a profile has a working BepInEx (by its files, so profiles copied from other
-/// managers count too).
 /// The loader as the dependency resolver sees it, present or not.
 pub fn loader(present: bool) -> Loader<'static> {
     Loader { names: &LOADERS, present }
 }
 
+/// Whether a profile has a working BepInEx (by its files, so profiles copied from other
+/// managers count too).
 pub fn loader_present(profile_dir: &Path) -> bool {
     let core = super::game::preloader(profile_dir).is_file();
     let doorstop = if cfg!(windows) { profile_dir.join("winhttp.dll").is_file() } else { true };
@@ -258,7 +260,7 @@ mod tests {
         mk(&pkg, &["manifest.json", "icon.png", "plugins/Mod.dll", "plugins/data/a.json", "config/mod.cfg", "patchers/P.dll"]);
         mk(&loader, &["manifest.json", "BepInExPack_Valheim/winhttp.dll", "BepInExPack_Valheim/doorstop_config.ini", "BepInExPack_Valheim/BepInEx/core/BepInEx.Preloader.dll", "BepInExPack_Valheim/BepInEx/config/BepInEx.cfg", "BepInExPack_Valheim/doorstop_libs/x.so"]);
 
-        let lf = install(&loader, &prof, LOADER).unwrap();
+        let lf = install(&loader, &prof, LOADERS[0]).unwrap();
         assert!(loader_present(&prof));
         assert!(!lf.contains(&"BepInEx/config/BepInEx.cfg".to_string()));
         assert!(prof.join("BepInEx/config/BepInEx.cfg").is_file());
@@ -286,7 +288,7 @@ mod tests {
         assert!(!prof.join("BepInEx/patchers/Owner-Mod").exists());
         assert!(prof.join("BepInEx/config/mod.cfg").is_file());
 
-        let l = installed(LOADER, lf);
+        let l = installed(LOADERS[0], lf);
         assert!(set_enabled(&prof, &l, false).is_err());
         uninstall(&prof, &l).unwrap();
         assert!(!loader_present(&prof));

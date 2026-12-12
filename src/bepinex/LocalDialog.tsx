@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderPlus, Link2, Loader2, RefreshCw, X } from "lucide-react";
-import { errorText } from "../../api";
-import { timeAgo } from "../../format";
-import { useShell } from "../../shell/store";
-import { Modal } from "../../components/ui";
-import { useValheim, useValheimMods } from "./store";
-import { vh, type LocalFolder, type LocalPackage } from "./api";
-import { ModIcon } from "../../components/parts";
+import { errorText } from "../api";
+import { timeAgo } from "../format";
+import { useShell } from "../shell/store";
+import { Modal } from "../components/ui";
+import type { Bep } from "./store";
+import type { LocalFolder, LocalPackage } from "./api";
+import { ModIcon } from "../components/parts";
 
 /** Folders of locally built mods, and linking their packages into the profile. */
-export function LocalDialog({ onClose }: { onClose: () => void }) {
-  const v = useValheim();
-  const mods = useValheimMods();
+export function LocalDialog({ b, onClose }: { b: Bep; onClose: () => void }) {
+  const v = b.useGame();
+  const mods = b.useMods();
+  const vh = b.api;
   const shell = useShell();
   const [folders, setFolders] = useState<LocalFolder[] | null>(null);
   const [error, setError] = useState<string | null>(null);

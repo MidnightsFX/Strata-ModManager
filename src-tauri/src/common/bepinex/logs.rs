@@ -1,6 +1,6 @@
 //! What a profile's BepInEx log says went wrong. BepInEx writes `LogOutput.log` into the profile's
 //! own BepInEx folder for the game and the dedicated server alike, with Unity's messages in it
-//! (BepInExPack Valheim turns `WriteUnityLog` on), and starts it afresh on each run.
+//! (the BepInEx packs turn `WriteUnityLog` on), and starts it afresh on each run.
 
 use crate::common::trouble::{self, excerpt, short, Blame, Finding, LogFile};
 use crate::common::Severity;
@@ -28,15 +28,16 @@ const LEVELS: &[&str] = &["Fatal", "Error", "Warning", "Message", "Info", "Debug
 /// Log sources that are no plugin.
 const NOT_PLUGINS: &[&str] = &["Unity Log", "BepInEx", "HarmonyX", "Harmony", "Preloader", "Console", "MonoMod", "Stderr", "Stdout"];
 
-/// Namespaces of the game, Unity and the libraries everything uses: no mod is to blame for being
-/// on the stack.
+/// Namespaces of the games (Valheim's, then V Rising's), Unity and the libraries everything uses:
+/// no mod is to blame for being on the stack.
 const FRAMEWORK: &[&str] = &[
     "System", "UnityEngine", "Unity", "Mono", "MonoMod", "HarmonyLib", "Harmony", "BepInEx", "Microsoft", "TMPro", "Steamworks", "Newtonsoft", "YamlDotNet", "Valheim",
-    "SoftReferenceableAssets", "GUIFramework", "Splatform", "PlatformTools", "UserManagement", "Fishlabs",
+    "SoftReferenceableAssets", "GUIFramework", "Splatform", "PlatformTools", "UserManagement", "Fishlabs", "ProjectM", "Stunlock", "Il2CppInterop", "Il2CppSystem",
 ];
 
-/// Libraries other mods call into: an error under them is most likely the caller's.
-const LIBRARIES: &[&str] = &["Jotunn", "ServerSync", "ItemManager", "PieceManager", "CreatureManager", "LocalizationManager", "SkillManager"];
+/// Libraries other mods call into (Valheim's, then V Rising's): an error under them is most
+/// likely the caller's.
+const LIBRARIES: &[&str] = &["Jotunn", "ServerSync", "ItemManager", "PieceManager", "CreatureManager", "LocalizationManager", "SkillManager", "VampireCommandFramework", "Bloodstone"];
 
 struct Entry<'a> {
     /// Index of its first line.

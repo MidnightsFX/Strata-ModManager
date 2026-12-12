@@ -16,6 +16,7 @@ import { minecraft } from "./minecraft";
 import { rimworld } from "./rimworld";
 import { skyrim, skyrimse } from "./skyrim";
 import { valheim } from "./valheim";
+import { vrising } from "./vrising";
 
 export interface Page {
   id: string;
@@ -247,7 +248,7 @@ export interface GameUi {
   reload?: () => Promise<void>;
 }
 
-export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim, grounded2];
+export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim, grounded2, vrising];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];

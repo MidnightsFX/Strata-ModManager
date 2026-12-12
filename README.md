@@ -3,9 +3,9 @@
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings, a RimWorld load order, Skyrim mods from Nexus Mods and Minecraft mods from Modrinth](docs/images/preview.gif)
 
 A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft**, **Skyrim** (Special Edition and
-the original) and **Grounded 2**, on Windows and Linux.
+the original), **Grounded 2** and **V Rising**, on Windows and Linux.
 
-More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [Modpacks](docs/modpacks.md) ·
+More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [V Rising](docs/vrising.md) · [Modpacks](docs/modpacks.md) ·
 [Safety and stored files](docs/data.md) · [Development](docs/development.md)
 
 ## Install and get started
@@ -14,7 +14,7 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    - **Windows:** run `strata_<version>_x64-setup.exe`. It isn't code-signed yet, so SmartScreen may ask you to
      confirm (**More info → Run anyway**).
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
-     `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim with a profile and
+     `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim or V Rising with a profile and
      Steam subscriptions are Windows-only for now.
    Strata looks for new versions itself: when one is out, an **Update** button at the top right of
    the window shows what changed, installs it and restarts. Copies of 0.4.0 and older need the new
@@ -36,6 +36,8 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    plugins on **Plugins** (**Auto-sort** uses LOOT once it is set up in **Settings**), **Save**, then **Launch**.
 9. **Grounded 2:** find mods in **Browse** (Nexus Mods) or **Install from file**, get UE4SS when a mod needs it, then
    **Launch Grounded 2**.
+10. **V Rising:** as for Valheim, pick or create a profile, find mods in **Browse**, click **Install**, then
+    **Launch V Rising**; the **Server** page runs its server with a profile's mods.
 
 ## Modpacks
 
@@ -46,13 +48,13 @@ choose **Publish as a modpack…** in its menu on **Profiles**. See [Modpacks](d
 
 ## Add a custom mod source
 
-Strata can read Valheim mods from any server with Thunderstore's package API, such as a
+Strata can read Valheim and V Rising mods from any server with Thunderstore's package API, such as a
 [Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host) server. To run your own, follow its
 [install steps](https://github.com/MidnightsFX/Strata-Mod-Host#install).
 
 - **From the server's site:** click **Add to Strata Modmanager**, then confirm in Strata.
 - **By hand:** in **Settings → Mod sources**, click **Add a source…**, enter a name, the address
-  (`https://mods.example.com`) and the community (`valheim`), click **Check and add**, then **Save** in the bar at the bottom.
+  (`https://mods.example.com`) and the community (`valheim` or `v-rising`), click **Check and add**, then **Save** in the bar at the bottom.
 
-The source then shows up in **Browse** beside Thunderstore and Hexium. Plain `http://` works only for a server on the
+The source then shows up in **Browse** beside Thunderstore (and Hexium for Valheim). Plain `http://` works only for a server on the
 same machine.

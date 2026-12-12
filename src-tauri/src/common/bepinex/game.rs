@@ -1,7 +1,8 @@
-//! Where Valheim and its dedicated server live, and the command lines that start them with a
-//! profile's BepInEx.
+//! Where a BepInEx game and its dedicated server live, and the command lines that start them
+//! with a profile's BepInEx.
 
-use super::settings::VSettings;
+use super::settings::Settings;
+use super::Def;
 use crate::steam::library;
 use crate::util::{split_args, Res};
 use serde::{Deserialize, Serialize};
@@ -9,24 +10,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 pub use crate::common::process::LaunchPlan;
 
-pub const APP_ID: u32 = 892970;
-pub const SERVER_APP_ID: u32 = 896660;
-/// Valheim on Nexus Mods.
-pub const NEXUS_DOMAIN: &str = "valheim";
-pub const NEXUS_GAME_ID: u64 = 3667;
-
-#[cfg(windows)]
-pub const EXE: &str = "valheim.exe";
-#[cfg(not(windows))]
-pub const EXE: &str = "valheim.x86_64";
-#[cfg(windows)]
-pub const SERVER_EXE: &str = "valheim_server.exe";
-#[cfg(not(windows))]
-pub const SERVER_EXE: &str = "valheim_server.x86_64";
-
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct VEnv {
+pub struct Env {
     pub steam_root: Option<String>,
     pub game_dir: Option<String>,
     pub exe: Option<String>,
@@ -40,20 +26,22 @@ fn configured(dir: &Option<String>) -> Option<PathBuf> {
     dir.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
-pub fn detect(s: &VSettings) -> VEnv {
-    let mut env = VEnv { steam_root: library::steam_root().map(|p| p.display().to_string()), ..Default::default() };
-    let game = configured(&s.game_dir).or_else(|| library::find_app(APP_ID, "Valheim").map(|a| a.install_dir));
+pub fn detect(def: &Def, s: &Settings) -> Env {
+    let mut env = Env { steam_root: library::steam_root().map(|p| p.display().to_string()), ..Default::default() };
+    let game = configured(&s.game_dir).or_else(|| library::find_app(def.app_id, def.folder).map(|a| a.install_dir));
     match game {
-        Some(dir) if dir.join(EXE).is_file() => {
-            env.exe = Some(dir.join(EXE).display().to_string());
+        Some(dir) if dir.join(def.exe).is_file() => {
+            env.exe = Some(dir.join(def.exe).display().to_string());
             env.game_dir = Some(dir.display().to_string());
         }
-        Some(dir) => env.problems.push(format!("{} has no {EXE}. Check the game folder in Settings.", dir.display())),
-        None => env.problems.push("Valheim was not found. Set its folder in Settings.".into()),
+        Some(dir) => env.problems.push(format!("{} has no {}. Check the game folder in Settings.", dir.display(), def.exe)),
+        None => env.problems.push(format!("{} was not found. Set its folder in Settings.", def.name())),
     }
-    let server = configured(&s.server_dir).or_else(|| library::find_app(SERVER_APP_ID, "Valheim dedicated server").map(|a| a.install_dir));
-    if let Some(dir) = server.filter(|d| d.join(SERVER_EXE).is_file()) {
-        env.server_exe = Some(dir.join(SERVER_EXE).display().to_string());
+    let Some(sd) = &def.server else { return env };
+    let bundled = || Some(PathBuf::from(env.game_dir.as_ref()?).join(sd.bundled?));
+    let server = configured(&s.server_dir).or_else(|| library::find_app(sd.app_id, sd.folder).map(|a| a.install_dir)).or_else(bundled);
+    if let Some(dir) = server.filter(|d| d.join(sd.exe).is_file()) {
+        env.server_exe = Some(dir.join(sd.exe).display().to_string());
         env.server_dir = Some(dir.display().to_string());
     }
     env
@@ -137,7 +125,7 @@ impl LaunchOptions {
         self.mode.unwrap_or(LaunchMode::Direct)
     }
 
-    /// The game's own arguments (Valheim's and Unity's).
+    /// The game's own arguments (Unity's, and joining a server for a game that can).
     pub fn args(&self) -> Vec<String> {
         let mut a: Vec<String> = Vec::new();
         let mut push = |v: &[&str]| a.extend(v.iter().map(|s| s.to_string()));
@@ -191,32 +179,41 @@ pub fn doorstop_major(profile_dir: &Path) -> u32 {
     }
 }
 
+/// What Doorstop starts in each BepInEx build: BepInEx 5, then BepInEx 6 for IL2CPP games and
+/// for Mono games.
+const PRELOADERS: [&str; 3] = ["BepInEx.Preloader.dll", "BepInEx.Unity.IL2CPP.dll", "BepInEx.Unity.Mono.Preloader.dll"];
+
 /// The preloader a profile's BepInEx starts from.
 pub fn preloader(profile_dir: &Path) -> PathBuf {
-    profile_dir.join("BepInEx").join("core").join("BepInEx.Preloader.dll")
+    let core = profile_dir.join("BepInEx").join("core");
+    PRELOADERS.iter().map(|p| core.join(p)).find(|p| p.is_file()).unwrap_or_else(|| core.join(PRELOADERS[0]))
 }
 
-/// Doorstop's command-line switches: load BepInEx from `preloader`, or (None) do not load it.
-pub fn doorstop_args(major: u32, preloader: Option<&Path>) -> Vec<String> {
+/// Doorstop's command-line switches: load BepInEx from `profile_dir`, or (None) do not load it.
+/// BepInEx for IL2CPP games runs on the .NET runtime in the profile's `dotnet` folder.
+pub fn doorstop_args(major: u32, profile_dir: Option<&Path>) -> Vec<String> {
     let (enable, target) = if major >= 4 {
         ("--doorstop-enabled", "--doorstop-target-assembly")
     } else {
         ("--doorstop-enable", "--doorstop-target")
     };
-    match preloader {
-        Some(p) => vec![enable.into(), "true".into(), target.into(), p.display().to_string()],
-        None => vec![enable.into(), "false".into()],
+    let Some(dir) = profile_dir else { return vec![enable.into(), "false".into()] };
+    let mut args = vec![enable.into(), "true".into(), target.into(), preloader(dir).display().to_string()];
+    let dotnet = dir.join("dotnet");
+    if major >= 4 && dotnet.join("coreclr.dll").is_file() {
+        args.extend(["--doorstop-clr-corlib-dir".into(), dotnet.display().to_string(), "--doorstop-clr-runtime-coreclr-path".into(), dotnet.join("coreclr.dll").display().to_string()]);
     }
+    args
 }
 
 impl LaunchPlan {
     /// Starts the game through Steam (`mode` Steam) or directly.
-    pub fn client(mode: LaunchMode, steam_root: Option<&Path>, game_dir: &Path, doorstop: Vec<String>, args: Vec<String>) -> Res<LaunchPlan> {
+    pub fn client(def: &Def, mode: LaunchMode, steam_root: Option<&Path>, game_dir: &Path, doorstop: Vec<String>, args: Vec<String>) -> Res<LaunchPlan> {
         match mode {
             LaunchMode::Steam => {
                 let root = steam_root.ok_or("Steam was not found, so the game can only be started directly (Launch options → Mode).")?;
                 let steam = root.join(if cfg!(windows) { "steam.exe" } else { "steam" });
-                let mut all = vec!["-applaunch".to_string(), APP_ID.to_string()];
+                let mut all = vec!["-applaunch".to_string(), def.app_id.to_string()];
                 all.extend(doorstop);
                 all.extend(args);
                 Ok(LaunchPlan { program: steam, args: all, cwd: root.to_path_buf(), env: vec![] })
@@ -225,11 +222,11 @@ impl LaunchPlan {
                 let mut all = doorstop;
                 all.extend(args);
                 Ok(LaunchPlan {
-                    program: game_dir.join(EXE),
+                    program: game_dir.join(def.exe),
                     args: all,
                     cwd: game_dir.to_path_buf(),
                     // Without it, the game restarts itself through Steam and loses the arguments.
-                    env: vec![("SteamAppId".into(), APP_ID.to_string())],
+                    env: vec![("SteamAppId".into(), def.app_id.to_string())],
                 })
             }
         }
@@ -241,12 +238,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn doorstop_switches_match_each_version() {
-        let p = Path::new(r"C:\p\BepInEx\core\BepInEx.Preloader.dll");
-        assert_eq!(doorstop_args(4, Some(p)), ["--doorstop-enabled", "true", "--doorstop-target-assembly", r"C:\p\BepInEx\core\BepInEx.Preloader.dll"]);
-        assert_eq!(doorstop_args(3, Some(p)), ["--doorstop-enable", "true", "--doorstop-target", r"C:\p\BepInEx\core\BepInEx.Preloader.dll"]);
+    fn doorstop_switches_match_each_version_and_build() {
+        let root = std::env::temp_dir().join(format!("strata-doorstop-args-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (mono, il2cpp) = (root.join("mono"), root.join("il2cpp"));
+        for f in [mono.join("BepInEx/core/BepInEx.Preloader.dll"), il2cpp.join("BepInEx/core/BepInEx.Unity.IL2CPP.dll"), il2cpp.join("dotnet/coreclr.dll")] {
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "x").unwrap();
+        }
+        let s = |p: PathBuf| p.display().to_string();
+        let pre = s(mono.join("BepInEx").join("core").join("BepInEx.Preloader.dll"));
+        assert_eq!(doorstop_args(4, Some(&mono)), ["--doorstop-enabled", "true", "--doorstop-target-assembly", &pre]);
+        assert_eq!(doorstop_args(3, Some(&mono)), ["--doorstop-enable", "true", "--doorstop-target", &pre]);
         assert_eq!(doorstop_args(4, None), ["--doorstop-enabled", "false"]);
         assert_eq!(doorstop_args(3, None), ["--doorstop-enable", "false"]);
+        let dotnet = il2cpp.join("dotnet");
+        assert_eq!(
+            doorstop_args(4, Some(&il2cpp)),
+            [
+                "--doorstop-enabled".to_string(),
+                "true".into(),
+                "--doorstop-target-assembly".into(),
+                s(il2cpp.join("BepInEx").join("core").join("BepInEx.Unity.IL2CPP.dll")),
+                "--doorstop-clr-corlib-dir".into(),
+                s(dotnet.clone()),
+                "--doorstop-clr-runtime-coreclr-path".into(),
+                s(dotnet.join("coreclr.dll")),
+            ]
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -281,13 +301,14 @@ mod tests {
 
     #[test]
     fn steam_and_direct_plans() {
-        let ds = doorstop_args(4, Some(Path::new(r"C:\p\pre.dll")));
-        let plan = LaunchPlan::client(LaunchMode::Steam, Some(Path::new(r"C:\Steam")), Path::new(r"C:\G"), ds.clone(), vec!["-console".into()]).unwrap();
+        let def = &crate::games::valheim::BEP;
+        let ds = doorstop_args(4, Some(Path::new(r"C:\p")));
+        let plan = LaunchPlan::client(def, LaunchMode::Steam, Some(Path::new(r"C:\Steam")), Path::new(r"C:\G"), ds.clone(), vec!["-console".into()]).unwrap();
         assert_eq!(plan.args[..2], ["-applaunch", "892970"]);
         assert_eq!(plan.args.last().unwrap(), "-console");
-        let plan = LaunchPlan::client(LaunchMode::Direct, None, Path::new(r"C:\G"), ds, vec![]).unwrap();
-        assert!(plan.program.ends_with(EXE));
+        let plan = LaunchPlan::client(def, LaunchMode::Direct, None, Path::new(r"C:\G"), ds, vec![]).unwrap();
+        assert!(plan.program.ends_with(def.exe));
         assert_eq!(plan.env, [("SteamAppId".to_string(), "892970".to_string())]);
-        assert!(LaunchPlan::client(LaunchMode::Steam, None, Path::new(r"C:\G"), vec![], vec![]).is_err());
+        assert!(LaunchPlan::client(def, LaunchMode::Steam, None, Path::new(r"C:\G"), vec![], vec![]).is_err());
     }
 }

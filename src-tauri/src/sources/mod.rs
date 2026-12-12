@@ -207,23 +207,28 @@ pub struct SourceConfig {
 pub const THUNDERSTORE: &str = "thunderstore";
 pub const HEXIUM: &str = "hexium";
 
-/// The sources every game of a Thunderstore community has.
+/// The communities Hexium mirrors.
+const HEXIUM_COMMUNITIES: [&str; 1] = ["valheim"];
+
+/// The sources every game of a Thunderstore community has: Thunderstore, and Hexium where it
+/// mirrors the community.
 pub fn builtin(community: &str) -> Vec<SourceConfig> {
-    vec![
-        SourceConfig {
-            id: THUNDERSTORE.into(),
-            name: "Thunderstore".into(),
-            listing_url: format!("https://thunderstore.io/c/{community}/api/v1/package-listing-index/"),
-            api_base: "https://thunderstore.io".into(),
-        },
+    let mut all = vec![SourceConfig {
+        id: THUNDERSTORE.into(),
+        name: "Thunderstore".into(),
+        listing_url: format!("https://thunderstore.io/c/{community}/api/v1/package-listing-index/"),
+        api_base: "https://thunderstore.io".into(),
+    }];
+    if HEXIUM_COMMUNITIES.contains(&community) {
         // Hexium's /c/<community>/ listing is not filtered by community; its subdomain is.
-        SourceConfig {
+        all.push(SourceConfig {
             id: HEXIUM.into(),
             name: "Hexium".into(),
             listing_url: format!("https://{community}.hexium.gg/api/v1/package-listing-index/"),
             api_base: "https://hexium.gg".into(),
-        },
-    ]
+        });
+    }
+    all
 }
 
 /// A Thunderstore community id, such as `valheim`.

@@ -1,8 +1,7 @@
-//! Valheim profiles. A profile is a folder that is a complete BepInEx install
+//! Profiles of a BepInEx game. A profile is a folder that is a complete BepInEx install
 //! (`BepInEx/`, `winhttp.dll`, ...) plus `profile.json`, which lists the mods the app installed.
 
 use super::game::LaunchOptions;
-use super::server::ServerOptions;
 use crate::common::mods::{ModRef, NEXUS};
 use crate::common::profiles::{self as store, ProfileFile, ProfileHeader};
 use crate::util::{Ctx, Res};
@@ -53,6 +52,19 @@ pub struct InstalledMod {
 }
 
 impl InstalledMod {
+    /// Its key in a modpack.
+    pub fn pack_key(&self) -> String {
+        match &self.nexus {
+            Some(n) => format!("nexus:{}", n.mod_id),
+            None => self.full_name.to_lowercase(),
+        }
+    }
+
+    /// A modpack can name it: it came from a source, not a local folder or build.
+    pub fn from_source(&self) -> bool {
+        self.linked_path.is_none() && self.source != "local"
+    }
+
     /// Where it can be fetched again; none for a local mod.
     pub fn fetch(&self) -> Option<ModRef> {
         match self.source.as_str() {
@@ -65,15 +77,17 @@ impl InstalledMod {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct VProfile {
+pub struct Profile {
     #[serde(flatten)]
     pub header: ProfileHeader,
     pub mods: Vec<InstalledMod>,
     pub launch: LaunchOptions,
-    pub server: ServerOptions,
+    /// The dedicated server's options, which each game reads its own way (null until set).
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub server: serde_json::Value,
 }
 
-impl ProfileFile for VProfile {
+impl ProfileFile for Profile {
     fn header(&self) -> &ProfileHeader {
         &self.header
     }
@@ -82,7 +96,7 @@ impl ProfileFile for VProfile {
     }
 }
 
-impl VProfile {
+impl Profile {
     pub fn get(&self, full_name: &str) -> Option<&InstalledMod> {
         self.mods.iter().find(|m| m.full_name.eq_ignore_ascii_case(full_name))
     }
@@ -90,25 +104,25 @@ impl VProfile {
 
 pub use store::{delete, path};
 
-pub fn list(data: &Path) -> Vec<VProfile> {
+pub fn list(data: &Path) -> Vec<Profile> {
     store::list(data)
 }
 
-pub fn load(data: &Path, id: &str) -> Res<VProfile> {
+pub fn load(data: &Path, id: &str) -> Res<Profile> {
     store::load(data, id)
 }
 
-pub fn save(data: &Path, p: &mut VProfile) -> Res<()> {
+pub fn save(data: &Path, p: &mut Profile) -> Res<()> {
     store::save(data, p)
 }
 
 /// Makes an empty profile folder. The mod loader is installed separately.
-pub fn create(data: &Path, name: &str) -> Res<VProfile> {
-    store::create(data, name, |_: &mut VProfile, folder| fs::create_dir_all(folder.join("BepInEx")).ctx(|| "Could not create the profile folder".to_string()))
+pub fn create(data: &Path, name: &str) -> Res<Profile> {
+    store::create(data, name, |_: &mut Profile, folder| fs::create_dir_all(folder.join("BepInEx")).ctx(|| "Could not create the profile folder".to_string()))
 }
 
 /// A new profile with a copy of `from`'s folder: its mods, their configs and launch options.
-pub fn duplicate(data: &Path, from: &str, name: &str) -> Res<VProfile> {
+pub fn duplicate(data: &Path, from: &str, name: &str) -> Res<Profile> {
     let src = load(data, from)?;
     let mut p = create(data, name)?;
     let to = path(data, &p.header.id)?;

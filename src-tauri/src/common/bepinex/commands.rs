@@ -1,14 +1,15 @@
-//! Valheim commands the UI calls. File and network work runs off the UI thread.
+//! The commands of BepInEx games, each taking the game it is for. File and network work runs off
+//! the UI thread.
 
-use super::game::{self, doorstop_args, doorstop_major, preloader, LaunchMode, LaunchOptions, LaunchPlan, VEnv};
-use super::install::{self, is_loader, loader_present, LOADER};
-use super::profile::{self, InstalledMod, VProfile};
+use super::game::{self, doorstop_args, doorstop_major, LaunchMode, LaunchOptions, LaunchPlan, Env};
+use super::install::{self, is_loader, loader_present};
+use super::profile::{self, InstalledMod, Profile};
 use super::scan::{self, Issue, IssueKind, Scan, Severity};
-use crate::common::game::{source_on, LaunchRequest, Launched};
-use super::settings::VSettings;
+use crate::common::game::{source_on, GameId, Games, LaunchRequest, Launched, NexusGame};
+use super::settings::Settings;
 use super::local::{self, LocalKind};
 use super::import;
-use super::{deploy, logs, process, SourceStatus, ValheimState};
+use super::{deploy, logs, process, SourceStatus, BepState};
 use crate::common::trouble::{self, LogFile, Watch};
 use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
 use crate::common::profiles::{NewProfile, ProfileSummary};
@@ -24,35 +25,33 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_opener::OpenerExt;
+use tauri::{AppHandle, Emitter, Manager};
 
-
-pub(super) fn st(app: &AppHandle) -> State<'_, ValheimState> {
-    app.state::<ValheimState>()
+fn st<'a>(app: &'a AppHandle, game: &GameId) -> Res<&'a BepState> {
+    super::state(app, game.as_str())
 }
 
-pub(super) fn profile_dir(st: &ValheimState, id: &str) -> Res<PathBuf> {
+pub(crate) fn profile_dir(st: &BepState, id: &str) -> Res<PathBuf> {
     profile::path(&st.data_dir, id)
 }
 
-pub fn haves(p: &VProfile) -> HashMap<String, Have> {
+pub fn haves(p: &Profile) -> HashMap<String, Have> {
     p.mods.iter().map(|m| (m.full_name.to_ascii_lowercase(), Have { version: m.version.clone(), source: m.source.clone() })).collect()
 }
 
-fn summaries(st: &ValheimState) -> Vec<ProfileSummary> {
+fn summaries(st: &BepState) -> Vec<ProfileSummary> {
     crate::common::profiles::summaries(&st.data_dir, &[])
 }
 
 /// The profile's BepInEx logs, current since the game or server last started with it.
-pub(super) fn log_files(st: &ValheimState, p: &VProfile) -> Res<Vec<LogFile>> {
+pub(crate) fn log_files(st: &BepState, p: &Profile) -> Res<Vec<LogFile>> {
     let since = p.header.last_launched.max(crate::common::server::last_start(&st.data_dir, &p.header.id));
     Ok(logs::files(&profile_dir(st, &p.header.id)?, since.map(|t| t - 5)))
 }
 
 /// The scan plus what the indexes know (newer versions and deprecated packages) and what the
 /// logs say.
-pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
+pub fn scan_profile(st: &BepState, p: &Profile) -> Res<Scan> {
     let dir = profile_dir(st, &p.header.id)?;
     let mut s = scan::scan(&dir, p);
     let (logged, hidden) = trouble::issues(&st.data_dir, &log_files(st, p)?, &s.mods);
@@ -73,12 +72,12 @@ pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
         }
     }
     if s.loader.as_ref().is_some_and(|l| l.managed) {
-        if let Some(v) = p.get(LOADER).map(|m| m.version.clone()) {
-            let newer = indexes.iter().find_map(|i| i.get(LOADER)).map(|pkg| &pkg.versions[0]).filter(|l| l.key > index::version_key(&v));
+        if let Some(m) = p.mods.iter().find(|m| is_loader(&m.full_name)) {
+            let newer = indexes.iter().find_map(|i| i.get(&m.full_name)).map(|pkg| &pkg.versions[0]).filter(|l| l.key > index::version_key(&m.version));
             if let Some(l) = newer {
                 s.issues.push(Issue {
                     version: Some(l.number.to_string()),
-                    ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(LOADER), format!("BepInEx {} is out.", l.number))
+                    ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(&m.full_name), format!("BepInEx {} is out.", l.number))
                 });
             }
         }
@@ -88,17 +87,17 @@ pub fn scan_profile(st: &ValheimState, p: &VProfile) -> Res<Scan> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct VInit {
-    env: VEnv,
-    settings: VSettings,
+pub struct Init {
+    env: Env,
+    settings: Settings,
     profiles: Vec<ProfileSummary>,
-    profile: VProfile,
+    profile: Profile,
     scan: Scan,
     sources: Vec<SourceStatus>,
     data_dir: String,
 }
 
-fn allow_assets(app: &AppHandle, st: &ValheimState) {
+fn allow_assets(app: &AppHandle, st: &BepState) {
     let scope = app.asset_protocol_scope();
     let _ = scope.allow_directory(&st.data_dir, true);
     for f in &st.settings().local_folders {
@@ -107,12 +106,13 @@ fn allow_assets(app: &AppHandle, st: &ValheimState) {
 }
 
 #[tauri::command]
-pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
+pub async fn bepinex_init(app: AppHandle, game: GameId) -> Res<Init> {
+    let id = st(&app, &game)?.def.game.id;
     let a = app.clone();
     let init = blocking(move || {
-        let st = st(&a);
-        allow_assets(&a, &st);
-        let env = game::detect(&st.settings());
+        let st = st(&a, &game)?;
+        allow_assets(&a, st);
+        let env = game::detect(st.def, &st.settings());
         let all = {
             let _ops = st.lock_ops();
             let mut all = profile::list(&st.data_dir);
@@ -128,11 +128,11 @@ pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
             st.save_settings(s.clone())?;
         }
         let profile = profile::load(&st.data_dir, &active)?;
-        let scan = scan_profile(&st, &profile)?;
-        Ok(VInit {
+        let scan = scan_profile(st, &profile)?;
+        Ok(Init {
             env,
             settings: s,
-            profiles: summaries(&st),
+            profiles: summaries(st),
             profile,
             scan,
             sources: st.statuses(),
@@ -140,19 +140,25 @@ pub async fn valheim_init(app: AppHandle) -> Res<VInit> {
         })
     })
     .await?;
-    load_indexes(app, false);
+    load_indexes(app, id, false);
     Ok(init)
 }
 
-fn emit_sources(app: &AppHandle) {
-    let _ = app.emit("vh-sources", st(app).statuses());
+#[derive(Clone, Serialize)]
+struct SourcesEvent<'a> {
+    game: &'a str,
+    sources: Vec<SourceStatus>,
+}
+
+fn emit_sources(app: &AppHandle, st: &BepState) {
+    let _ = app.emit("bepinex-sources", SourcesEvent { game: st.def.game.id, sources: st.statuses() });
 }
 
 /// Loads cached indexes and refreshes the stale ones (all of them with `force`), in the
-/// background; `vh-sources` events report progress.
-fn load_indexes(app: AppHandle, force: bool) {
+/// background; `bepinex-sources` events report progress.
+fn load_indexes(app: AppHandle, game: &'static str, force: bool) {
     std::thread::spawn(move || {
-        let st = st(&app);
+        let Ok(st) = super::state(&app, game) else { return };
         st.prune_indexes();
         let sources = st.sources();
         sources.par_iter().for_each(|src| {
@@ -165,13 +171,13 @@ fn load_indexes(app: AppHandle, force: bool) {
                 s.loading = true;
                 s.error = None;
             }
-            emit_sources(&app);
+            emit_sources(&app, st);
             let mut have = st.index(&src.id);
             if have.is_none() {
                 if let Some(i) = index::load_cached(&st.data_dir, src) {
                     st.set_index(i);
                     have = st.index(&src.id);
-                    emit_sources(&app);
+                    emit_sources(&app, st);
                 }
             }
             let stale = have.as_ref().is_none_or(|i| now() - i.fetched() > index::MAX_AGE);
@@ -196,37 +202,39 @@ fn load_indexes(app: AppHandle, force: bool) {
                     s.fetched = i.fetched();
                 }
             }
-            emit_sources(&app);
+            emit_sources(&app, st);
         });
     });
 }
 
 #[tauri::command]
-pub async fn valheim_refresh_sources(app: AppHandle, force: bool) -> Res<Vec<SourceStatus>> {
-    load_indexes(app.clone(), force);
-    Ok(st(&app).statuses())
+pub async fn bepinex_refresh_sources(app: AppHandle, game: GameId, force: bool) -> Res<Vec<SourceStatus>> {
+    let st = st(&app, &game)?;
+    load_indexes(app.clone(), st.def.game.id, force);
+    Ok(st.statuses())
 }
 
 #[tauri::command]
-pub async fn valheim_save_settings(app: AppHandle, settings: VSettings) -> Res<VEnv> {
+pub async fn bepinex_save_settings(app: AppHandle, game: GameId, settings: Settings) -> Res<Env> {
+    let id = st(&app, &game)?.def.game.id;
     let a = app.clone();
     let env = blocking(move || {
-        let st = st(&a);
+        let st = st(&a, &game)?;
         let sources_changed = {
             let old = st.settings();
             old.sources != settings.sources || old.disabled_sources != settings.disabled_sources
         };
         st.save_settings(settings)?;
-        allow_assets(&a, &st);
+        allow_assets(&a, st);
         if sources_changed {
             st.prune_indexes();
         }
-        let env = game::detect(&st.settings());
+        let env = game::detect(st.def, &st.settings());
         Ok((env, sources_changed))
     })
     .await?;
     if env.1 {
-        load_indexes(app, false);
+        load_indexes(app, id, false);
     }
     Ok(env.0)
 }
@@ -234,22 +242,23 @@ pub async fn valheim_save_settings(app: AppHandle, settings: VSettings) -> Res<V
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
-    profile: VProfile,
+    profile: Profile,
     profiles: Vec<ProfileSummary>,
 }
 
-pub(super) fn view(st: &ValheimState, p: VProfile) -> Res<ProfileView> {
+pub(crate) fn view(st: &BepState, p: Profile) -> Res<ProfileView> {
     Ok(ProfileView { profiles: summaries(st), profile: p })
 }
 
-/// The newest BepInExPack: from a loaded index, or else asked of Thunderstore directly so a
-/// new profile works before the index has loaded.
-pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
+/// The newest of the game's BepInExPack: from a loaded index, or else asked of Thunderstore
+/// directly so a new profile works before the index has loaded.
+pub fn loader_item(st: &BepState) -> Res<PlanItem> {
+    let loader = st.def.loader;
     for idx in st.indexes() {
-        if let Some(p) = idx.get(LOADER) {
+        if let Some(p) = idx.get(loader) {
             let v = &p.versions[0];
             return Ok(PlanItem {
-                full_name: LOADER.into(),
+                full_name: loader.into(),
                 name: None,
                 version: v.number.to_string(),
                 source: idx.source.id.clone(),
@@ -269,9 +278,10 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
     struct Pkg {
         latest: Latest,
     }
-    let p: Pkg = crate::net::get_json("https://thunderstore.io/api/experimental/package/denikson/BepInExPack_Valheim/")?;
+    let (owner, name) = loader.split_once('-').ok_or("The BepInEx pack has no owner in its name.")?;
+    let p: Pkg = crate::net::get_json(&format!("https://thunderstore.io/api/experimental/package/{owner}/{name}/"))?;
     Ok(PlanItem {
-        full_name: LOADER.into(),
+        full_name: loader.into(),
         name: None,
         version: p.latest.version_number,
         source: crate::sources::THUNDERSTORE.into(),
@@ -284,17 +294,16 @@ pub fn loader_item(st: &ValheimState) -> Res<PlanItem> {
 
 /// A copy of `copy_of`, or else a new profile with BepInEx installed. A failed install shows
 /// on the new profile as a missing loader.
-pub fn create_profile(app: &AppHandle, req: &NewProfile) -> Res<String> {
-    let st = st(app);
+pub fn create_profile(app: &AppHandle, st: &BepState, req: &NewProfile) -> Res<String> {
     if let Some(from) = &req.copy_of {
         return Ok(profile::duplicate(&st.data_dir, from, &req.name)?.header.id);
     }
     let id = profile::create(&st.data_dir, &req.name)?.header.id;
-    install_items(app, &id, &[loader_item(&st)?])?;
+    install_items(app, st, &id, &[loader_item(st)?])?;
     Ok(id)
 }
 
-pub fn switch_profile(st: &ValheimState, id: &str) -> Res<()> {
+pub fn switch_profile(st: &BepState, id: &str) -> Res<()> {
     profile::load(&st.data_dir, id)?;
     let mut s = st.settings().clone();
     s.active_profile = Some(id.to_string());
@@ -302,9 +311,9 @@ pub fn switch_profile(st: &ValheimState, id: &str) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOptions, notes: String) -> Res<VProfile> {
+pub async fn bepinex_update_profile(app: AppHandle, game: GameId, id: String, launch: LaunchOptions, notes: String) -> Res<Profile> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let mut p = profile::load(&st.data_dir, &id)?;
         p.launch = launch;
         p.header.notes = notes;
@@ -314,7 +323,7 @@ pub async fn valheim_update_profile(app: AppHandle, id: String, launch: LaunchOp
     .await
 }
 
-pub(super) fn mods_scan(st: &ValheimState, id: &str) -> Res<Scan> {
+pub(crate) fn mods_scan(st: &BepState, id: &str) -> Res<Scan> {
     scan_profile(st, &profile::load(&st.data_dir, id)?)
 }
 
@@ -330,7 +339,7 @@ fn local_files(dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
     Ok((path, files))
 }
 
-pub(super) fn mods_set_enabled(st: &ValheimState, id: &str, keys: &[String], enabled: bool) -> Res<Scan> {
+pub(crate) fn mods_set_enabled(st: &BepState, id: &str, keys: &[String], enabled: bool) -> Res<Scan> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
     process::ensure_profile_free(&dir)?;
@@ -348,7 +357,7 @@ pub(super) fn mods_set_enabled(st: &ValheimState, id: &str, keys: &[String], ena
     scan_profile(st, &p)
 }
 
-pub(super) fn mods_remove(st: &ValheimState, id: &str, keys: &[String]) -> Res<Scan> {
+pub(crate) fn mods_remove(st: &BepState, id: &str, keys: &[String]) -> Res<Scan> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
     process::ensure_profile_free(&dir)?;
@@ -369,13 +378,13 @@ pub(super) fn mods_remove(st: &ValheimState, id: &str, keys: &[String]) -> Res<S
     scan_profile(st, &p)
 }
 
-pub(super) fn mods_plan(st: &ValheimState, id: &str, requests: &[Request]) -> Res<Plan> {
+pub(crate) fn mods_plan(st: &BepState, id: &str, requests: &[Request]) -> Res<Plan> {
     let p = profile::load(&st.data_dir, id)?;
     let dir = profile_dir(st, id)?;
     Ok(resolve::plan(&st.indexes(), &haves(&p), install::loader(loader_present(&dir)), requests))
 }
 
-pub(super) fn mods_plan_updates(st: &ValheimState, id: &str, keys: Option<&[String]>) -> Res<Plan> {
+pub(crate) fn mods_plan_updates(st: &BepState, id: &str, keys: Option<&[String]>) -> Res<Plan> {
     let p = profile::load(&st.data_dir, id)?;
     let dir = profile_dir(st, id)?;
     let indexes = st.indexes();
@@ -396,7 +405,7 @@ pub(super) fn mods_plan_updates(st: &ValheimState, id: &str, keys: Option<&[Stri
 }
 
 /// Downloads plan items into the package cache, four at a time.
-pub(super) fn fetch_items(st: &ValheimState, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<Res<PathBuf>>> {
+pub(crate) fn fetch_items(st: &BepState, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<Res<PathBuf>>> {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().map_err(|e| e.to_string())?;
     Ok(pool.install(|| {
         items
@@ -407,7 +416,7 @@ pub(super) fn fetch_items(st: &ValheimState, items: &[PlanItem], progress: Progr
 }
 
 /// Downloads and installs plan items into a profile. Returns the packages that failed, with why.
-pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<String>> {
+pub fn install_into(st: &BepState, id: &str, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<String>> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
     process::ensure_profile_free(&dir)?;
@@ -420,7 +429,7 @@ pub fn install_into(st: &ValheimState, id: &str, items: &[PlanItem], progress: P
 /// Installs downloaded plan items, replacing other versions and keeping them on or off, and
 /// saves the profile after each. The caller holds `lock_ops`. Returns (package, why) for each
 /// that failed.
-pub(super) fn install_fetched(st: &ValheimState, dir: &Path, p: &mut VProfile, items: &[PlanItem], fetched: Vec<Res<PathBuf>>, progress: ProgressFn) -> Res<Vec<(String, String)>> {
+pub(crate) fn install_fetched(st: &BepState, dir: &Path, p: &mut Profile, items: &[PlanItem], fetched: Vec<Res<PathBuf>>, progress: ProgressFn) -> Res<Vec<(String, String)>> {
     let mut errors = Vec::new();
     for (it, pkg) in items.iter().zip(fetched) {
         let pkg = match pkg {
@@ -462,31 +471,31 @@ pub(super) fn install_fetched(st: &ValheimState, dir: &Path, p: &mut VProfile, i
     Ok(errors)
 }
 
-fn install_items(app: &AppHandle, id: &str, items: &[PlanItem]) -> Res<Vec<String>> {
+fn install_items(app: &AppHandle, st: &BepState, id: &str, items: &[PlanItem]) -> Res<Vec<String>> {
     let emit = emitter(app);
-    let errors = install_into(&st(app), id, items, &emit);
+    let errors = install_into(st, id, items, &emit);
     emit("", "done", 0, None);
     errors
 }
 
-pub(super) fn mods_install(app: &AppHandle, id: &str, items: &[PlanItem]) -> Res<InstallResult> {
-    let errors = install_items(app, id, items)?;
-    Ok(InstallResult { scan: mods_scan(&st(app), id)?, errors })
+pub(crate) fn mods_install(app: &AppHandle, st: &BepState, id: &str, items: &[PlanItem]) -> Res<InstallResult> {
+    let errors = install_items(app, st, id, items)?;
+    Ok(InstallResult { scan: mods_scan(st, id)?, errors })
 }
 
 #[tauri::command]
-pub async fn valheim_install_loader(app: AppHandle, id: String) -> Res<InstallResult> {
+pub async fn bepinex_install_loader(app: AppHandle, game: GameId, id: String) -> Res<InstallResult> {
     blocking(move || {
-        let item = loader_item(&st(&app))?;
-        mods_install(&app, &id, &[item])
+        let st = st(&app, &game)?;
+        mods_install(&app, st, &id, &[loader_item(st)?])
     })
     .await
 }
 
 #[tauri::command]
-pub async fn valheim_search(app: AppHandle, id: String, query: Query) -> Res<Page> {
+pub async fn bepinex_search(app: AppHandle, game: GameId, id: String, query: Query) -> Res<Page> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let p = profile::load(&st.data_dir, &id)?;
         Ok(search::search(&st.indexes(), &haves(&p), &query))
     })
@@ -495,10 +504,10 @@ pub async fn valheim_search(app: AppHandle, id: String, query: Query) -> Res<Pag
 
 /// The README or changelog inside an installed mod's folder.
 #[tauri::command]
-pub async fn valheim_local_readme(app: AppHandle, id: String, key: String, kind: String) -> Res<Option<String>> {
+pub async fn bepinex_local_readme(app: AppHandle, game: GameId, id: String, key: String, kind: String) -> Res<Option<String>> {
     blocking(move || {
-        let st = st(&app);
-        let dir = profile_dir(&st, &id)?;
+        let st = st(&app, &game)?;
+        let dir = profile_dir(st, &id)?;
         let folders: Vec<PathBuf> = if key.starts_with("local:") {
             let (path, _) = local_files(&dir, &key)?;
             vec![path]
@@ -520,9 +529,9 @@ pub async fn valheim_local_readme(app: AppHandle, id: String, key: String, kind:
 }
 
 #[tauri::command]
-pub async fn valheim_clean_cache(app: AppHandle) -> Res<(usize, u64)> {
+pub async fn bepinex_clean_cache(app: AppHandle, game: GameId) -> Res<(usize, u64)> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let _ops = st.lock_ops();
         let in_use: Vec<(String, String, String)> = profile::list(&st.data_dir)
             .into_iter()
@@ -534,16 +543,18 @@ pub async fn valheim_clean_cache(app: AppHandle) -> Res<(usize, u64)> {
 }
 
 /// How a profile starts. `own` and `defaults` stand in for the saved options, to preview edits.
-fn launch_plan(st: &ValheimState, id: &str, vanilla: bool, own: Option<&LaunchOptions>, defaults: Option<&LaunchOptions>, join: bool) -> Res<(LaunchPlan, PathBuf, PathBuf, LaunchMode)> {
+fn launch_plan(st: &BepState, id: &str, vanilla: bool, own: Option<&LaunchOptions>, defaults: Option<&LaunchOptions>, join: bool) -> Res<(LaunchPlan, PathBuf, PathBuf, LaunchMode)> {
     let settings = st.settings().clone();
-    let env = game::detect(&settings);
-    let game_dir = PathBuf::from(env.game_dir.clone().ok_or("Valheim was not found. Set its folder in Settings.")?);
+    let env = game::detect(st.def, &settings);
+    let game_dir = PathBuf::from(env.game_dir.clone().ok_or_else(|| format!("{} was not found. Set its folder in Settings.", st.def.name()))?);
     let p = profile::load(&st.data_dir, id)?;
     let dir = profile_dir(st, id)?;
     let mut opts = own.unwrap_or(&p.launch).over(defaults.unwrap_or(&settings.launch));
     if join {
-        opts.connect = Some(format!("127.0.0.1:{}", p.server.port));
-        opts.password = Some(p.server.password.clone()).filter(|pw| !pw.is_empty());
+        let join = st.def.join.ok_or_else(|| format!("{} cannot be started straight into a server.", st.def.name()))?;
+        let (address, password) = join(&p.server)?;
+        opts.connect = Some(address);
+        opts.password = password;
     }
     let major = doorstop_major(&dir);
     let doorstop = if vanilla {
@@ -552,33 +563,34 @@ fn launch_plan(st: &ValheimState, id: &str, vanilla: bool, own: Option<&LaunchOp
         if !loader_present(&dir) {
             return Err("BepInEx is not installed in this profile. Install it on the Mods page first.".into());
         }
-        doorstop_args(major, Some(&preloader(&dir)))
+        doorstop_args(major, Some(&dir))
     };
     let mode = opts.mode();
-    let plan = LaunchPlan::client(mode, env.steam_root.as_deref().map(Path::new), &game_dir, doorstop, opts.args())?;
+    let plan = LaunchPlan::client(st.def, mode, env.steam_root.as_deref().map(Path::new), &game_dir, doorstop, opts.args())?;
     Ok((plan, dir, game_dir, mode))
 }
 
 #[tauri::command]
-pub async fn valheim_launch_command(app: AppHandle, id: String, vanilla: bool, own: Option<LaunchOptions>, defaults: Option<LaunchOptions>) -> Res<String> {
-    blocking(move || Ok(launch_plan(&st(&app), &id, vanilla, own.as_ref(), defaults.as_ref(), false)?.0.command_line())).await
+pub async fn bepinex_launch_command(app: AppHandle, game: GameId, id: String, vanilla: bool, own: Option<LaunchOptions>, defaults: Option<LaunchOptions>) -> Res<String> {
+    blocking(move || Ok(launch_plan(st(&app, &game)?, &id, vanilla, own.as_ref(), defaults.as_ref(), false)?.0.command_line())).await
 }
 
 #[tauri::command]
-pub async fn valheim_get_profile(app: AppHandle, id: String) -> Res<VProfile> {
-    profile::load(&st(&app).data_dir, &id)
+pub async fn bepinex_get_profile(app: AppHandle, game: GameId, id: String) -> Res<Profile> {
+    profile::load(&st(&app, &game)?.data_dir, &id)
 }
 
-pub(super) fn launch(app: &AppHandle, st: &ValheimState, id: &str, req: &LaunchRequest) -> Res<Launched> {
+pub(crate) fn launch(app: &AppHandle, st: &BepState, id: &str, req: &LaunchRequest) -> Res<Launched> {
     let vanilla = req.vanilla;
     let (plan, dir, game_dir, mode) = launch_plan(st, id, vanilla, None, None, req.join)?;
     // Started directly, another copy of the game elsewhere (a test run) is no obstacle.
-    if mode == LaunchMode::Steam && process::game_running() {
-        return Err("Valheim is already running. Close it first: Steam would only bring it to the front.".into());
+    let name = st.def.name();
+    if mode == LaunchMode::Steam && process::game_running(st.def) {
+        return Err(format!("{name} is already running. Close it first: Steam would only bring it to the front."));
     }
     let steam_up = !process::running(&[if cfg!(windows) { "steam.exe" } else { "steam" }]).is_empty();
     if mode == LaunchMode::Direct && !steam_up {
-        return Err("Start Steam first: started directly, Valheim needs a running Steam.".into());
+        return Err(format!("Start Steam first: started directly, {name} needs a running Steam."));
     }
     let mut warnings = Vec::new();
     if !vanilla {
@@ -587,14 +599,14 @@ pub(super) fn launch(app: &AppHandle, st: &ValheimState, id: &str, req: &LaunchR
             warnings.push(format!("Copied in the latest build of {}.", synced.join(", ")));
         }
         let _ops = st.lock_ops();
-        deploy::deploy(&st.data_dir, &dir, &game_dir, req.replace_foreign)?;
+        deploy::deploy(&st.data_dir, &dir, &game_dir, true, req.replace_foreign)?;
         if deploy::game_has_own_bepinex(&game_dir) {
-            warnings.push("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting Valheim from Steam loads it.".into());
+            warnings.push(format!("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting {name} from Steam loads it."));
         }
     }
-    let through_steam = (mode == LaunchMode::Steam).then(|| Watch::started(game::EXE));
+    let through_steam = (mode == LaunchMode::Steam).then(|| Watch::started(st.def.exe));
     let child = plan.command().spawn().map_err(|e| format!("Could not start {}: {e}", plan.program.display()))?;
-    trouble::after_exit(app, super::DEF.id, id, through_steam.unwrap_or(Watch::Pid(child.id())));
+    trouble::after_exit(app, st.def.game.id, id, through_steam.unwrap_or(Watch::Pid(child.id())));
     let mut p = profile::load(&st.data_dir, id)?;
     p.header.last_launched = Some(now());
     profile::save(&st.data_dir, &mut p)?;
@@ -602,12 +614,13 @@ pub(super) fn launch(app: &AppHandle, st: &ValheimState, id: &str, req: &LaunchR
 }
 
 #[tauri::command]
-pub async fn valheim_restore_vanilla(app: AppHandle) -> Res<Vec<String>> {
+pub async fn bepinex_restore_vanilla(app: AppHandle, game: GameId) -> Res<Vec<String>> {
     blocking(move || {
-        if process::game_running() || process::server_running() {
-            return Err("Close Valheim and its server first.".into());
+        let st = st(&app, &game)?;
+        if process::game_running(st.def) || process::server_running(st.def) {
+            return Err(format!("Close {} first.", if st.def.server.is_some() { format!("{} and its server", st.def.name()) } else { st.def.name().to_string() }));
         }
-        deploy::restore(&st(&app).data_dir)
+        deploy::restore(&st.data_dir)
     })
     .await
 }
@@ -619,15 +632,15 @@ fn bepinex_cfg(dir: &Path) -> PathBuf {
 /// Whether BepInEx opens its console window with this profile (None: BepInEx has not written
 /// its settings yet).
 #[tauri::command]
-pub async fn valheim_bepinex_console(app: AppHandle, id: String) -> Res<Option<bool>> {
-    let dir = profile_dir(&st(&app), &id)?;
+pub async fn bepinex_console(app: AppHandle, game: GameId, id: String) -> Res<Option<bool>> {
+    let dir = profile_dir(st(&app, &game)?, &id)?;
     let Ok(text) = fs::read_to_string(bepinex_cfg(&dir)) else { return Ok(None) };
     Ok(ini::get(Dialect::Cfg, &text, "Logging.Console", "Enabled").map(|v| v.eq_ignore_ascii_case("true")))
 }
 
 #[tauri::command]
-pub async fn valheim_set_bepinex_console(app: AppHandle, id: String, on: bool) -> Res<()> {
-    let dir = profile_dir(&st(&app), &id)?;
+pub async fn bepinex_set_console(app: AppHandle, game: GameId, id: String, on: bool) -> Res<()> {
+    let dir = profile_dir(st(&app, &game)?, &id)?;
     let path = bepinex_cfg(&dir);
     let text = fs::read_to_string(&path).ctx(|| "BepInEx has not written its settings yet; start the game once first".to_string())?;
     let new = ini::set(Dialect::Cfg, &text, &[("Logging.Console".into(), "Enabled".into(), on.to_string())]);
@@ -643,9 +656,9 @@ pub struct LocalFolder {
 }
 
 #[tauri::command]
-pub async fn valheim_local_packages(app: AppHandle) -> Res<Vec<LocalFolder>> {
+pub async fn bepinex_local_packages(app: AppHandle, game: GameId) -> Res<Vec<LocalFolder>> {
     blocking(move || {
-        let folders = st(&app).settings().local_folders.clone();
+        let folders = st(&app, &game)?.settings().local_folders.clone();
         Ok(folders
             .into_iter()
             .map(|f| {
@@ -673,7 +686,7 @@ pub struct LocalRequest {
 }
 
 /// Copies a linked package into the profile, replacing any earlier copy.
-fn install_linked(st: &ValheimState, dir: &Path, p: &mut VProfile, req: &LocalRequest, enabled: bool) -> Res<()> {
+fn install_linked(st: &BepState, dir: &Path, p: &mut Profile, req: &LocalRequest, enabled: bool) -> Res<()> {
     let name = local::folder_name(&req.name);
     if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(&name)) {
         install::uninstall(dir, &p.mods[i])?;
@@ -711,22 +724,22 @@ fn install_linked(st: &ValheimState, dir: &Path, p: &mut VProfile, req: &LocalRe
 }
 
 #[tauri::command]
-pub async fn valheim_link_local(app: AppHandle, id: String, req: LocalRequest) -> Res<InstallResult> {
+pub async fn bepinex_link_local(app: AppHandle, game: GameId, id: String, req: LocalRequest) -> Res<InstallResult> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
+        let dir = profile_dir(st, &id)?;
         process::ensure_profile_free(&dir)?;
         let mut p = profile::load(&st.data_dir, &id)?;
-        install_linked(&st, &dir, &mut p, &req, true)?;
+        install_linked(st, &dir, &mut p, &req, true)?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
+        Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
     })
     .await
 }
 
 /// Copies in linked mods whose source changed since. Returns their names.
-fn sync_linked(st: &ValheimState, id: &str) -> Res<Vec<String>> {
+fn sync_linked(st: &BepState, id: &str) -> Res<Vec<String>> {
     let dir = profile_dir(st, id)?;
     let mut p = profile::load(&st.data_dir, id)?;
     let stale: Vec<InstalledMod> = p.mods.iter().filter(|m| m.linked_path.is_some() && local::stamp(m).is_some_and(|s| Some(s) != m.linked_stamp)).cloned().collect();
@@ -764,20 +777,20 @@ pub struct Synced {
 }
 
 #[tauri::command]
-pub async fn valheim_sync_linked(app: AppHandle, id: String) -> Res<Synced> {
+pub async fn bepinex_sync_linked(app: AppHandle, game: GameId, id: String) -> Res<Synced> {
     blocking(move || {
-        let st = st(&app);
-        let synced = sync_linked(&st, &id)?;
+        let st = st(&app, &game)?;
+        let synced = sync_linked(st, &id)?;
         let p = profile::load(&st.data_dir, &id)?;
-        Ok(Synced { synced, scan: scan_profile(&st, &p)? })
+        Ok(Synced { synced, scan: scan_profile(st, &p)? })
     })
     .await
 }
 
 #[tauri::command]
-pub async fn valheim_inspect_file(app: AppHandle, path: String) -> Res<local::Inspection> {
+pub async fn bepinex_inspect_file(app: AppHandle, game: GameId, path: String) -> Res<local::Inspection> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let src = PathBuf::from(&path);
         let (staged, tmp) = local::stage(&st.data_dir, &src)?;
         let i = local::inspect(&staged, &src);
@@ -791,11 +804,11 @@ pub async fn valheim_inspect_file(app: AppHandle, path: String) -> Res<local::In
 
 /// Installs an archive or folder once, as a local mod.
 #[tauri::command]
-pub async fn valheim_install_file(app: AppHandle, id: String, path: String) -> Res<InstallResult> {
+pub async fn bepinex_install_file(app: AppHandle, game: GameId, id: String, path: String) -> Res<InstallResult> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
+        let dir = profile_dir(st, &id)?;
         process::ensure_profile_free(&dir)?;
         let src = PathBuf::from(&path);
         let (staged, tmp) = local::stage(&st.data_dir, &src)?;
@@ -823,18 +836,18 @@ pub async fn valheim_install_file(app: AppHandle, id: String, path: String) -> R
         }
         result?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
+        Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
     })
     .await
 }
 
 /// Takes an unmanaged folder named like a source package under the app's care, so it updates.
 #[tauri::command]
-pub async fn valheim_adopt(app: AppHandle, id: String, key: String) -> Res<Scan> {
+pub async fn bepinex_adopt(app: AppHandle, game: GameId, id: String, key: String) -> Res<Scan> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
+        let dir = profile_dir(st, &id)?;
         let (path, _) = local_files(&dir, &key)?;
         if !path.is_dir() {
             return Err("Only a mod folder can be taken over.".into());
@@ -855,13 +868,13 @@ pub async fn valheim_adopt(app: AppHandle, id: String, key: String) -> Res<Scan>
         }
         p.mods.push(InstalledMod { full_name, version, source, enabled: true, installed_at: now(), ..Default::default() });
         profile::save(&st.data_dir, &mut p)?;
-        scan_profile(&st, &p)
+        scan_profile(st, &p)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn valheim_test_source(base: String, community: String) -> Res<FoundListing> {
+pub async fn bepinex_test_source(base: String, community: String) -> Res<FoundListing> {
     blocking(move || sources::find_listing(&base, community.trim())).await
 }
 
@@ -886,10 +899,10 @@ pub struct SourceLinkInfo {
 /// Reads a strata://add-source link and checks the server it names, unless a source already
 /// serves that listing.
 #[tauri::command]
-pub async fn valheim_source_link_info(app: AppHandle, link: String) -> Res<SourceLinkInfo> {
+pub async fn bepinex_source_link_info(app: AppHandle, game: GameId, link: String) -> Res<SourceLinkInfo> {
     blocking(move || {
         let link = sources::parse_source_link(&link)?;
-        let existing = st(&app)
+        let existing = st(&app, &game)?
             .all_sources()
             .into_iter()
             .find(|(c, _)| link.is_listing(&c.listing_url))
@@ -904,14 +917,14 @@ pub async fn valheim_source_link_info(app: AppHandle, link: String) -> Res<Sourc
 }
 
 #[tauri::command]
-pub async fn valheim_other_profiles() -> Res<Vec<OtherProfile>> {
-    blocking(|| Ok(import::other_profiles())).await
+pub async fn bepinex_other_profiles(app: AppHandle, game: GameId) -> Res<Vec<OtherProfile>> {
+    blocking(move || Ok(import::other_profiles(st(&app, &game)?.def))).await
 }
 
 /// Loads the enabled sources' indexes that are not in memory yet (from disk, else from the
-/// network), so an import can tell source packages from local mods even when Valheim's pages
+/// network), so an import can tell source packages from local mods even when the game's pages
 /// were never opened.
-pub(super) fn ensure_indexes(st: &ValheimState) {
+pub(crate) fn ensure_indexes(st: &BepState) {
     for src in st.sources() {
         if st.index(&src.id).is_some() {
             continue;
@@ -923,14 +936,14 @@ pub(super) fn ensure_indexes(st: &ValheimState) {
 }
 
 /// Gale and r2modman profiles that have not been imported yet.
-pub fn import_candidates(st: &ValheimState) -> Vec<OtherProfile> {
+pub fn import_candidates(st: &BepState) -> Vec<OtherProfile> {
     let done: Vec<String> = profile::list(&st.data_dir).into_iter().filter_map(|p| p.header.imported_from).map(|p| p.to_lowercase()).collect();
-    import::other_profiles().into_iter().filter(|o| !done.contains(&o.path.to_lowercase())).collect()
+    import::other_profiles(st.def).into_iter().filter(|o| !done.contains(&o.path.to_lowercase())).collect()
 }
 
 /// Imports other managers' profiles one after another. When the only profile so far is the
 /// app's own first one, never used, it makes way for the imports.
-pub fn import_many(st: &ValheimState, items: &[ImportItem], progress: &dyn Fn(usize, &str)) -> ImportReport {
+pub fn import_many(st: &BepState, items: &[ImportItem], progress: &dyn Fn(usize, &str)) -> ImportReport {
     ensure_indexes(st);
     let before = profile::list(&st.data_dir);
     let mut report = ImportReport::default();
@@ -961,15 +974,15 @@ pub fn import_many(st: &ValheimState, items: &[ImportItem], progress: &dyn Fn(us
 }
 
 #[tauri::command]
-pub async fn valheim_import_folder(app: AppHandle, path: String, name: String) -> Res<ProfileView> {
+pub async fn bepinex_import_folder(app: AppHandle, game: GameId, path: String, name: String) -> Res<ProfileView> {
     blocking(move || {
-        let st = st(&app);
-        ensure_indexes(&st);
+        let st = st(&app, &game)?;
+        ensure_indexes(st);
         let p = {
             let _ops = st.lock_ops();
             import::import_folder(&st.data_dir, Path::new(&path), &name, &st.indexes())?
         };
-        view(&st, p)
+        view(st, p)
     })
     .await
 }
@@ -985,12 +998,11 @@ pub struct Imported {
 
 /// A new profile from an `.r2z`: the mods it lists at their versions (and what they need),
 /// turned off where they were off, with its config files.
-fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
-    let st = st(app);
+fn import_r2z(app: &AppHandle, st: &BepState, bytes: &[u8], name: &str) -> Res<Imported> {
     let r2z = import::read_r2z(bytes)?;
     let name = if name.trim().is_empty() { r2z.r2x.profile_name.clone() } else { name.to_string() };
     let p = profile::create(&st.data_dir, &name)?;
-    let dir = profile_dir(&st, &p.header.id)?;
+    let dir = profile_dir(st, &p.header.id)?;
     let indexes = st.indexes();
     let requests: Vec<Request> = r2z
         .r2x
@@ -1005,10 +1017,10 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
     let mut problems: Vec<String> = plan.missing.iter().map(|m| format!("{m}: not in any source")).collect();
     let mut items = plan.items;
     if !items.iter().any(|i| is_loader(&i.full_name)) {
-        items.insert(0, loader_item(&st)?);
+        items.insert(0, loader_item(st)?);
     }
     let emit = emitter(app);
-    problems.extend(install_into(&st, &p.header.id, &items, &emit)?);
+    problems.extend(install_into(st, &p.header.id, &items, &emit)?);
     emit("", "done", 0, None);
     let mut p = profile::load(&st.data_dir, &p.header.id)?;
     for m in r2z.r2x.mods.iter().filter(|m| !m.enabled) {
@@ -1021,84 +1033,78 @@ fn import_r2z(app: &AppHandle, bytes: &[u8], name: &str) -> Res<Imported> {
     }
     profile::save(&st.data_dir, &mut p)?;
     let configs = import::write_configs(&dir, &r2z.files)?;
-    Ok(Imported { view: view(&st, p)?, problems, configs })
+    Ok(Imported { view: view(st, p)?, problems, configs })
 }
 
 #[tauri::command]
-pub async fn valheim_import_r2z(app: AppHandle, path: String, name: String) -> Res<Imported> {
+pub async fn bepinex_import_r2z(app: AppHandle, game: GameId, path: String, name: String) -> Res<Imported> {
     blocking(move || {
         let bytes = fs::read(&path).ctx(|| format!("Could not read {path}"))?;
-        import_r2z(&app, &bytes, &name)
+        import_r2z(&app, st(&app, &game)?, &bytes, &name)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn valheim_import_code(app: AppHandle, code: String, name: String) -> Res<Imported> {
+pub async fn bepinex_import_code(app: AppHandle, game: GameId, code: String, name: String) -> Res<Imported> {
     blocking(move || {
-        let bases: Vec<String> = st(&app).sources().into_iter().map(|s| s.api_base).collect();
+        let bases: Vec<String> = st(&app, &game)?.sources().into_iter().map(|s| s.api_base).collect();
         let bytes = import::fetch_code(&code, &bases)?;
-        import_r2z(&app, &bytes, &name)
+        import_r2z(&app, st(&app, &game)?, &bytes, &name)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn valheim_export_r2z(app: AppHandle, id: String, path: String) -> Res<usize> {
+pub async fn bepinex_export_r2z(app: AppHandle, game: GameId, id: String, path: String) -> Res<usize> {
     blocking(move || {
-        let st = st(&app);
+        let st = st(&app, &game)?;
         let p = profile::load(&st.data_dir, &id)?;
-        import::write_r2z(&p, &profile_dir(&st, &id)?, Path::new(&path))
+        import::write_r2z(&p, &profile_dir(st, &id)?, Path::new(&path))
     })
     .await
 }
 
 /// How the server starts with a profile's BepInEx, and the log it writes.
-pub(super) fn server_plan(st: &ValheimState, id: &str, server_dir: &Path) -> Res<(LaunchPlan, PathBuf)> {
+fn server_def(st: &BepState) -> Res<&'static super::ServerDef> {
+    st.def.server.as_ref().ok_or_else(|| format!("{} has no dedicated server.", st.def.name()))
+}
+
+pub(crate) fn server_plan(st: &BepState, id: &str, server_dir: &Path) -> Res<(LaunchPlan, PathBuf)> {
+    let sd = server_def(st)?;
     let p = profile::load(&st.data_dir, id)?;
-    p.server.validate()?;
     let dir = profile_dir(st, id)?;
+    let (server_args, log) = (sd.args)(&p.server, &dir)?;
     if !loader_present(&dir) {
         return Err("BepInEx is not installed in this profile. Install it on the Mods page first.".into());
     }
-    let save_dir = if p.server.save_dir.trim().is_empty() { dir.join("server") } else { PathBuf::from(p.server.save_dir.trim()) };
-    let log = dir.join("server.log");
-    let mut args = doorstop_args(doorstop_major(&dir), Some(&preloader(&dir)));
-    args.extend(p.server.args(&save_dir, &log));
+    let mut args = doorstop_args(doorstop_major(&dir), Some(&dir));
+    args.extend(server_args);
     let plan = LaunchPlan {
-        program: server_dir.join(game::SERVER_EXE),
+        program: server_dir.join(sd.exe),
         args,
         cwd: server_dir.to_path_buf(),
-        env: vec![("SteamAppId".into(), game::APP_ID.to_string())],
+        env: vec![("SteamAppId".into(), st.def.app_id.to_string())],
     };
     Ok((plan, log))
 }
 
 /// Copies in rebuilt linked mods and puts the profile's Doorstop files in the server folder.
-pub(super) fn server_prepare(st: &ValheimState, id: &str, server_dir: &Path, replace_foreign: bool) -> Res<()> {
+pub(crate) fn server_prepare(st: &BepState, id: &str, server_dir: &Path, replace_foreign: bool) -> Res<()> {
     sync_linked(st, id)?;
     let _ops = st.lock_ops();
-    deploy::deploy(&st.data_dir, &profile_dir(st, id)?, server_dir, replace_foreign)
+    deploy::deploy(&st.data_dir, &profile_dir(st, id)?, server_dir, false, replace_foreign)
 }
 
-pub(super) fn server_options(st: &ValheimState, id: &str) -> Res<serde_json::Value> {
-    serde_json::to_value(profile::load(&st.data_dir, id)?.server).map_err(|e| e.to_string())
+pub(crate) fn server_options(st: &BepState, id: &str) -> Res<serde_json::Value> {
+    (server_def(st)?.options)(&profile::load(&st.data_dir, id)?.server)
 }
 
-pub(super) fn set_server_options(st: &ValheimState, id: &str, options: serde_json::Value) -> Res<()> {
+pub(crate) fn set_server_options(st: &BepState, id: &str, options: serde_json::Value) -> Res<()> {
+    let options = (server_def(st)?.options)(&options)?;
     let mut p = profile::load(&st.data_dir, id)?;
-    p.server = serde_json::from_value(options).map_err(|e| format!("Those server options are not valid: {e}"))?;
+    p.server = options;
     profile::save(&st.data_dir, &mut p)
-}
-
-#[tauri::command]
-pub async fn valheim_nexus_search(text: String, sort: String, offset: usize, adult: bool) -> Res<nexus::NexusPage> {
-    blocking(move || nexus::search(game::NEXUS_DOMAIN, &text, &sort, offset, 50, adult)).await
-}
-
-#[tauri::command]
-pub async fn valheim_nexus_open_download(app: AppHandle, mod_id: u64, file_id: u64) -> Res<()> {
-    app.opener().open_url(nexus::manager_download_page(game::NEXUS_DOMAIN, mod_id, file_id), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// What an nxm:// link points at, to show before installing it.
@@ -1112,14 +1118,15 @@ pub struct LinkInfo {
 }
 
 #[tauri::command]
-pub async fn valheim_nexus_link_info(app: AppHandle, link: String) -> Res<LinkInfo> {
+pub async fn bepinex_nexus_link_info(app: AppHandle, game: GameId, link: String) -> Res<LinkInfo> {
     blocking(move || {
-        nexus_on(&app)?;
+        let st = st(&app, &game)?;
+        let ng = nexus_on(&app, st)?;
         let l = nexus::parse_nxm(&link)?;
-        if l.game != game::NEXUS_DOMAIN {
-            return Err(format!("That link is for {}, not Valheim.", l.game));
+        if l.game != ng.domain {
+            return Err(format!("That link is for {}, not {}.", l.game, st.def.name()));
         }
-        let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, l.mod_id)?;
+        let d = nexus::details(ng.domain, ng.id, l.mod_id)?;
         let file = d.files.iter().find(|f| f.file_id == l.file_id);
         Ok(LinkInfo {
             file_name: file.map(|f| f.name.clone()).unwrap_or_else(|| format!("file {}", l.file_id)),
@@ -1132,7 +1139,7 @@ pub async fn valheim_nexus_link_info(app: AppHandle, link: String) -> Res<LinkIn
 }
 
 /// A Nexus file in the package cache, with what to call it in a profile.
-pub(super) struct NexusFile {
+pub(crate) struct NexusFile {
     cached: PathBuf,
     name: String,
     version: String,
@@ -1141,17 +1148,25 @@ pub(super) struct NexusFile {
     file_id: u64,
 }
 
-fn nexus_on(app: &AppHandle) -> Res<()> {
-    source_on(app, &super::Valheim, NEXUS).map(|_| ())
+fn nexus_game(st: &BepState) -> Res<NexusGame> {
+    st.def.game.nexus().ok_or_else(|| format!("{} has no mods on Nexus Mods.", st.def.name()))
 }
 
-pub(super) fn nexus_source(st: &ValheimState) -> NexusSource {
-    NexusSource::new(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, nexus::load_key(&st.root_dir))
+/// The game on Nexus Mods, unless the user turned Nexus Mods off for it.
+fn nexus_on(app: &AppHandle, st: &BepState) -> Res<NexusGame> {
+    source_on(app, app.state::<Games>().inner().get(st.def.game.id)?, NEXUS)?;
+    nexus_game(st)
+}
+
+pub(crate) fn nexus_source(st: &BepState) -> Res<NexusSource> {
+    let ng = nexus_game(st)?;
+    Ok(NexusSource::new(ng.domain, ng.id, nexus::load_key(&st.root_dir)))
 }
 
 /// Downloads a Nexus file from `url`, which the API or an nxm:// link gave.
-pub(super) fn nexus_fetch(st: &ValheimState, mod_id: u64, file_id: u64, url: &str, progress: ProgressFn) -> Res<NexusFile> {
-    let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?;
+pub(crate) fn nexus_fetch(st: &BepState, mod_id: u64, file_id: u64, url: &str, progress: ProgressFn) -> Res<NexusFile> {
+    let ng = nexus_game(st)?;
+    let d = nexus::details(ng.domain, ng.id, mod_id)?;
     let label = format!("Nexus-{}", d.info.name);
     let cached = packages::fetch(&st.data_dir, NEXUS, &mod_id.to_string(), &file_id.to_string(), url, |done, total| progress(&label, "download", done, total))?;
     Ok(nexus_file(d, mod_id, file_id, cached))
@@ -1167,14 +1182,15 @@ fn nexus_file(d: nexus::NexusDetails, mod_id: u64, file_id: u64, cached: PathBuf
 }
 
 /// Installs a Nexus file the user downloaded on the site.
-pub(super) fn install_downloaded(st: &ValheimState, id: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
+pub(crate) fn install_downloaded(st: &BepState, id: &str, fetch: &ModRef, path: &Path) -> Res<InstallResult> {
     let bad = || format!("Strata cannot install {} from a downloaded file.", fetch.id);
     let (true, Ok(mod_id), Some(Ok(file_id))) = (fetch.source == NEXUS, fetch.id.parse::<u64>(), fetch.version.as_deref().map(str::parse::<u64>)) else { return Err(bad()) };
     let cached = packages::dir(&st.data_dir, NEXUS, &mod_id.to_string(), &file_id.to_string());
     if !packages::is_cached(&cached) {
         packages::unpack_into(path, &cached)?;
     }
-    let fetched = nexus_file(nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, mod_id)?, mod_id, file_id, cached);
+    let ng = nexus_game(st)?;
+    let fetched = nexus_file(nexus::details(ng.domain, ng.id, mod_id)?, mod_id, file_id, cached);
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
     process::ensure_profile_free(&dir)?;
@@ -1186,7 +1202,7 @@ pub(super) fn install_downloaded(st: &ValheimState, id: &str, fetch: &ModRef, pa
 
 /// Installs a downloaded Nexus file, replacing any other file of the same mod and keeping it
 /// on or off. The caller holds `lock_ops` and saves the profile.
-pub(super) fn nexus_install_into(dir: &Path, p: &mut VProfile, f: NexusFile) -> Res<()> {
+pub(crate) fn nexus_install_into(dir: &Path, p: &mut Profile, f: NexusFile) -> Res<()> {
     let mut enabled = true;
     if let Some(i) = p.mods.iter().position(|m| m.nexus.as_ref().is_some_and(|n| n.mod_id == f.mod_id) || m.full_name.eq_ignore_ascii_case(&f.name)) {
         enabled = p.mods[i].enabled;
@@ -1212,32 +1228,32 @@ pub(super) fn nexus_install_into(dir: &Path, p: &mut VProfile, f: NexusFile) -> 
     Ok(())
 }
 
-pub(super) fn nexus_key(st: &ValheimState) -> Res<String> {
+pub(crate) fn nexus_key(st: &BepState) -> Res<String> {
     nexus::load_key(&st.root_dir).ok_or_else(|| "Add your Nexus Mods API key in Settings first: Nexus Mods needs it for every download.".into())
 }
 
 #[tauri::command]
-pub async fn valheim_nexus_install(app: AppHandle, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
+pub async fn bepinex_nexus_install(app: AppHandle, game: GameId, id: String, mod_id: u64, file_id: u64, link: Option<String>) -> Res<InstallResult> {
     blocking(move || {
-        nexus_on(&app)?;
-        let st = st(&app);
+        let st = st(&app, &game)?;
+        let ng = nexus_on(&app, st)?;
         let url = match link.as_deref().map(nexus::parse_nxm).transpose()? {
-            Some(l) => nexus::download_url(&nexus_key(&st)?, game::NEXUS_DOMAIN, mod_id, file_id, Some(&l))?,
-            None => match nexus_source(&st).acquire(&ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string())))? {
+            Some(l) => nexus::download_url(&nexus_key(st)?, ng.domain, mod_id, file_id, Some(&l))?,
+            None => match nexus_source(st)?.acquire(&ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string())))? {
                 Acquire::Download { url } => url,
                 _ => return Err("Nexus Mods only lets Premium members download through the app.".into()),
             },
         };
         let emit = emitter(&app);
-        let fetched = nexus_fetch(&st, mod_id, file_id, &url, &emit)?;
+        let fetched = nexus_fetch(st, mod_id, file_id, &url, &emit)?;
         emit("", "done", 0, None);
         let _ops = st.lock_ops();
-        let dir = profile_dir(&st, &id)?;
+        let dir = profile_dir(st, &id)?;
         process::ensure_profile_free(&dir)?;
         let mut p = profile::load(&st.data_dir, &id)?;
         nexus_install_into(&dir, &mut p, fetched)?;
         profile::save(&st.data_dir, &mut p)?;
-        Ok(InstallResult { scan: scan_profile(&st, &p)?, errors: vec![] })
+        Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
     })
     .await
 }
@@ -1250,7 +1266,7 @@ mod tests {
     fn importing_replaces_the_unused_first_profile_and_keeps_names_apart() {
         let root = std::env::temp_dir().join(format!("strata-import-many-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let st = ValheimState::new(&root);
+        let st = &BepState::new(&crate::games::valheim::BEP, &root);
         let mut s = st.settings().clone();
         s.disabled_sources = vec!["thunderstore".into(), "hexium".into()];
         let starter = profile::create(&st.data_dir, "Default").unwrap();
@@ -1263,7 +1279,7 @@ mod tests {
         }
         let item = |m: &str, manager: &str| ImportItem { game: "valheim".into(), path: root.join(m).join("Modtest").display().to_string(), name: "Modtest".into(), manager: manager.into() };
         let seen = std::sync::Mutex::new(Vec::new());
-        let report = import_many(&st, &[item("gale", "Gale"), item("r2", "r2modman")], &|i, n| seen.lock().unwrap().push(format!("{i} {n}")));
+        let report = import_many(st, &[item("gale", "Gale"), item("r2", "r2modman")], &|i, n| seen.lock().unwrap().push(format!("{i} {n}")));
         assert_eq!(*seen.lock().unwrap(), ["0 Modtest", "1 Modtest"]);
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         assert!(report.replaced_starter);

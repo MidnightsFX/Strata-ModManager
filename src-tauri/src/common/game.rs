@@ -201,6 +201,10 @@ pub trait Game: Send + Sync {
     fn deploy<'a>(&self, _app: &'a AppHandle) -> Option<&'a dyn DeployOps> {
         None
     }
+    /// A game modded with BepInEx, whose profiles each hold a BepInEx install.
+    fn bepinex<'a>(&self, _app: &'a AppHandle) -> Option<&'a crate::common::bepinex::BepState> {
+        None
+    }
     /// A game whose profiles can follow and publish modpacks on Strata Mod Host.
     fn modpacks(&self) -> Option<&dyn ModpackOps> {
         None

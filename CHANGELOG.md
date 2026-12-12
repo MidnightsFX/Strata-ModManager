@@ -1,5 +1,8 @@
 **0.7.0**
 - Adds Grounded 2: mods from Nexus Mods or archives, including UE4SS and the mods that need it, each profile put into the game folder when it is in use.
+- Adds V Rising: BepInEx mods from Thunderstore and Nexus Mods with a separate set for each profile, Gale and r2modman imports, and a server that runs a profile's mods.
+- Stopping a server now always lets it save and close, however Strata itself was started.
+- Installing a dedicated server no longer fails the first time SteamCMD is used.
 
 **0.6.1**
 - A modpack you publish can have an icon, which you can change later from the modpack's menu, and modpacks show their icons wherever Strata lists them.

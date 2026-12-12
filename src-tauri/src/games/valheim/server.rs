@@ -2,8 +2,9 @@
 
 use crate::util::{split_args, Res};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -103,6 +104,32 @@ impl ServerOptions {
     }
 }
 
+fn read(v: &Value) -> Res<ServerOptions> {
+    if v.is_null() {
+        return Ok(ServerOptions::default());
+    }
+    serde_json::from_value(v.clone()).map_err(|e| format!("Those server options are not valid: {e}"))
+}
+
+pub fn options(v: &Value) -> Res<Value> {
+    serde_json::to_value(read(v)?).map_err(|e| e.to_string())
+}
+
+/// The server's arguments, with worlds in the profile's `server` folder unless set elsewhere.
+pub fn args(v: &Value, profile_dir: &Path) -> Res<(Vec<String>, PathBuf)> {
+    let o = read(v)?;
+    o.validate()?;
+    let save_dir = if o.save_dir.trim().is_empty() { profile_dir.join("server") } else { PathBuf::from(o.save_dir.trim()) };
+    let log = profile_dir.join("server.log");
+    Ok((o.args(&save_dir, &log), log))
+}
+
+/// Joins the profile's own server on this machine.
+pub fn join(v: &Value) -> Res<(String, Option<String>)> {
+    let o = read(v)?;
+    Ok((format!("127.0.0.1:{}", o.port), Some(o.password).filter(|pw| !pw.is_empty())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +158,15 @@ mod tests {
         assert!(s.contains("-preset Hard"));
         assert!(s.contains("-modifier combat hard"));
         assert!(s.ends_with("-crossplay"));
+    }
+
+    #[test]
+    fn profiles_without_server_options_get_the_defaults() {
+        let o = options(&Value::Null).unwrap();
+        assert_eq!(o["port"], 2456);
+        assert_eq!(join(&serde_json::json!({ "port": 2500, "password": "" })).unwrap(), ("127.0.0.1:2500".to_string(), None));
+        let (a, log) = args(&Value::Null, Path::new("P")).unwrap();
+        assert!(a.join(" ").contains(&format!("-savedir {}", Path::new("P").join("server").display())));
+        assert_eq!(log, Path::new("P").join("server.log"));
     }
 }

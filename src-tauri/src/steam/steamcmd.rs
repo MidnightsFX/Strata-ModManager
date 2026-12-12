@@ -136,7 +136,12 @@ pub fn app_update(exe: &Path, app_id: u32, dir: &Path, mut on_line: impl FnMut(&
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let args = ["+force_install_dir".to_string(), dir.display().to_string(), "+login".into(), "anonymous".into(), "+app_update".into(), app_id.to_string(), "validate".into(), "+quit".into()];
-    let lines = run(exe, &args, &mut on_line)?;
+    let mut lines = run(exe, &args, &mut on_line)?;
+    // A SteamCMD that has not yet fetched the app's details fails its first install with
+    // "Missing configuration" (a fresh one did, for the Conan Exiles server); the second run has them.
+    if lines.iter().any(|l| l.contains("Missing configuration")) {
+        lines = run(exe, &args, &mut on_line)?;
+    }
     if lines.iter().any(|l| l.contains("Success! App") && l.contains("fully installed")) {
         return Ok(());
     }

@@ -2,8 +2,9 @@
 //! default; `cargo test --release -- --ignored --nocapture` runs them. They write only into
 //! `STRATA_TEST_DIR` (or a temp folder), never into the game or other managers' folders.
 
-use super::commands::{haves, install_into, loader_item, scan_profile};
-use super::{game, install, profile, ValheimState};
+use super::{BEP, NEXUS_DOMAIN};
+use crate::common::bepinex::commands::{haves, install_into, loader_item, scan_profile};
+use crate::common::bepinex::{game, import, install, profile, scan, BepState};
 use crate::sources::index;
 use crate::sources::resolve::{self, Request};
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ fn test_root() -> PathBuf {
 #[test]
 #[ignore]
 fn detect_valheim() {
-    let env = game::detect(&Default::default());
+    let env = game::detect(&BEP, &Default::default());
     println!("{env:#?}");
 }
 
@@ -24,7 +25,7 @@ fn detect_valheim() {
 #[ignore]
 fn live_indexes_and_profile() {
     let root = test_root();
-    let st = ValheimState::new(&root);
+    let st = BepState::new(&BEP, &root);
     for src in st.sources() {
         let t = Instant::now();
         let fresh = index::refresh(&st.data_dir, &src, false).expect("refresh").expect("a listing");
@@ -69,7 +70,7 @@ fn live_indexes_and_profile() {
     for i in &scan.issues {
         println!("  issue: {}", i.message);
     }
-    assert!(scan.issues.iter().all(|i| !matches!(i.severity, super::scan::Severity::Error)));
+    assert!(scan.issues.iter().all(|i| !matches!(i.severity, scan::Severity::Error)));
     std::fs::write(dir.join("valheim-autotest.txt"), "Test profile made by the Strata live test.\n").unwrap();
     println!("profile folder: {}", dir.display());
 }
@@ -79,14 +80,14 @@ fn live_indexes_and_profile() {
 #[test]
 #[ignore]
 fn import_other_managers() {
-    let st = ValheimState::new(&test_root());
+    let st = BepState::new(&BEP, &test_root());
     for src in st.sources() {
         match index::load_cached(&st.data_dir, &src) {
             Some(i) => st.set_index(i),
             None => st.set_index(index::refresh(&st.data_dir, &src, false).unwrap().unwrap()),
         }
     }
-    let others = super::import::other_profiles();
+    let others = import::other_profiles(&BEP);
     println!("{} profiles from other managers", others.len());
     for (manager, name) in [("Gale", "MWLAuto"), ("r2modman", "Modtest")] {
         let Some(o) = others.iter().find(|o| o.manager == manager && o.name == name) else {
@@ -95,7 +96,7 @@ fn import_other_managers() {
         };
         let t = Instant::now();
         let new_name = format!("{manager} {name} {}", crate::util::now());
-        let p = super::import::import_folder(&st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
+        let p = import::import_folder(&st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
         let scan = scan_profile(&st, &p).unwrap();
         let managed = scan.mods.iter().filter(|m| m.installed_by == crate::common::mods::InstalledBy::Strata).count();
         println!(
@@ -123,17 +124,17 @@ fn import_other_managers() {
 fn nexus_browse_without_key() {
     use crate::sources::nexus;
     let t = Instant::now();
-    let page = nexus::search(game::NEXUS_DOMAIN, "jotunn", "endorsements", 0, 5, false).unwrap();
+    let page = nexus::search(NEXUS_DOMAIN, "jotunn", "endorsements", 0, 5, false).unwrap();
     println!("{} matches; first {:?} in {:.1?}", page.total, page.mods.iter().map(|m| &m.name).collect::<Vec<_>>(), t.elapsed());
     assert!(page.total > 0);
-    let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, page.mods[0].mod_id).unwrap();
+    let d = nexus::details(NEXUS_DOMAIN, 3667, page.mods[0].mod_id).unwrap();
     println!("{}: {} files, newest main {:?}; description starts {:?}", d.info.name, d.files.len(), d.files.first().map(|f| (&f.name, &f.version)), d.description.chars().take(120).collect::<String>());
     assert!(!d.files.is_empty());
     assert!(!d.description.contains("[b]"), "BBCode is converted");
     assert!(!d.description.contains("Ã"), "mojibake is undone");
     // Equipment and Quick Slots, Epic Loot: old files without a description.
     for id in [92, 387] {
-        let d = nexus::details(game::NEXUS_DOMAIN, game::NEXUS_GAME_ID, id).unwrap();
+        let d = nexus::details(NEXUS_DOMAIN, 3667, id).unwrap();
         println!("{}: {} files", d.info.name, d.files.len());
     }
 }

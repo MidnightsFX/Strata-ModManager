@@ -103,7 +103,7 @@ export function ImportWelcome() {
       </div>
       <ol className="welcome-steps">
         <li>Each profile is copied here with its mods and their settings. {managers} keep{managers.includes(" and ") ? "" : "s"} theirs as they are.</li>
-        <li>Mods from Thunderstore and Hexium update from here; your own builds show up as local mods.</li>
+        <li>Mods from Thunderstore and the other sites update from here; your own builds show up as local mods.</li>
         <li>Then pick a profile in the sidebar and press Launch.</li>
       </ol>
       <ImportPicker candidates={candidates} chosen={chosen} setChosen={setChosen} />
