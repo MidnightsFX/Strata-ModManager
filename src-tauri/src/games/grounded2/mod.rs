@@ -337,7 +337,7 @@ mod tests {
         use deploy::Hooks as _;
         assert_eq!(st.game.target(&env, "Augusta/Binaries/Win64/dwmapi.dll"), "Augusta/Binaries/WinGRTS/dwmapi.dll");
         assert_eq!(st.game.target(&env, "Augusta/Content/Paks/~mods/a.pak"), "Augusta/Content/Paks/~mods/a.pak");
-        assert_eq!(env.config_dir.as_deref(), Some(root.join(r"local\Augusta\Saved\Config\Windows").display().to_string().as_str()));
+        assert_eq!(env.config_dir.as_deref().map(Path::new), Some(root.join("local/Augusta/Saved/Config/Windows").as_path()));
         fs::remove_dir_all(&root).unwrap();
     }
 }
