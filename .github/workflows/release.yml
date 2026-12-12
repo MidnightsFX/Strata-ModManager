@@ -190,7 +190,7 @@ jobs:
 
           **Windows:** \`strata_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
 
-          **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.
+          **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim or V Rising with a profile and Steam subscriptions are Windows-only for now.
 
           Strata offers new releases itself and installs them when you click **Update**. \`SHA256SUMS.txt\` lists the checksums of the files; \`latest.json\` is what the app reads to find this release.
           EOF
