@@ -9,8 +9,9 @@ pub const CURSEFORGE_GAME: u32 = 432;
 /// The Minecraft Launcher from the Microsoft Store or the Xbox app.
 #[cfg(windows)]
 const STORE_PACKAGE: &str = "Microsoft.4297127D64EC6_8wekyb3d8bbwe";
-/// What the Store launcher, the older stand-alone launcher and a launcher the user chose run as.
-const LAUNCHER_PROCESSES: [&str; 3] = ["Minecraft.exe", "gamelaunchhelper.exe", "MinecraftLauncher.exe"];
+/// What the Store launcher, the older stand-alone launcher, the Mac launcher and a launcher the
+/// user chose run as.
+const LAUNCHER_PROCESSES: [&str; 4] = ["Minecraft.exe", "gamelaunchhelper.exe", "MinecraftLauncher.exe", "Minecraft.app"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
@@ -128,7 +129,7 @@ fn default_dir() -> Option<PathBuf> {
 fn find_launcher(s: &Settings) -> Option<Launcher> {
     if !s.launcher_path.trim().is_empty() {
         let p = Path::new(s.launcher_path.trim());
-        return p.is_file().then(|| Launcher::Program(p.display().to_string()));
+        return (p.is_file() || is_app(p)).then(|| Launcher::Program(p.display().to_string()));
     }
     #[cfg(windows)]
     {
@@ -139,10 +140,20 @@ fn find_launcher(s: &Settings) -> Option<Launcher> {
         let classic = std::env::var_os("ProgramFiles(x86)").map(|p| PathBuf::from(p).join("Minecraft Launcher").join("MinecraftLauncher.exe"));
         classic.filter(|p| p.is_file()).map(|p| Launcher::Program(p.display().to_string()))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Applications"));
+        [Some(PathBuf::from("/Applications")), home].into_iter().flatten().map(|d| d.join("Minecraft.app")).find(|p| p.is_dir()).map(|p| Launcher::Program(p.display().to_string()))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         None
     }
+}
+
+/// A macOS app bundle, which is a folder and is started with `open`.
+fn is_app(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e == "app") && p.is_dir()
 }
 
 pub fn detect(s: &Settings) -> Env {
@@ -179,6 +190,7 @@ pub fn open_launcher(l: &Launcher) -> crate::util::Res<()> {
         Launcher::Store => std::process::Command::new("explorer.exe").arg(format!(r"shell:AppsFolder\{STORE_PACKAGE}!Minecraft")).spawn().map(|_| ()),
         #[cfg(not(windows))]
         Launcher::Store => return Err("The Store launcher only runs on Windows.".into()),
+        Launcher::Program(p) if is_app(Path::new(p)) => std::process::Command::new("open").arg("-a").arg(p).spawn().map(|_| ()),
         Launcher::Program(p) => std::process::Command::new(p).current_dir(Path::new(p).parent().unwrap_or(Path::new("."))).spawn().map(|_| ()),
     }
     .map_err(|e| format!("Could not open the Minecraft Launcher: {e}"))

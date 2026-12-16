@@ -20,7 +20,7 @@ function Sections({ draft, set }: { draft: MinecraftSettings; set: (s: Minecraft
         value={draft.launcherPath}
         detected={launcher}
         help="Leave empty to use the Minecraft Launcher that is installed."
-        file={{ name: "launcher program", extensions: ["exe"] }}
+        file={{ name: "launcher program", extensions: ["exe", "app"] }}
         onChange={(v) => set({ ...draft, launcherPath: v ?? "" })}
       />
       {env?.problems.map((p) => (

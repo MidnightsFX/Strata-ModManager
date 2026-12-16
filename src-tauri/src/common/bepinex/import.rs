@@ -25,7 +25,12 @@ pub fn manager_roots(def: &Def) -> Vec<(&'static str, PathBuf)> {
         roots.push(("Gale", appdata.join("com.kesomannen.gale").join(def.community()).join("profiles")));
         roots.push(("r2modman", appdata.join("r2modmanPlus-local").join(def.r2modman).join("profiles")));
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    if let Some(support) = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support")) {
+        roots.push(("Gale", support.join("com.kesomannen.gale").join(def.community()).join("profiles")));
+        roots.push(("r2modman", support.join("r2modmanPlus-local").join(def.r2modman).join("profiles")));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         roots.push(("Gale", home.join(".local/share/com.kesomannen.gale").join(def.community()).join("profiles")));
         roots.push(("r2modman", home.join(".config/r2modmanPlus-local").join(def.r2modman).join("profiles")));

@@ -3,7 +3,7 @@
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings, a RimWorld load order, Skyrim mods from Nexus Mods and Minecraft mods from Modrinth](docs/images/preview.gif)
 
 A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft**, **Skyrim** (Special Edition and
-the original), **Grounded 2** and **V Rising**, on Windows and Linux.
+the original), **Grounded 2** and **V Rising**, on Windows, Linux and macOS.
 
 More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [V Rising](docs/vrising.md) · [Modpacks](docs/modpacks.md) ·
 [Safety and stored files](docs/data.md) · [Development](docs/development.md)
@@ -16,6 +16,10 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
      `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim or V Rising with a profile and
      Steam subscriptions are Windows-only for now.
+   - **macOS:** open `strata_<version>_universal.dmg` and drag Strata into Applications. It isn't signed by
+     Apple yet, so the first time macOS won't open it: click **Done**, then **Open Anyway** in **System
+     Settings → Privacy & Security**. Valheim, RimWorld and Minecraft have Mac versions; launching Valheim with
+     a profile and Steam subscriptions are Windows-only for now.
    Strata looks for new versions itself: when one is out, an **Update** button at the top right of
    the window shows what changed, installs it and restarts. Copies of 0.4.0 and older need the new
    installer once.

@@ -1,4 +1,4 @@
-# Builds the Windows and Linux versions and publishes them as a GitHub release.
+# Builds the Windows, Linux and macOS versions and publishes them as a GitHub release.
 #
 # It starts when a version tag such as v1.2.3 is pushed (`npm run release` does that), or by hand
 # from the Actions tab ("Run workflow"), which tags the chosen commit itself. The version comes
@@ -9,6 +9,9 @@
 # if the key has one), and the release's latest.json lists them for the app's updater with the
 # changelog from this version down. The app reads latest.json from the latest release and installs
 # only files signed by the key whose public half is in tauri.conf.json.
+#
+# The Windows build is also code-signed with Azure Artifact Signing when the WINDOWS_SIGNING
+# variable is true, and unsigned otherwise (Windows code signing in docs/development.md).
 #
 # Actions are pinned to commits; the comment names the version.
 
@@ -34,6 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      windows_signing: ${{ steps.signing.outputs.windows_signing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +71,38 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - id: signing
+        name: Check the Windows code signing settings
+        env:
+          WINDOWS_SIGNING: ${{ vars.WINDOWS_SIGNING }}
+          HAS_AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID != '' }}
+          HAS_AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          HAS_AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          if [ "$WINDOWS_SIGNING" != true ]; then
+            echo "Windows code signing is off (the WINDOWS_SIGNING variable isn't true), so the Windows installer will be unsigned."
+            echo "windows_signing=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=()
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do
+            has="HAS_$name"
+            [ "${!has}" = true ] || missing+=("secret $name")
+          done
+          for name in ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
+            [ -n "${!name}" ] || missing+=("variable $name")
+          done
+          if [ ${#missing[@]} != 0 ]; then
+            list=$(printf '%s, ' "${missing[@]}")
+            echo "::error::WINDOWS_SIGNING is true, but code signing is missing: ${list%, }. Set them, or set WINDOWS_SIGNING to false. See Windows code signing in docs/development.md."
+            exit 1
+          fi
+          echo "The Windows build will be code-signed."
+          echo "windows_signing=true" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.name }})
     needs: version
@@ -79,6 +115,10 @@ jobs:
           - name: Linux
             # The oldest Ubuntu the runners offer, so the .deb and AppImage also run on older systems.
             os: ubuntu-22.04
+          - name: macOS
+            os: macos-latest
+            # One app for both Apple Silicon and Intel Macs.
+            target: universal-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -86,6 +126,8 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      SIGN_WINDOWS: ${{ matrix.name == 'Windows' && needs.version.outputs.windows_signing == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +139,11 @@ jobs:
           cache: npm
 
       - name: Update Rust
-        run: rustup update stable --no-self-update && rustup default stable
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          if [ "$TARGET" = universal-apple-darwin ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
 
       - name: Install the Linux build libraries
         if: runner.os == 'Linux'
@@ -114,22 +160,63 @@ jobs:
           npm run web:build
           npm test
 
-      # Bundles come from tauri.windows.conf.json (NSIS installer) and tauri.linux.conf.json
-      # (.deb and AppImage).
+      # Tauri runs the sign command on strata.exe, the installer's NSIS plugins, its uninstaller and
+      # the installer. artifact-signing-cli signs through signtool and timestamps by default.
+      - name: Set up Windows code signing
+        if: env.SIGN_WINDOWS == 'true'
+        env:
+          ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          CERTIFICATE_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          cargo install --locked artifact-signing-cli@0.12.0
+          # Otherwise artifact-signing-cli only looks for the signtool of one Windows SDK version.
+          signtool=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/signtool.exe | sort -V | tail -n 1)
+          echo "SIGNTOOL_PATH=$(cygpath -w "$signtool")" >> "$GITHUB_ENV"
+          config="$RUNNER_TEMP/windows-signing.json"
+          node -e '
+            const [endpoint, account, profile] = process.argv.slice(1);
+            const args = ["-e", endpoint, "-a", account, "-c", profile, "-d", "Strata", "%1"];
+            console.log(JSON.stringify({ bundle: { windows: { signCommand: { cmd: "artifact-signing-cli", args } } } }));
+          ' "$ENDPOINT" "$ACCOUNT" "$CERTIFICATE_PROFILE" > "$config"
+          cat "$config"
+          echo "SIGNING_CONFIG=$config" >> "$GITHUB_ENV"
+
+      # Bundles come from tauri.windows.conf.json (NSIS installer), tauri.linux.conf.json
+      # (.deb and AppImage) and tauri.macos.conf.json (.app and .dmg, signed ad hoc rather than by
+      # an Apple developer certificate).
       - name: Build
-        run: npm run build
+        env:
+          AZURE_TENANT_ID: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
+        run: npm run build -- ${TARGET:+--target "$TARGET"} ${SIGNING_CONFIG:+--config "$SIGNING_CONFIG"}
 
       - name: Collect the files
         run: |
-          bundle=src-tauri/target/release/bundle
+          bundle=src-tauri/target/${TARGET:+$TARGET/}release/bundle
           mkdir out
           if [ "$RUNNER_OS" = Windows ]; then
             cp "$bundle"/nsis/*-setup.exe "out/strata_${VERSION}_x64-setup.exe"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            cp "$bundle"/dmg/*.dmg "out/strata_${VERSION}_universal.dmg"
+            # The updater replaces the app with the one in this archive. COPYFILE_DISABLE keeps
+            # macOS's ._ metadata files out of it.
+            COPYFILE_DISABLE=1 tar -czf "out/strata_${VERSION}_universal.app.tar.gz" -C "$bundle/macos" Strata.app
           else
             cp "$bundle"/deb/*.deb "out/strata_${VERSION}_amd64.deb"
             cp "$bundle"/appimage/*.AppImage "out/strata_${VERSION}_amd64.AppImage"
           fi
           ls -l out
+
+      # Smart App Control also blocks a signed installer when a plugin it unpacks and loads is
+      # unsigned, so this looks inside the installer too.
+      - name: Check the Windows signatures
+        if: env.SIGN_WINDOWS == 'true'
+        run: |
+          installer="out/strata_${VERSION}_x64-setup.exe"
+          7z x "$installer" -o"$RUNNER_TEMP/installer" -y > /dev/null
+          pwsh -NoProfile -File scripts/check-signatures.ps1 "$installer" "$RUNNER_TEMP/installer"
 
       # The signature records the version, so one release's file can't be offered as another's.
       - name: Sign the files for the updater
@@ -160,6 +247,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
+      WINDOWS_SIGNED: ${{ needs.version.outputs.windows_signing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,12 +273,18 @@ jobs:
           changes=$(awk -v heading="**$VERSION**" '{ sub(/\r$/, "") } $0 == heading { found = 1; next } found && /^\*\*[0-9]/ { exit } found' ../source/CHANGELOG.md)
           node ../source/scripts/updater-manifest.mjs "$VERSION" "$GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG" ../signatures ../source/CHANGELOG.md > latest.json
           cat latest.json
+          unsigned=""
+          if [ "$WINDOWS_SIGNED" != true ]; then
+            unsigned=" The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs."
+          fi
           cat > ../notes.md <<EOF
           $changes
 
-          **Windows:** \`strata_${VERSION}_x64-setup.exe\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm before it runs.
+          **Windows:** \`strata_${VERSION}_x64-setup.exe\`.$unsigned
 
           **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim or V Rising with a profile and Steam subscriptions are Windows-only for now.
+
+          **macOS:** \`strata_${VERSION}_universal.dmg\` runs on Apple Silicon and Intel Macs; drag Strata into Applications. It isn't signed by Apple yet, so the first time macOS refuses to open it: click **Done**, then **Open Anyway** in System Settings → Privacy & Security. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.
 
           Strata offers new releases itself and installs them when you click **Update**. \`SHA256SUMS.txt\` lists the checksums of the files; \`latest.json\` is what the app reads to find this release.
           EOF

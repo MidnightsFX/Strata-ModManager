@@ -5,9 +5,10 @@
 //   node scripts/updater-manifest.mjs <version> <download address> <signatures folder> [CHANGELOG.md]
 //
 // The folder holds a `<file>.sig` from `tauri signer sign` for each file of the release, which is
-// downloaded from `<download address>/<file>`. The .exe is the Windows installer. The notes are the
-// changelog from the version's `**x.y.z**` line down, so a copy that skipped releases can show what
-// each of them changed.
+// downloaded from `<download address>/<file>`. The .exe is the Windows installer; the .app.tar.gz
+// holds the macOS app, one build for both Apple Silicon and Intel, so it is listed for both. The
+// notes are the changelog from the version's `**x.y.z**` line down, so a copy that skipped releases
+// can show what each of them changed.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ const update = (ext) => {
 const exe = update(".exe");
 const appimage = update(".AppImage");
 const deb = update(".deb");
+const mac = update(".app.tar.gz");
 
 // The updater looks for "<os>-<arch>-<bundle>" first, then "<os>-<arch>".
 const platforms = Object.fromEntries(
@@ -35,10 +37,14 @@ const platforms = Object.fromEntries(
     "linux-x86_64": appimage,
     "linux-x86_64-appimage": appimage,
     "linux-x86_64-deb": deb,
+    "darwin-aarch64": mac,
+    "darwin-aarch64-app": mac,
+    "darwin-x86_64": mac,
+    "darwin-x86_64-app": mac,
   }).filter(([, u]) => u),
 );
 if (!Object.keys(platforms).length) {
-  console.error(`No .exe, .AppImage or .deb signature in ${folder}.`);
+  console.error(`No .exe, .AppImage, .deb or .app.tar.gz signature in ${folder}.`);
   process.exit(1);
 }
 

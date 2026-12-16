@@ -129,7 +129,24 @@ pub fn running(names: &[&str]) -> Vec<u32> {
     out
 }
 
-#[cfg(not(windows))]
+/// On macOS a name can also be an app bundle (`RimWorldMac.app`): its program runs from inside it.
+#[cfg(target_os = "macos")]
+pub fn running(names: &[&str]) -> Vec<u32> {
+    // There is no /proc; `ps` gives each process's program as a full path.
+    let Ok(out) = Command::new("ps").args(["-axo", "pid=,comm="]).output() else { return Vec::new() };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (pid, program) = line.trim_start().split_once(' ')?;
+            let path = std::path::Path::new(program.trim());
+            let bundles = path.components().map(|c| c.as_os_str()).filter(|c| c.to_string_lossy().ends_with(".app"));
+            let matches = path.file_name().into_iter().chain(bundles).any(|c| names.iter().any(|n| c.to_string_lossy().eq_ignore_ascii_case(n)));
+            matches.then(|| pid.parse().ok()).flatten()
+        })
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn running(names: &[&str]) -> Vec<u32> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir("/proc") {
@@ -162,7 +179,12 @@ pub fn alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn alive(pid: u32) -> bool {
+    Command::new("kill").arg("-0").arg(pid.to_string()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn alive(pid: u32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }

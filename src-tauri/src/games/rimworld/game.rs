@@ -68,18 +68,19 @@ pub fn default_config_dir() -> Option<PathBuf> {
     }
 }
 
+/// On macOS the game's Data and Mods folders are inside its app bundle, so the bundle is the
+/// game folder as well as what gets started.
+const MAC_APP: &str = "RimWorldMac.app";
+
 pub fn running() -> bool {
-    !crate::common::process::running(&["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux"]).is_empty()
+    !crate::common::process::running(&["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe", "RimWorldLinux", MAC_APP]).is_empty()
 }
 
 fn find_exe(game_dir: &Path) -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe"]
-    } else if cfg!(target_os = "macos") {
-        &["RimWorldMac.app"]
-    } else {
-        &["RimWorldLinux"]
-    };
+    if cfg!(target_os = "macos") {
+        return game_dir.extension().is_some_and(|e| e == "app").then(|| game_dir.to_path_buf());
+    }
+    let names: &[&str] = if cfg!(windows) { &["RimWorld.exe", "RimWorldWin64.exe", "RimWorldWin.exe"] } else { &["RimWorldLinux"] };
     names.iter().map(|n| game_dir.join(n)).find(|p| p.exists())
 }
 
@@ -95,7 +96,8 @@ pub fn detect(settings: &Settings) -> GameEnv {
         .as_ref()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .or_else(|| found.as_ref().map(|f| f.install_dir.clone()));
+        .or_else(|| found.as_ref().map(|f| f.install_dir.clone()))
+        .map(|dir| if cfg!(target_os = "macos") && dir.join(MAC_APP).join("Data").exists() { dir.join(MAC_APP) } else { dir });
     match &game_dir {
         Some(dir) if dir.join("Data").exists() => {
             env.game_dir = Some(dir.display().to_string());

@@ -1,3 +1,6 @@
+**0.8.0**
+- Strata now has a macOS version for Apple Silicon and Intel Macs, which finds Valheim, RimWorld and Minecraft there.
+
 **0.7.0**
 - Adds Grounded 2: mods from Nexus Mods or archives, including UE4SS and the mods that need it, each profile put into the game folder when it is in use.
 - Adds V Rising: BepInEx mods from Thunderstore and Nexus Mods with a separate set for each profile, Gale and r2modman imports, and a server that runs a profile's mods.

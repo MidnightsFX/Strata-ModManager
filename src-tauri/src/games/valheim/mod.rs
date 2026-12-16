@@ -18,7 +18,13 @@ pub static BEP: Def = Def {
     game: &DEF,
     app_id: 892970,
     folder: "Valheim",
-    exe: if cfg!(windows) { "valheim.exe" } else { "valheim.x86_64" },
+    exe: if cfg!(windows) {
+        "valheim.exe"
+    } else if cfg!(target_os = "macos") {
+        "Valheim.app"
+    } else {
+        "valheim.x86_64"
+    },
     loader: "denikson-BepInExPack_Valheim",
     r2modman: "Valheim",
     join: Some(server::join),

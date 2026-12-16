@@ -30,7 +30,8 @@ pub fn detect(def: &Def, s: &Settings) -> Env {
     let mut env = Env { steam_root: library::steam_root().map(|p| p.display().to_string()), ..Default::default() };
     let game = configured(&s.game_dir).or_else(|| library::find_app(def.app_id, def.folder).map(|a| a.install_dir));
     match game {
-        Some(dir) if dir.join(def.exe).is_file() => {
+        // exists, not is_file: on macOS the game is an app bundle, which is a folder.
+        Some(dir) if dir.join(def.exe).exists() => {
             env.exe = Some(dir.join(def.exe).display().to_string());
             env.game_dir = Some(dir.display().to_string());
         }

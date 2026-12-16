@@ -581,6 +581,11 @@ pub async fn bepinex_get_profile(app: AppHandle, game: GameId, id: String) -> Re
 }
 
 pub(crate) fn launch(app: &AppHandle, st: &BepState, id: &str, req: &LaunchRequest) -> Res<Launched> {
+    // The Mac game is a signed app bundle that refuses BepInEx's injected library, and Steam has
+    // no `steam` program in its folder there to start it through.
+    if cfg!(target_os = "macos") {
+        return Err(format!("Strata can't launch {} on macOS yet. Start it from Steam.", st.def.name()));
+    }
     let vanilla = req.vanilla;
     let (plan, dir, game_dir, mode) = launch_plan(st, id, vanilla, None, None, req.join)?;
     // Started directly, another copy of the game elsewhere (a test run) is no obstacle.

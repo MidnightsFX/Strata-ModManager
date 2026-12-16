@@ -1,5 +1,5 @@
-# Runs the tests on Windows and Linux for every push to main and every pull request, so a failure
-# that shows on only one system turns up before a release is tagged.
+# Runs the tests on Windows, Linux and macOS for every push to main and every pull request, so a
+# failure that shows on only one system turns up before a release is tagged.
 #
 # Actions are pinned to commits; the comment names the version.
 
@@ -28,6 +28,8 @@ jobs:
             os: windows-latest
           - name: Linux
             os: ubuntu-22.04
+          - name: macOS
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
