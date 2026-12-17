@@ -73,4 +73,7 @@ export const rimworld: GameUi = {
     const s = useRimWorld.getState();
     return s.ready && isDirty(s) ? `${s.profile?.name ?? "This RimWorld profile"} has unsaved changes.` : null;
   },
+  reload: async () => {
+    if (useRimWorld.getState().ready) await useRimWorld.getState().init();
+  },
 };

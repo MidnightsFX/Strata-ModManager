@@ -15,4 +15,8 @@ active: Array<string>,
  * The game's plugins.txt, when it has a different order than the profile: another tool or the
  * game changed it.
  */
-gameActive: Array<string> | null, };
+gameActive: Array<string> | null, 
+/**
+ * The profile's, to send back with a save.
+ */
+revision: number, };

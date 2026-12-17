@@ -1,5 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import { errorText } from "../../api";
+import { errorText, unlessStale } from "../../api";
 import { createDeploy, type Deploy } from "../../deploy/store";
 import { isDirty, orderedSlice, type ListEntry, type OrderedList } from "../../mods/ordered";
 import { useShell } from "../../shell/store";
@@ -9,6 +9,8 @@ interface PluginsExtra {
   info: Map<string, SkyrimPlugin>;
   /** The game's plugins.txt, when another tool or the game changed it since Strata wrote it. */
   gameActive: string[] | null;
+  /** The profile's when the plugins were last read, sent back with a save. */
+  revision: number | undefined;
   /** Reads the profile's plugins again, keeping unsaved changes to the order. */
   refresh: () => Promise<void>;
   save: () => Promise<boolean>;
@@ -73,6 +75,7 @@ export function createSkyrim(game: SkyrimGame): Skyrim {
     ...orderedSlice<ListEntry>(game, set, get, undefined, PLUGINS),
     info: new Map(),
     gameActive: null,
+    revision: undefined,
 
     refresh: async () => {
       const p = useGame.getState().profile;
@@ -81,7 +84,7 @@ export function createSkyrim(game: SkyrimGame): Skyrim {
         const v = await sk.plugins(p.id);
         const s = get();
         s.setMods(v.rows);
-        set({ info: new Map(v.info.map((i) => [i.name, i])), gameActive: v.gameActive });
+        set({ info: new Map(v.info.map((i) => [i.name, i])), gameActive: v.gameActive, revision: v.revision });
         if (!isDirty(s) || !s.saved.length) return s.loadList(entries(v.active));
         // Unsaved changes stay; plugins that are gone leave them, and ones a new mod brought join.
         const have = new Set(v.rows.map((r) => r.key));
@@ -98,10 +101,10 @@ export function createSkyrim(game: SkyrimGame): Skyrim {
     save: async () => {
       const p = useGame.getState().profile;
       if (!p) return false;
-      const v = await shell().run("Saving…", () => sk.savePlugins(p.id, get().active));
+      const v = await shell().run("Saving…", () => unlessStale(() => sk.savePlugins(p.id, get().active, get().revision), get().refresh));
       if (!v) return false;
       get().setMods(v.rows);
-      set({ info: new Map(v.info.map((i) => [i.name, i])), gameActive: v.gameActive });
+      set({ info: new Map(v.info.map((i) => [i.name, i])), gameActive: v.gameActive, revision: v.revision });
       get().markSaved(entries(v.active));
       get().recheck();
       shell().toast("success", "Saved the load order.");

@@ -26,7 +26,7 @@ export interface Edition {
 export function pluginsApi(game: SkyrimGame) {
   return {
     plugins: (profile: string) => invoke<SkyrimPlugins>("skyrim_plugins", { game, profile }),
-    savePlugins: (profile: string, active: string[]) => invoke<SkyrimPlugins>("skyrim_save_plugins", { game, profile, active }),
+    savePlugins: (profile: string, active: string[], revision?: number) => invoke<SkyrimPlugins>("skyrim_save_plugins", { game, profile, active, revision }),
   };
 }
 

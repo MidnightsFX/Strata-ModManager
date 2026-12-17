@@ -157,6 +157,15 @@ export interface AppInfo {
   onboarding: boolean;
   /** This copy can update itself from GitHub. */
   updates: boolean;
+  cli: CliInfo;
+}
+
+export interface CliInfo {
+  /** strata-cli beside this program, when it is there. */
+  path: string | null;
+  os: string;
+  /** Running from an AppImage, whose folder lasts only while it runs. */
+  appimage: boolean;
 }
 
 /** Another mod manager's profile that can be imported. */
@@ -337,6 +346,8 @@ export const api = {
   /** Whether a CurseForge key is saved; with `check`, fails when CurseForge no longer takes it. */
   curseforgeStatus: (check: boolean) => invoke<boolean>("curseforge_status", { check }),
   curseforgeSetKey: (key: string | null) => invoke<boolean>("curseforge_set_key", { key }),
+  steamKeyStatus: (check: boolean) => invoke<boolean>("steam_key_status", { check }),
+  steamSetKey: (key: string | null) => invoke<boolean>("steam_set_key", { key }),
   /** With `check`, asks Modrinth whose token it is. */
   modrinthStatus: (check: boolean) => invoke<ModrinthStatus>("modrinth_status", { check }),
   modrinthSetToken: (token: string | null) => invoke<ModrinthStatus>("modrinth_set_token", { token }),
@@ -376,4 +387,17 @@ export function errorText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
   return JSON.stringify(e);
+}
+
+/** The backend's answer to a save that would overwrite a list strata-cli changed since the page loaded it. */
+const STALE = "This profile changed outside this window.";
+
+/** Runs `save`; when it is refused for that, reloads before passing the error on. */
+export async function unlessStale<T>(save: () => Promise<T>, reload: () => Promise<void>): Promise<T> {
+  try {
+    return await save();
+  } catch (e) {
+    if (errorText(e) === STALE) await reload();
+    throw e;
+  }
 }

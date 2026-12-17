@@ -2,8 +2,8 @@
 //! the release's `latest.json`, which `plugins.updater` in tauri.conf.json reads from the latest
 //! GitHub release; pre-releases are never "latest", so only full releases are offered.
 
-use crate::sources::markdown;
-use crate::util::Res;
+use strata_core::sources::markdown;
+use strata_core::util::Res;
 use semver::Version;
 use serde::Serialize;
 use std::sync::Mutex;

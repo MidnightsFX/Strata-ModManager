@@ -70,6 +70,9 @@ follows the download, and exits. Steam shows you as playing RimWorld only for th
 `steam_api64.dll` (Valve's redistributable, in `src-tauri/redist`) is delay-loaded, so the app
 still starts without it; only the Steam buttons stop working.
 
+[strata-cli](cli.md) installs Workshop mods this way when Steam is running on Windows, and through
+SteamCMD otherwise; searching the Workshop from it needs a Steam Web API key.
+
 Steam accepts an unsubscribe at once but can leave the files on disk for minutes. The game stops
 loading the mod right away, so the app deletes `<workshop folder>\<item id>` itself after Steam
 confirms the unsubscribe.

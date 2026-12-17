@@ -1,13 +1,14 @@
 use super::with_game;
-use crate::common::game::{Game, GameId};
-use crate::common::profiles::{self, AnyProfile, NewProfile, ProfileSummary};
-use crate::util::Res;
+use strata_core::common::game::{Game, GameId};
+use strata_core::common::profiles::{self, AnyProfile, NewProfile, ProfileSummary};
+use strata_core::context::Core;
+use strata_core::util::Res;
 use serde::Serialize;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use ts_rs::TS;
 
-fn summaries(app: &AppHandle, g: &dyn Game) -> Vec<ProfileSummary> {
+fn summaries(app: &Core, g: &dyn Game) -> Vec<ProfileSummary> {
     profiles::summaries(&g.data_dir(app), g.summary_fields())
 }
 

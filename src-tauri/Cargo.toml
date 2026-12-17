@@ -1,11 +1,30 @@
-[package]
-name = "strata"
-version = "0.7.0"
-description = "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft and Skyrim."
+[workspace]
+members = ["core", "cli"]
+
+# The release version, which package.json and tauri.conf.json repeat.
+[workspace.package]
+version = "0.8.0"
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+# TypeScript types for the UI, written to src/bindings by `cargo test`.
+ts-rs = { version = "12", features = ["serde-json-impl"] }
+winreg = "0.52"
+
+[package]
+name = "strata"
+description = "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft and Skyrim."
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 
 [lib]
 name = "strata_lib"
@@ -15,39 +34,20 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+strata-core = { path = "core" }
 tauri = { version = "2", features = ["protocol-asset", "unstable"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-roxmltree = "0.20"
-semver = "1"
-rayon = "1"
-ureq = { version = "2", features = ["json"] }
-flate2 = "1"
-base64 = "0.22"
 tauri-plugin-single-instance = "2"
-zip = { version = "9", default-features = false, features = ["deflate", "deflate64"] }
-sha2 = "0.10"
-getrandom = "0.3"
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-ammonia = "4"
-serde_yaml_ng = "0.10"
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate"] }
-# TypeScript types for the UI, written to src/bindings by `cargo test`.
-ts-rs = { version = "12", features = ["serde-json-impl"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+ts-rs.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
-junction = "1"
-# Subscribing through the Steam client. Only the short-lived worker process loads it; see
-# build.rs for how steam_api64.dll is delay-loaded.
-# raw-bindings for the Workshop vote, which the crate does not wrap.
-steamworks = { version = "0.13", features = ["raw-bindings"] }
-# Without windows-native, keyring keeps passwords in memory only.
-keyring = { version = "3.6", features = ["windows-native"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+winreg.workspace = true
 
 # The mod index parser is unusably slow unoptimized, even in dev builds.
 [profile.dev.package.serde_json]

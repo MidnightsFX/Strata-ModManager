@@ -1,7 +1,7 @@
 use super::with_game;
-use crate::common::config::{self, ConfigContent, ConfigList, ConfigOps};
-use crate::common::game::{Game, GameId};
-use crate::util::Res;
+use strata_core::common::config::{self, ConfigContent, ConfigList, ConfigOps};
+use strata_core::common::game::{Game, GameId};
+use strata_core::util::Res;
 use tauri::AppHandle;
 
 fn ops(g: &dyn Game) -> Res<&dyn ConfigOps> {

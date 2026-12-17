@@ -6,7 +6,7 @@ A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft*
 the original), **Grounded 2** and **V Rising**, on Windows, Linux and macOS.
 
 More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [V Rising](docs/vrising.md) · [Modpacks](docs/modpacks.md) ·
-[Safety and stored files](docs/data.md) · [Development](docs/development.md)
+[Command line](docs/cli.md) · [Safety and stored files](docs/data.md) · [Development](docs/development.md)
 
 ## Install and get started
 
@@ -42,6 +42,15 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    **Launch Grounded 2**.
 10. **V Rising:** as for Valheim, pick or create a profile, find mods in **Browse**, click **Install**, then
     **Launch V Rising**; the **Server** page runs its server with a profile's mods.
+
+## Command line
+
+`strata-cli` searches, installs and updates mods and manages profiles from a terminal, for every game, on
+Windows, Linux and macOS, and works beside an open window. For example
+`strata-cli -g valheim install RandyKnapp-EpicLoot` installs Epic Loot and the mods it needs into Valheim's
+profile in use. It comes with the app: the Windows installer puts it on your PATH, the `.deb` installs
+`/usr/bin/strata-cli`, and on macOS **Settings → Command line** shows how to link it. Each release also has it
+alone, for servers and computers without the app. See [Command line](docs/cli.md).
 
 ## Modpacks
 

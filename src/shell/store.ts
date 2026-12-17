@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, errorText, type GameId, type GameInfo } from "../api";
+import { api, errorText, type CliInfo, type GameId, type GameInfo } from "../api";
 
 /** A message in the sidebar's activity area. */
 export interface Toast {
@@ -48,6 +48,7 @@ interface State {
   appVersion: string;
   /** This copy can update itself from GitHub. */
   appUpdates: boolean;
+  cli: CliInfo | null;
   /** The active game's page that is showing. */
   view: string;
   /** The page each game showed last, which it opens on again. */
@@ -117,6 +118,7 @@ export const useShell = create<Shell>((set, get) => ({
   game: "rimworld",
   appVersion: "",
   appUpdates: false,
+  cli: null,
   view: "mods",
   views: savedViews(),
   servers: {},
@@ -139,6 +141,7 @@ export const useShell = create<Shell>((set, get) => ({
         view: get().views[info.active] ?? get().view,
         appVersion: info.version,
         appUpdates: info.updates,
+        cli: info.cli,
       });
     } catch (e) {
       set({ bootError: errorText(e) });

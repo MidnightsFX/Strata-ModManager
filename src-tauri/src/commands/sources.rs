@@ -1,15 +1,17 @@
 //! What a game's mod sources say about their mods.
 
 use super::with_game;
-use crate::app::Shared;
-use crate::common::game::{source_on, Game, GameId, SourceDef};
-use crate::common::mods::ModRef;
-use crate::sources::curseforge::{self, Class, Page, Query};
-use crate::sources::modrinth::{self, MODRINTH};
-use crate::sources::pending::{self, Pending};
-use crate::sources::{self, Doc, Like, SourceMod, SourceUpdate};
-use crate::util::{blocking, Res};
-use tauri::{AppHandle, Manager};
+use strata_core::common::game::{source_on, Game, GameId, SourceDef};
+use strata_core::common::mods::ModRef;
+use strata_core::context::Core;
+use strata_core::settings::Shared;
+use strata_core::sources::curseforge::{self, Class, Page, Query};
+use strata_core::sources::modrinth::{self, MODRINTH};
+use strata_core::sources::pending::{self, Pending};
+use strata_core::sources::{self, Doc, Like, SourceMod, SourceUpdate};
+use super::blocking;
+use strata_core::util::Res;
+use tauri::AppHandle;
 
 #[tauri::command]
 pub async fn source_details(app: AppHandle, game: GameId, fetch: ModRef) -> Res<Option<SourceMod>> {
@@ -71,7 +73,7 @@ pub async fn source_pending_find(items: Vec<Pending>) -> Res<Vec<Option<String>>
     .await
 }
 
-fn curseforge(app: &AppHandle, g: &dyn Game) -> Res<(String, u32)> {
+fn curseforge(app: &Core, g: &dyn Game) -> Res<(String, u32)> {
     let SourceDef::CurseForge(game) = source_on(app, g, curseforge::CURSEFORGE)? else { unreachable!() };
     let key = curseforge::load_key(&app.state::<Shared>().root_dir).ok_or("Add your CurseForge API key in Settings to browse CurseForge.")?;
     Ok((key, game))

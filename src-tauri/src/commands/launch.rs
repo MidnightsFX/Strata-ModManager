@@ -1,6 +1,6 @@
 use super::with_game;
-use crate::common::game::{GameId, LaunchRequest, Launched};
-use crate::util::Res;
+use strata_core::common::game::{GameId, LaunchRequest, Launched};
+use strata_core::util::Res;
 use tauri::AppHandle;
 
 #[tauri::command]

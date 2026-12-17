@@ -37,7 +37,8 @@ Strata manages Conan Exiles Enhanced (Steam app 440900) and its Legacy edition (
   [Steam subscriptions](rimworld.md#steam-subscriptions)); Steam shows you as playing Conan Exiles
   for the few seconds each takes, and while required mods are read.
 - **SteamCMD** downloads Workshop mods without subscribing (Conan allows anonymous downloads) and
-  installs the dedicated server.
+  installs the dedicated server. [strata-cli](cli.md) uses it off Windows, or when Steam is not
+  running; searching the Workshop from it needs a Steam Web API key.
 - **Server**: install or update the dedicated server with SteamCMD, then start and stop it with a
   profile, which the Server page chooses apart from the profile in use. Starting writes the profile's mod list into the server's own `modlist.txt`, with each
   pak's path on this machine, and copies the profile's settings files into the server's

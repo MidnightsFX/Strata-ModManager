@@ -28,7 +28,8 @@ game folder in *Settings*.
   with each option's picture and description, and the options it recommends picked for you. It
   knows which plugins the profile has, so options that need another mod show as usable or not.
   Your answers are kept with the mod: *Reinstall* asks again starting from them, and an update
-  starts from them too.
+  starts from them too. [strata-cli](cli.md) asks the same questions on the terminal, or takes the
+  installer's own choices with `--fomod defaults`.
 - **Updates**: *Check for updates* asks Nexus Mods for newer files of the profile's mods; *Update
   all* or *Update* on a mod installs them. An update keeps the mod's place in the list.
 - **Plugins**: the profile's `.esm`, `.esp` and `.esl` files in load order, from its mods and the

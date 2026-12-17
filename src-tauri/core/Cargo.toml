@@ -1,0 +1,40 @@
+[package]
+name = "strata-core"
+description = "Strata's games, mod sources and profiles, without its window."
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+ts-rs.workspace = true
+roxmltree = "0.20"
+semver = "1"
+rayon = "1"
+ureq = { version = "2", features = ["json"] }
+dirs = "7"
+flate2 = "1"
+base64 = "0.22"
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64"] }
+sha2 = "0.10"
+getrandom = "0.3"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+serde_yaml_ng = "0.10"
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate"] }
+open = "5"
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+junction = "1"
+# Subscribing through the Steam client. Only the short-lived worker process loads it; the
+# programs' build.rs delay-loads steam_api64.dll.
+# raw-bindings for the Workshop vote, which the crate does not wrap.
+steamworks = { version = "0.13", features = ["raw-bindings"] }
+# Without windows-native, keyring keeps passwords in memory only.
+keyring = { version = "3.6", features = ["windows-native"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }

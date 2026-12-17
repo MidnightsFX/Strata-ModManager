@@ -3,54 +3,39 @@
 //! handed to the app (nxm:// from Nexus Mods, strata:// from mod servers), and imports from other
 //! mod managers.
 
-use crate::common::game::{GameDef, GameId, Games};
-use crate::common::import::{ImportItem, ImportReport, OtherProfile};
-use crate::util::{blocking, read_json, write_json, Res};
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use strata_core::common::game::{GameDef, GameId};
+use strata_core::common::import::{ImportItem, ImportReport, OtherProfile};
+use strata_core::context::{Core, Event, Host};
+use strata_core::settings::{AppSettings, Shared};
+use crate::commands::blocking;
+use strata_core::util::Res;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AppSettings {
-    pub active_game: Option<GameId>,
-    /// The app is registered as the handler of nxm:// links.
-    pub nexus_links: bool,
-    /// The nxm:// handler that was registered before the app took over, put back when it stops.
-    pub nexus_previous_handler: Option<String>,
-    /// Other managers' profile folders the start-up import has offered (lowercase paths).
-    pub import_seen: Vec<String>,
-    /// The user asked not to be offered imports at start-up again.
-    pub import_prompt_off: bool,
-    /// A SteamCMD program the user chose; otherwise the copy the app sets up is used.
-    pub steamcmd_path: Option<String>,
-    /// Games the user turned off: they leave the game strip, and links and imports pass them by.
-    pub disabled_games: Vec<GameId>,
-    /// The welcome setup was finished or skipped. Settings saved before the setup existed lack
-    /// it and count as done, so only a new install (no `app.json` yet) shows the setup.
-    #[serde(default = "yes")]
-    pub onboarded: bool,
-}
+pub struct Window(pub AppHandle);
 
-fn yes() -> bool {
-    true
-}
+impl Host for Window {
+    fn emit(&self, event: Event) {
+        let _ = self.0.emit(event.name(), &event);
+    }
 
-impl AppSettings {
-    pub fn game_on(&self, id: &GameId) -> bool {
-        !self.disabled_games.contains(id)
+    fn allow_files(&self, dir: &Path, recursive: bool) {
+        let _ = self.0.asset_protocol_scope().allow_directory(dir, recursive);
     }
 }
 
-pub struct Shared {
-    pub root_dir: PathBuf,
-    app: Mutex<AppSettings>,
-    /// Links received before the UI asked for them, with the game each one is for (None for the app's own).
-    pending_links: Mutex<Vec<(Option<GameId>, AppLink)>>,
+pub fn core(app: &AppHandle) -> Core {
+    app.state::<Core>().inner().clone()
 }
+
+/// Links received before the UI asked for them, with the game each one is for (None for the
+/// app's own).
+#[derive(Default)]
+pub struct Links(Mutex<Vec<(Option<GameId>, AppLink)>>);
 
 /// A link handed to the app (nxm:// from Nexus Mods, strata:// from Mod Host servers).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -59,37 +44,6 @@ pub struct AppLink {
     pub link: String,
     /// Why no game can open it.
     pub problem: Option<String>,
-}
-
-impl Shared {
-    pub fn new(root_dir: PathBuf) -> Self {
-        let app = read_json(&root_dir.join("app.json")).unwrap_or_default();
-        Shared { root_dir, app: Mutex::new(app), pending_links: Mutex::new(Vec::new()) }
-    }
-
-    pub fn settings(&self) -> MutexGuard<'_, AppSettings> {
-        self.app.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    pub fn save(&self, s: AppSettings) -> Res<()> {
-        write_json(&self.root_dir.join("app.json"), &s)?;
-        *self.settings() = s;
-        Ok(())
-    }
-
-    /// Where the app sets up its own copy of SteamCMD.
-    pub fn steamcmd_dir(&self) -> PathBuf {
-        self.root_dir.join("steamcmd")
-    }
-
-    pub fn steamcmd_exe(&self) -> PathBuf {
-        self.settings()
-            .steamcmd_path
-            .clone()
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.steamcmd_dir().join(crate::steam::steamcmd::exe_name()))
-    }
 }
 
 fn is_nxm(link: &str) -> bool {
@@ -102,10 +56,10 @@ fn is_nxm(link: &str) -> bool {
 fn route(games: &[&GameDef], link: &str, active: Option<&GameId>) -> Result<Option<GameId>, String> {
     let id = |g: &&GameDef| Some(GameId::from(g.id));
     if is_nxm(link) {
-        let domain = crate::sources::nexus::parse_nxm(link)?.game;
+        let domain = strata_core::sources::nexus::parse_nxm(link)?.game;
         return games.iter().find(|g| g.nexus().is_some_and(|n| n.domain.eq_ignore_ascii_case(&domain))).map(id).ok_or(format!("Strata does not manage {domain} mods from Nexus Mods."));
     }
-    let url = tauri::Url::parse(link.trim()).map_err(|_| "Strata cannot open this link.".to_string())?;
+    let url = url::Url::parse(link.trim()).map_err(|_| "Strata cannot open this link.".to_string())?;
     match url.host_str().unwrap_or_default().to_ascii_lowercase().as_str() {
         "auth" => Ok(None),
         "modpack" => {
@@ -134,16 +88,17 @@ fn route_on(games: &[&GameDef], link: &str, s: &AppSettings) -> Result<Option<Ga
 /// Queues the links among a command line's arguments for whoever opens them, makes the last
 /// game one's game active, and tells the UI (the game, or null for the app's own links).
 pub fn take_links_from_args(app: &AppHandle, args: &[String]) {
-    let shared = app.state::<Shared>();
-    let games: Vec<&GameDef> = app.state::<Games>().iter().map(|g| g.def()).collect();
+    let core = core(app);
+    let shared = core.state::<Shared>();
+    let games: Vec<&GameDef> = core.games().iter().map(|g| g.def()).collect();
     let mut s = shared.settings().clone();
     let (mut any, mut last) = (false, None);
-    for link in args.iter().filter(|a| is_nxm(a) || crate::sources::is_source_link(a)) {
+    for link in args.iter().filter(|a| is_nxm(a) || strata_core::sources::is_source_link(a)) {
         let (game, problem) = match route_on(&games, link, &s) {
             Ok(game) => (game, None),
             Err(problem) => (None, Some(problem)),
         };
-        shared.pending_links.lock().unwrap_or_else(|e| e.into_inner()).push((game.clone(), AppLink { link: link.clone(), problem }));
+        app.state::<Links>().0.lock().unwrap_or_else(|e| e.into_inner()).push((game.clone(), AppLink { link: link.clone(), problem }));
         any = true;
         last = game.or(last);
     }
@@ -204,6 +159,22 @@ pub struct AppInfo {
     onboarding: bool,
     /// This copy can update itself from GitHub.
     updates: bool,
+    cli: CliInfo,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliInfo {
+    path: Option<String>,
+    os: &'static str,
+    /// The AppImage's folder lasts only while it runs, so nothing outside can use strata-cli there.
+    appimage: bool,
+}
+
+fn cli_info() -> CliInfo {
+    let name = if cfg!(windows) { "strata-cli.exe" } else { "strata-cli" };
+    let path = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).filter(|p| p.is_file());
+    CliInfo { path: path.map(|p| p.display().to_string()), os: std::env::consts::OS, appimage: std::env::var_os("APPIMAGE").is_some() }
 }
 
 /// The game to show: the one chosen while it is on, else the first installed game that is on,
@@ -215,10 +186,12 @@ fn active_of(games: &[GameInfo], chosen: Option<&GameId>) -> Option<GameId> {
 
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
+    let version = app.package_info().version.to_string();
+    let app = core(&app);
     blocking(move || {
         let s = app.state::<Shared>().settings().clone();
         let games: Vec<GameInfo> = app
-            .state::<Games>()
+            .games()
             .iter()
             .map(|g| {
                 let found = g.detect(&app);
@@ -229,14 +202,15 @@ pub async fn app_info(app: AppHandle) -> Res<AppInfo> {
             })
             .collect();
         let active = active_of(&games, s.active_game.as_ref()).ok_or("Strata knows no games.")?;
-        Ok(AppInfo { active, games, version: app.package_info().version.to_string(), onboarding: !s.onboarded, updates: crate::update::SUPPORTED })
+        Ok(AppInfo { active, games, version, onboarding: !s.onboarded, updates: crate::update::SUPPORTED, cli: cli_info() })
     })
     .await
 }
 
 #[tauri::command]
 pub async fn set_active_game(app: AppHandle, game: GameId) -> Res<()> {
-    let name = app.state::<Games>().get(game.as_str())?.def().name;
+    let app = core(&app);
+    let name = app.games().get(game.as_str())?.def().name;
     let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
     if !s.game_on(&game) {
@@ -264,7 +238,8 @@ fn games_off(all: &[&str], disabled: Vec<GameId>) -> Res<Vec<GameId>> {
 /// one shown; `app_info` picks another.
 #[tauri::command]
 pub async fn app_set_games(app: AppHandle, disabled: Vec<GameId>) -> Res<()> {
-    let all: Vec<&str> = app.state::<Games>().iter().map(|g| g.def().id).collect();
+    let app = core(&app);
+    let all: Vec<&str> = app.games().iter().map(|g| g.def().id).collect();
     let off = games_off(&all, disabled)?;
     let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
@@ -277,7 +252,9 @@ pub async fn app_set_games(app: AppHandle, disabled: Vec<GameId>) -> Res<()> {
 
 /// The welcome setup was finished or skipped: it no longer shows at start-up.
 #[tauri::command]
-pub async fn app_onboarding_done(shared: State<'_, Shared>) -> Res<()> {
+pub async fn app_onboarding_done(app: AppHandle) -> Res<()> {
+    let app = core(&app);
+    let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
     s.onboarded = true;
     shared.save(s)
@@ -285,8 +262,8 @@ pub async fn app_onboarding_done(shared: State<'_, Shared>) -> Res<()> {
 
 /// The links waiting for `game`, or with None the app's own; others stay queued.
 #[tauri::command]
-pub async fn take_pending_links(shared: State<'_, Shared>, game: Option<GameId>) -> Res<Vec<AppLink>> {
-    let mut pending = shared.pending_links.lock().unwrap_or_else(|e| e.into_inner());
+pub async fn take_pending_links(links: State<'_, Links>, game: Option<GameId>) -> Res<Vec<AppLink>> {
+    let mut pending = links.0.lock().unwrap_or_else(|e| e.into_inner());
     let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *pending).into_iter().partition(|(g, _)| *g == game);
     *pending = rest;
     Ok(mine.into_iter().map(|(_, link)| link).collect())
@@ -330,7 +307,7 @@ pub fn nxm_registered() -> bool {
 
 /// Makes this app the handler of nxm:// links (for this Windows user), or hands them back to
 /// whichever program had them before.
-pub fn set_nxm_handler(app: &AppHandle, on: bool) -> Res<()> {
+pub fn set_nxm_handler(app: &Core, on: bool) -> Res<()> {
     #[cfg(not(windows))]
     {
         let _ = (app, on);
@@ -384,13 +361,14 @@ pub struct ImportCandidate {
 /// user said not to ask again.
 #[tauri::command]
 pub async fn app_import_candidates(app: AppHandle, new_only: bool) -> Res<Vec<ImportCandidate>> {
+    let app = core(&app);
     blocking(move || {
         let s = app.state::<Shared>().settings().clone();
         if new_only && s.import_prompt_off {
             return Ok(vec![]);
         }
         let mut out = Vec::new();
-        for g in app.state::<Games>().iter().filter(|g| s.game_on(&g.def().id.into())) {
+        for g in app.games().iter().filter(|g| s.game_on(&g.def().id.into())) {
             let Some(importer) = g.importer() else { continue };
             let new = importer.candidates(&app).into_iter().filter(|p| !new_only || !s.import_seen.contains(&p.path.to_lowercase()));
             out.extend(new.map(|profile| ImportCandidate { game: g.def().id.into(), game_name: g.def().name, profile }));
@@ -420,8 +398,9 @@ pub struct GameImport {
 /// so the start-up dialog does not bring the unchosen ones up again.
 #[tauri::command]
 pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered: Vec<String>) -> Res<Vec<GameImport>> {
+    let core = core(&app);
     blocking(move || {
-        let shared = app.state::<Shared>();
+        let shared = core.state::<Shared>();
         let mut s = shared.settings().clone();
         for p in offered.iter().map(|p| p.to_lowercase()) {
             if !s.import_seen.contains(&p) {
@@ -435,11 +414,11 @@ pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered
         };
         let mut reports = Vec::new();
         let mut done = 0;
-        for g in app.state::<Games>().iter() {
+        for g in core.games().iter() {
             let game = GameId::from(g.def().id);
             let mine: Vec<ImportItem> = items.iter().filter(|i| i.game == game).cloned().collect();
             let Some(importer) = g.importer().filter(|_| !mine.is_empty()) else { continue };
-            let report = importer.import(&app, &mine, &|i, name| progress(done + i, name));
+            let report = importer.import(&core, &mine, &|i, name| progress(done + i, name));
             done += mine.len();
             reports.push(GameImport { game, report });
         }
@@ -451,7 +430,9 @@ pub async fn app_import_profiles(app: AppHandle, items: Vec<ImportItem>, offered
 
 /// Stops the start-up dialog from offering imports again (Profiles → Import still works).
 #[tauri::command]
-pub async fn app_import_never(shared: State<'_, Shared>) -> Res<()> {
+pub async fn app_import_never(app: AppHandle) -> Res<()> {
+    let app = core(&app);
+    let shared = app.state::<Shared>();
     let mut s = shared.settings().clone();
     s.import_prompt_off = true;
     shared.save(s)
@@ -463,7 +444,7 @@ mod tests {
 
     #[test]
     fn links_go_to_the_game_that_opens_them() {
-        let games = [&crate::games::rimworld::DEF, &crate::games::valheim::DEF];
+        let games = [&strata_core::games::rimworld::DEF, &strata_core::games::valheim::DEF];
         let rim = GameId::from("rimworld");
         let at = |link: &str| route(&games, link, Some(&rim)).map(|g| g.map(|g| g.to_string()));
         assert_eq!(at("nxm://valheim/mods/1/files/2"), Ok(Some("valheim".into())));
@@ -471,31 +452,20 @@ mod tests {
         assert_eq!(at("strata://add-source?url=https%3A%2F%2Fmods.example&community=lethal-company"), Ok(Some("valheim".into())));
         assert_eq!(at("strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b"), Ok(None));
         assert_eq!(at("nxm://fallout4/mods/1/files/2"), Err("Strata does not manage fallout4 mods from Nexus Mods.".into()));
-        let both = [&crate::games::skyrim::DEF_LE, &crate::games::skyrim::DEF_SE];
+        let both = [&strata_core::games::skyrim::DEF_LE, &strata_core::games::skyrim::DEF_SE];
         assert_eq!(route(&both, "nxm://skyrimspecialedition/mods/1/files/2", None), Ok(Some("skyrimse".into())));
         assert_eq!(route(&both, "nxm://skyrim/mods/1/files/2", None), Ok(Some("skyrim".into())));
         assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=lethal-company&owner=T&name=P"), Err("Strata does not follow modpacks for lethal-company.".into()));
-        assert_eq!(route(&[&crate::games::rimworld::DEF], "strata://add-source?url=https%3A%2F%2Fmods.example&community=valheim", None), Err("No game in Strata takes mod sources.".into()));
+        assert_eq!(route(&[&strata_core::games::rimworld::DEF], "strata://add-source?url=https%3A%2F%2Fmods.example&community=valheim", None), Err("No game in Strata takes mod sources.".into()));
     }
 
     #[test]
     fn a_game_turned_off_opens_no_links() {
-        let games = [&crate::games::rimworld::DEF, &crate::games::valheim::DEF];
+        let games = [&strata_core::games::rimworld::DEF, &strata_core::games::valheim::DEF];
         let s = AppSettings { disabled_games: vec!["valheim".into()], ..Default::default() };
         assert_eq!(route_on(&games, "nxm://valheim/mods/1/files/2", &s), Err("Valheim is turned off. Run the setup again from Settings → Games to turn it on.".into()));
         assert_eq!(route_on(&games, "strata://auth?server=https%3A%2F%2Fmods.example&code=a&state=b", &s), Ok(None));
         assert_eq!(route_on(&games, "nxm://valheim/mods/1/files/2", &AppSettings::default()), Ok(Some("valheim".into())));
-    }
-
-    #[test]
-    fn only_a_new_install_gets_the_welcome_setup() {
-        assert!(!AppSettings::default().onboarded);
-        assert!(serde_json::from_str::<AppSettings>(r#"{"activeGame":"valheim"}"#).unwrap().onboarded);
-        assert!(!serde_json::from_str::<AppSettings>(r#"{"onboarded":false}"#).unwrap().onboarded);
-        let dir = std::env::temp_dir().join(format!("strata-onboarding-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert!(!Shared::new(dir.clone()).settings().onboarded);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn info(id: &'static str, installed: bool, enabled: bool) -> GameInfo {

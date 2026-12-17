@@ -1,0 +1,22 @@
+[package]
+name = "strata-cli"
+description = "Strata on the command line: search, install and update mods, and manage profiles."
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+strata-core = { path = "../core" }
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4"
+console = "0.15"
+dialoguer = { version = "0.11", default-features = false, features = ["password"] }
+indicatif = "0.17"
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

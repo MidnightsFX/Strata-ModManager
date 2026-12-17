@@ -1,5 +1,8 @@
 **0.8.0**
 - Strata now has a macOS version for Apple Silicon and Intel Macs, which finds Valheim, RimWorld and Minecraft there.
+- Adds strata-cli, a command line that searches, installs, updates and sorts mods and manages profiles for every game, also on servers without the app.
+- The window picks up changes made from the command line and never saves over them.
+- Steam Workshop mods can be searched from the command line with your own Steam Web API key, set in Settings.
 
 **0.7.0**
 - Adds Grounded 2: mods from Nexus Mods or archives, including UE4SS and the mods that need it, each profile put into the game folder when it is in use.

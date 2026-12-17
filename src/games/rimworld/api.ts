@@ -51,6 +51,8 @@ export interface Profile {
   created: number;
   modified: number;
   lastLaunched?: number | null;
+  /** Sent back with a save of the list. */
+  revision?: number;
 }
 
 export interface GameEnv {
@@ -155,7 +157,7 @@ export const rw = {
   getUserRule: (id: string) => invoke<Rule>("rimworld_get_user_rule", { id }),
   setUserRule: (id: string, rule: Rule) => invoke<RulesInfo>("rimworld_set_user_rule", { id, rule }),
   getProfile: (id: string) => invoke<Profile>("rimworld_get_profile", { id }),
-  saveProfile: (id: string, mods: ProfileEntry[]) => invoke<ProfileChange>("rimworld_save_profile", { id, mods }),
+  saveProfile: (id: string, mods: ProfileEntry[], revision?: number) => invoke<ProfileChange>("rimworld_save_profile", { id, mods, revision }),
   applyProfile: (id: string) => invoke<string>("rimworld_apply_profile", { id }),
   exportProfileCode: (id: string) => invoke<string>("rimworld_export_profile_code", { id }),
   exportProfileFile: (id: string, path: string) => invoke<void>("rimworld_export_profile_file", { id, path }),

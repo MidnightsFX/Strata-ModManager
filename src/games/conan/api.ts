@@ -24,6 +24,8 @@ export interface Profile {
   /** In load order: a later mod overrides an earlier one. */
   mods: Entry[];
   server: ConanServerOptions;
+  /** Sent back with a save of the list. */
+  revision?: number;
 }
 
 export interface InitData {
@@ -54,7 +56,7 @@ export const conan = {
   rescan: () => invoke<ModRow[]>("conan_rescan"),
   required: (refresh: boolean) => invoke<RequiredResult>("conan_required", { refresh }),
   getProfile: (id: string) => invoke<Profile>("conan_get_profile", { id }),
-  saveProfile: (id: string, mods: Entry[]) => invoke<ProfileChange>("conan_save_profile", { id, mods }),
+  saveProfile: (id: string, mods: Entry[], revision?: number) => invoke<ProfileChange>("conan_save_profile", { id, mods, revision }),
   readGameList: () => invoke<string[] | null>("conan_read_game_list"),
   saveSettings: (settings: ConanSettings) => invoke<ConanEnv>("conan_save_settings", { settings }),
   steamcmdDownload: (ids: string[]) => invoke<DownloadOutcome[]>("conan_steamcmd_download", { ids }),

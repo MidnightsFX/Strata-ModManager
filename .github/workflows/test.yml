@@ -47,7 +47,11 @@ jobs:
 
       # Before the cache step, whose key includes the Rust version.
       - name: Update Rust
-        run: rustup update stable --no-self-update && rustup default stable
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          if [ "$RUNNER_OS" = Linux ]; then
+            rustup target add x86_64-unknown-linux-musl
+          fi
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -60,13 +64,30 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf musl-tools
 
       - name: Install npm packages
         run: npm ci
+
+      # strata-cli must run where there is no desktop, so nothing of the window's may reach it.
+      - name: Check strata-cli does not depend on Tauri
+        run: |
+          if cargo tree --manifest-path src-tauri/Cargo.toml -p strata-cli -e normal,build --prefix none | grep -E '^(tauri|wry|tao|webkit2gtk|webview2-com)( |-)'; then
+            echo "::error::strata-cli depends on the crates above, which need a desktop."
+            exit 1
+          fi
 
       # The Rust tests embed the built UI, so it is built first.
       - name: Test
         run: |
           npm run web:build
           npm test
+
+      # The release's strata-cli for any Linux is a static build; a bare container proves it runs
+      # with nothing installed.
+      - name: Check strata-cli builds for any Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p strata-cli --target x86_64-unknown-linux-musl --manifest-path src-tauri/Cargo.toml
+          cli=src-tauri/target/x86_64-unknown-linux-musl/debug/strata-cli
+          docker run --rm -v "$PWD/$cli:/strata-cli:ro" debian:stable-slim sh -c '/strata-cli --version && /strata-cli --data-dir /tmp/strata games'

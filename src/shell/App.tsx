@@ -21,6 +21,7 @@ import { ModpackWatch, PackReviewHost } from "../modpacks/PackUpdate";
 import { AuthorHost, SignInHost } from "../modpacks/PublishDialogs";
 import { usePacks } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
+import { isDirty } from "../mods/ordered";
 
 /** Opens the links that are the app's own: Mod Host sign-ins, and links nothing can open. */
 async function takeAppLinks() {
@@ -62,6 +63,24 @@ export default function App() {
     const un = listen<GameId | null>("app-link", (e) => {
       takeAppLinks();
       if (e.payload) switchGame(e.payload);
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [booted]);
+
+  // strata-cli changed a game. Reloading would throw away a list's unsaved order, so that waits.
+  useEffect(() => {
+    if (!booted) return;
+    const un = listen<GameId>("profiles-changed", (e) => {
+      const ui = gameUi(e.payload);
+      const list = ui.ordered?.store.getState();
+      if (list && isDirty(list)) {
+        const name = useShell.getState().games.find((g) => g.id === e.payload)?.name ?? "A game";
+        useShell.getState().toast("info", `${name} changed outside this window. Save or discard your changes to see it.`);
+      } else {
+        void ui.reload?.();
+      }
     });
     return () => {
       un.then((f) => f());

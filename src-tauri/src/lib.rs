@@ -1,36 +1,14 @@
-//! Strata: a mod manager for many games.
-
 mod app;
-mod archive;
 mod commands;
-mod common;
-mod files;
-mod formats;
-mod games;
-mod modpack;
-mod net;
-mod secrets;
-mod sources;
-mod steam;
 mod update;
-mod util;
+mod watch;
+mod workshop_view;
 
-use tauri::ipc::Invoke;
+use strata_core::{context, games, settings};
 use tauri::Manager;
 
-/// Entry point of the `--steam-worker` process (see `steam::client`).
-pub fn steam_worker(args: &[String]) -> i32 {
-    steam::client::worker_main(args)
-}
-
-/// Entry point of the `--send-ctrl-c <pid>` process, which stops a dedicated server cleanly.
-pub fn send_ctrl_c(pid: u32) -> i32 {
-    common::process::send_ctrl_c(pid)
-}
-
-/// The app's own commands, then each game's, found by the `<game id>_` that starts their names.
-fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
-    let shared: common::game::Commands = Box::new(tauri::generate_handler![
+fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
         app::app_info,
         app::set_active_game,
         app::app_set_games,
@@ -96,34 +74,34 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::deploy::nexus_open_download,
         commands::deploy::nexus_link_info,
         commands::deploy::nexus_install,
-        common::bepinex::commands::bepinex_init,
-        common::bepinex::commands::bepinex_refresh_sources,
-        common::bepinex::commands::bepinex_save_settings,
-        common::bepinex::commands::bepinex_update_profile,
-        common::bepinex::commands::bepinex_install_loader,
-        common::bepinex::commands::bepinex_search,
-        common::bepinex::commands::bepinex_local_readme,
-        common::bepinex::commands::bepinex_clean_cache,
-        common::bepinex::commands::bepinex_launch_command,
-        common::bepinex::commands::bepinex_get_profile,
-        common::bepinex::commands::bepinex_restore_vanilla,
-        common::bepinex::commands::bepinex_console,
-        common::bepinex::commands::bepinex_set_console,
-        common::bepinex::commands::bepinex_local_packages,
-        common::bepinex::commands::bepinex_link_local,
-        common::bepinex::commands::bepinex_sync_linked,
-        common::bepinex::commands::bepinex_inspect_file,
-        common::bepinex::commands::bepinex_install_file,
-        common::bepinex::commands::bepinex_adopt,
-        common::bepinex::commands::bepinex_test_source,
-        common::bepinex::commands::bepinex_source_link_info,
-        common::bepinex::commands::bepinex_other_profiles,
-        common::bepinex::commands::bepinex_import_folder,
-        common::bepinex::commands::bepinex_import_r2z,
-        common::bepinex::commands::bepinex_import_code,
-        common::bepinex::commands::bepinex_export_r2z,
-        common::bepinex::commands::bepinex_nexus_link_info,
-        common::bepinex::commands::bepinex_nexus_install,
+        commands::bepinex::bepinex_init,
+        commands::bepinex::bepinex_refresh_sources,
+        commands::bepinex::bepinex_save_settings,
+        commands::bepinex::bepinex_update_profile,
+        commands::bepinex::bepinex_install_loader,
+        commands::bepinex::bepinex_search,
+        commands::bepinex::bepinex_local_readme,
+        commands::bepinex::bepinex_clean_cache,
+        commands::bepinex::bepinex_launch_command,
+        commands::bepinex::bepinex_get_profile,
+        commands::bepinex::bepinex_restore_vanilla,
+        commands::bepinex::bepinex_console,
+        commands::bepinex::bepinex_set_console,
+        commands::bepinex::bepinex_local_packages,
+        commands::bepinex::bepinex_link_local,
+        commands::bepinex::bepinex_sync_linked,
+        commands::bepinex::bepinex_inspect_file,
+        commands::bepinex::bepinex_install_file,
+        commands::bepinex::bepinex_adopt,
+        commands::bepinex::bepinex_test_source,
+        commands::bepinex::bepinex_source_link_info,
+        commands::bepinex::bepinex_other_profiles,
+        commands::bepinex::bepinex_import_folder,
+        commands::bepinex::bepinex_import_r2z,
+        commands::bepinex::bepinex_import_code,
+        commands::bepinex::bepinex_export_r2z,
+        commands::bepinex::bepinex_nexus_link_info,
+        commands::bepinex::bepinex_nexus_install,
         commands::logs::logs_stamp,
         commands::logs::logs_view,
         commands::logs::logs_open,
@@ -152,6 +130,8 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::accounts::nexus_set_links,
         commands::accounts::curseforge_status,
         commands::accounts::curseforge_set_key,
+        commands::accounts::steam_key_status,
+        commands::accounts::steam_set_key,
         commands::accounts::modrinth_status,
         commands::accounts::modrinth_set_token,
         commands::accounts::modhost_accounts,
@@ -165,32 +145,67 @@ fn commands(games: &common::game::Games) -> impl Fn(Invoke) -> bool + Send + Syn
         commands::steamcmd::steamcmd_info,
         commands::steamcmd::steamcmd_setup,
         commands::steamcmd::steamcmd_set_path,
-        steam::commands::workshop_details,
-        steam::commands::workshop_show,
-        steam::commands::workshop_hide,
-        steam::commands::workshop_navigate,
-        steam::commands::workshop_history,
-        steam::commands::open_in_steam,
-        steam::commands::steam_status,
-        steam::commands::steam_subscribe,
-        steam::commands::steam_unsubscribe,
-        steam::commands::steam_update,
-    ]);
-    let per_game: Vec<(String, common::game::Commands)> = games.iter().map(|g| (format!("{}_", g.def().id), g.commands())).collect();
-    move |invoke| match per_game.iter().find(|(prefix, _)| invoke.message.command().starts_with(prefix.as_str())) {
-        Some((_, handler)) => handler(invoke),
-        None => shared(invoke),
-    }
+        commands::steam::workshop_details,
+        commands::steam::workshop_show,
+        commands::steam::workshop_hide,
+        commands::steam::workshop_navigate,
+        commands::steam::workshop_history,
+        commands::steam::open_in_steam,
+        commands::steam::steam_status,
+        commands::steam::steam_subscribe,
+        commands::steam::steam_unsubscribe,
+        commands::steam::steam_update,
+        commands::rimworld::rimworld_init,
+        commands::rimworld::rimworld_rescan,
+        commands::rimworld::rimworld_read_game_list,
+        commands::rimworld::rimworld_dismiss_version_warning,
+        commands::rimworld::rimworld_rules_info,
+        commands::rimworld::rimworld_update_community_rules,
+        commands::rimworld::rimworld_get_user_rule,
+        commands::rimworld::rimworld_set_user_rule,
+        commands::rimworld::rimworld_get_profile,
+        commands::rimworld::rimworld_save_profile,
+        commands::rimworld::rimworld_apply_profile,
+        commands::rimworld::rimworld_set_profile_launch_args,
+        commands::rimworld::rimworld_export_profile_code,
+        commands::rimworld::rimworld_export_profile_file,
+        commands::rimworld::rimworld_import_profile,
+        commands::rimworld::rimworld_list_saves,
+        commands::rimworld::rimworld_read_save,
+        commands::rimworld::rimworld_save_settings,
+        commands::rimworld::rimworld_detect_paths,
+        commands::rimworld::rimworld_steamcmd_download,
+        commands::conan::conan_init,
+        commands::conan::conan_rescan,
+        commands::conan::conan_required,
+        commands::conan::conan_get_profile,
+        commands::conan::conan_save_profile,
+        commands::conan::conan_read_game_list,
+        commands::conan::conan_save_settings,
+        commands::conan::conan_steamcmd_download,
+        commands::minecraft::minecraft_init,
+        commands::minecraft::minecraft_save_settings,
+        commands::minecraft::minecraft_get_setup,
+        commands::minecraft::minecraft_set_setup,
+        commands::minecraft::minecraft_versions,
+        commands::minecraft::minecraft_loader_versions,
+        commands::minecraft::minecraft_check_updates,
+        commands::minecraft::minecraft_versions_for,
+        commands::skyrim::skyrim_plugins,
+        commands::skyrim::skyrim_save_plugins,
+        commands::skyrim::skyrim_loot_info,
+        commands::skyrim::skyrim_loot_setup,
+        commands::skyrim::skyrim_loot_set_path,
+    ]
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let data_override = std::env::var_os("STRATA_DATA_DIR").map(std::path::PathBuf::from);
+    let data_override = std::env::var_os("STRATA_DATA_DIR");
     // Dev builds and test data folders run on their own: they never hand off to the installed app
     // or take its links over.
     let installed = !cfg!(debug_assertions) && data_override.is_none();
     let games = games::all();
-    let handler = commands(&games);
     let mut builder = tauri::Builder::default();
     // A second start hands its link to the running app.
     if installed {
@@ -207,16 +222,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
-            let root = match data_override {
-                Some(dir) => dir,
-                None => app.path().app_data_dir()?,
-            };
-            for g in games.iter() {
-                g.manage(app.handle(), &root);
-            }
-            app.manage(games);
-            app.manage(app::Shared::new(root));
-            app.manage(steam::commands::SteamState::default());
+            let root = settings::data_root()?;
+            app.manage(context::Core::new(root, games, app::Window(app.handle().clone())));
+            app.manage(app::Links::default());
             app.manage(update::Found::default());
             if installed {
                 if let Err(e) = app::register_strata_links() {
@@ -225,9 +233,10 @@ pub fn run() {
             }
             let args: Vec<String> = std::env::args().collect();
             app::take_links_from_args(app.handle(), &args);
+            watch::start(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(handler)
+        .invoke_handler(commands())
         .run(tauri::generate_context!())
         .expect("error while running the app");
 }

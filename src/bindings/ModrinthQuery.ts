@@ -15,4 +15,8 @@ projectType: string | null, gameVersion: string | null,
 /**
  * Loaders the profile can use, any of which will do (`fabric`, `quilt`, ...). Only for mods.
  */
-loaders: Array<string>, offset: number, };
+loaders: Array<string>, 
+/**
+ * Categories, any of which will do.
+ */
+categories: Array<string>, offset: number, };

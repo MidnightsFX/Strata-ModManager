@@ -1,16 +1,17 @@
-//! The user's Nexus Mods and CurseForge keys, Modrinth token and Strata Mod Host sign-ins, which
-//! every game shares.
+//! The user's Nexus Mods, CurseForge and Steam Web API keys, Modrinth token and Strata Mod Host
+//! sign-ins, which every game shares.
 
-use crate::app::Shared;
-use crate::sources::{curseforge, modhost, modrinth, nexus};
-use crate::util::{blocking, Res};
+use strata_core::sources::{curseforge, modhost, modrinth, nexus};
+use strata_core::steam::webapi;
+use super::blocking;
+use strata_core::util::Res;
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use ts_rs::TS;
 
 fn root(app: &AppHandle) -> std::path::PathBuf {
-    app.state::<Shared>().root_dir.clone()
+    crate::app::core(app).root_dir().to_path_buf()
 }
 
 #[derive(Serialize, TS)]
@@ -64,7 +65,7 @@ pub async fn nexus_set_key(app: AppHandle, key: Option<String>) -> Res<NexusStat
 #[tauri::command]
 pub async fn nexus_set_links(app: AppHandle, on: bool) -> Res<NexusStatus> {
     blocking(move || {
-        crate::app::set_nxm_handler(&app, on)?;
+        crate::app::set_nxm_handler(&crate::app::core(&app), on)?;
         Ok(status(&app, None))
     })
     .await
@@ -89,6 +90,30 @@ pub async fn curseforge_set_key(app: AppHandle, key: Option<String>) -> Res<bool
             curseforge::validate(k)?;
         }
         curseforge::save_key(&root(&app), key.as_deref())?;
+        Ok(key.is_some())
+    })
+    .await
+}
+
+/// Whether a Steam Web API key is saved; with `check`, whether Steam still takes it.
+#[tauri::command]
+pub async fn steam_key_status(app: AppHandle, check: bool) -> Res<bool> {
+    blocking(move || match webapi::load_key(&root(&app)) {
+        Some(k) if check => webapi::check_key(&k).map(|_| true),
+        k => Ok(k.is_some()),
+    })
+    .await
+}
+
+/// Saves the Steam Web API key after Steam accepts it (or forgets it, with None).
+#[tauri::command]
+pub async fn steam_set_key(app: AppHandle, key: Option<String>) -> Res<bool> {
+    blocking(move || {
+        let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        if let Some(k) = &key {
+            webapi::check_key(k)?;
+        }
+        webapi::save_key(&root(&app), key.as_deref())?;
         Ok(key.is_some())
     })
     .await

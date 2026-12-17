@@ -144,12 +144,15 @@ jobs:
           if [ "$TARGET" = universal-apple-darwin ]; then
             rustup target add aarch64-apple-darwin x86_64-apple-darwin
           fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            rustup target add x86_64-unknown-linux-musl
+          fi
 
       - name: Install the Linux build libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf musl-tools
 
       - name: Install npm packages
         run: npm ci
@@ -184,7 +187,8 @@ jobs:
 
       # Bundles come from tauri.windows.conf.json (NSIS installer), tauri.linux.conf.json
       # (.deb and AppImage) and tauri.macos.conf.json (.app and .dmg, signed ad hoc rather than by
-      # an Apple developer certificate).
+      # an Apple developer certificate). scripts/build.mjs builds strata-cli first and bundles it
+      # beside the app (tauri.bundle-cli.conf.json).
       - name: Build
         env:
           AZURE_TENANT_ID: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_TENANT_ID || '' }}
@@ -192,22 +196,46 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
         run: npm run build -- ${TARGET:+--target "$TARGET"} ${SIGNING_CONFIG:+--config "$SIGNING_CONFIG"}
 
+      # The bundled strata-cli needs the system's C library; this one is static, for servers and
+      # any distribution. A bare container proves it needs nothing else.
+      - name: Build strata-cli for any Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release -p strata-cli --target x86_64-unknown-linux-musl --manifest-path src-tauri/Cargo.toml
+          cli=src-tauri/target/x86_64-unknown-linux-musl/release/strata-cli
+          file "$cli"
+          docker run --rm -v "$PWD/$cli:/strata-cli:ro" debian:stable-slim sh -c '/strata-cli --version && /strata-cli --data-dir /tmp/strata games'
+
       - name: Collect the files
         run: |
           bundle=src-tauri/target/${TARGET:+$TARGET/}release/bundle
           mkdir out
+          # strata-cli alone, for servers and computers without the app. The names never end like
+          # the app's files, which scripts/updater-manifest.mjs picks by their ending.
+          mkdir cli
           if [ "$RUNNER_OS" = Windows ]; then
             cp "$bundle"/nsis/*-setup.exe "out/strata_${VERSION}_x64-setup.exe"
+            # The installer's own copy, so it carries the same signature.
+            7z e "out/strata_${VERSION}_x64-setup.exe" -o"cli" strata-cli.exe -r -y > /dev/null
+            test -f cli/strata-cli.exe || { echo "::error::The installer holds no strata-cli.exe."; exit 1; }
+            cp src-tauri/redist/steam_api64.dll cli/
+            (cd cli && 7z a -tzip "../out/strata-cli_${VERSION}_x64-windows.zip" strata-cli.exe steam_api64.dll > /dev/null)
           elif [ "$RUNNER_OS" = macOS ]; then
             cp "$bundle"/dmg/*.dmg "out/strata_${VERSION}_universal.dmg"
             # The updater replaces the app with the one in this archive. COPYFILE_DISABLE keeps
             # macOS's ._ metadata files out of it.
             COPYFILE_DISABLE=1 tar -czf "out/strata_${VERSION}_universal.app.tar.gz" -C "$bundle/macos" Strata.app
+            lipo -info "$bundle/macos/Strata.app/Contents/MacOS/strata-cli"
+            cp "$bundle/macos/Strata.app/Contents/MacOS/strata-cli" cli/
+            COPYFILE_DISABLE=1 tar -czf "out/strata-cli_${VERSION}_universal-macos.tar.gz" -C cli strata-cli
           else
             cp "$bundle"/deb/*.deb "out/strata_${VERSION}_amd64.deb"
             cp "$bundle"/appimage/*.AppImage "out/strata_${VERSION}_amd64.AppImage"
+            dpkg-deb -c "out/strata_${VERSION}_amd64.deb" | grep -q ' ./usr/bin/strata-cli$'
+            cp src-tauri/target/x86_64-unknown-linux-musl/release/strata-cli cli/
+            tar -czf "out/strata-cli_${VERSION}_x86_64-linux.tar.gz" -C cli strata-cli
           fi
-          ls -l out
+          ls -l out cli
 
       # Smart App Control also blocks a signed installer when a plugin it unpacks and loads is
       # unsigned, so this looks inside the installer too.
@@ -216,7 +244,7 @@ jobs:
         run: |
           installer="out/strata_${VERSION}_x64-setup.exe"
           7z x "$installer" -o"$RUNNER_TEMP/installer" -y > /dev/null
-          pwsh -NoProfile -File scripts/check-signatures.ps1 "$installer" "$RUNNER_TEMP/installer"
+          pwsh -NoProfile -File scripts/check-signatures.ps1 "$installer" "$RUNNER_TEMP/installer" cli
 
       # The signature records the version, so one release's file can't be offered as another's.
       - name: Sign the files for the updater
@@ -285,6 +313,8 @@ jobs:
           **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim or V Rising with a profile and Steam subscriptions are Windows-only for now.
 
           **macOS:** \`strata_${VERSION}_universal.dmg\` runs on Apple Silicon and Intel Macs; drag Strata into Applications. It isn't signed by Apple yet, so the first time macOS refuses to open it: click **Done**, then **Open Anyway** in System Settings → Privacy & Security. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.
+
+          **Command line:** \`strata-cli\` comes with the app: the Windows installer puts it on your PATH, the .deb installs \`/usr/bin/strata-cli\`, and on macOS Settings → Command line shows how to link it. The \`strata-cli_${VERSION}_*\` archives hold it alone, for servers and computers without the app; the Linux one runs on any distribution. See [docs/cli.md](https://github.com/$GH_REPO/blob/$TAG/docs/cli.md).
 
           Strata offers new releases itself and installs them when you click **Update**. \`SHA256SUMS.txt\` lists the checksums of the files; \`latest.json\` is what the app reads to find this release.
           EOF

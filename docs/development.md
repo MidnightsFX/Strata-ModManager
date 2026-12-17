@@ -33,11 +33,21 @@ npm run build
 ```
 
 - `npm run dev` starts the app with hot reload.
-- `npm test` runs the Rust unit tests. They include the modpack definitions in
-  `src-tauri/tests/fixtures/modpack-definitions.json`, a file Strata Mod Host keeps an identical copy
-  of: change both together. The log readers' tests read the sample logs in
-  `src-tauri/tests/fixtures/logs/`, written in the exact words BepInEx, Fabric, Forge and
+- `npm test` runs the Rust unit tests of every crate. They include the modpack definitions in
+  `src-tauri/core/tests/fixtures/modpack-definitions.json`, a file Strata Mod Host keeps an
+  identical copy of: change both together. The log readers' tests read the sample logs in
+  `src-tauri/core/tests/fixtures/logs/`, written in the exact words BepInEx, Fabric, Forge and
   Minecraft's crash reports use.
+- `npm run build` runs `scripts/build.mjs`: it builds strata-cli for the target into
+  `src-tauri/binaries/strata-cli-<target triple>` (both Mac architectures and the two joined with
+  `lipo` for `universal-apple-darwin`), then `tauri build` with `tauri.bundle-cli.conf.json`, which
+  bundles it beside the app: next to `strata.exe` on Windows, where the installer's hooks
+  (`src-tauri/windows/installer-hooks.nsh`) run `strata-cli --add-to-path` and
+  `--remove-from-path` to put that folder on the user's PATH, in `/usr/bin` from the `.deb`, and in
+  `Strata.app/Contents/MacOS`. `npm run dev` and the tests need no strata-cli build.
+- `cargo run -p strata-cli -- <command>` (in `src-tauri`) builds and runs the command line;
+  `cargo test -p strata-cli --test live -- --ignored` runs it against the real mod sites, on a
+  data folder of its own.
 - `npm run build` builds for the system it runs on: the Windows installer in
   `src-tauri/target/release/bundle/nsis/`, on Linux a `.deb` and an AppImage, or on macOS the app
   and a `.dmg`, in `src-tauri/target/release/bundle/`. A build made in WSL is a Linux build. On a
@@ -59,7 +69,7 @@ another build or `npm run dev` has them open. `-SkipInstall` keeps `node_modules
 .\scripts\build.ps1
 ```
 
-`cargo test --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
+`cargo test --workspace --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
 downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a few
 mods, imports a Gale and an r2modman profile, searches Nexus Mods, stores a test secret in Windows'
@@ -80,11 +90,16 @@ into `STRATA_TEST_DIR` (or a temp folder); the test profile they build carries a
 
 The *Release* workflow (`.github/workflows/release.yml`) builds the Windows installer, a Linux
 `.deb` and AppImage, and a macOS `.dmg` on GitHub's machines, runs the tests on each system, and
-publishes the files with their checksums as a GitHub release for the version. The *Tests* workflow
+publishes the files with their checksums as a GitHub release for the version. Each bundles
+strata-cli, and `strata-cli_<version>_*` archives hold it alone: for Windows with
+`steam_api64.dll` and the installer's own (signed) copy, for macOS the universal program, and for
+Linux a static `x86_64-unknown-linux-musl` build, which the workflow runs in a bare Debian container. The *Tests* workflow
 (`.github/workflows/test.yml`) runs the same tests on Windows, Linux and macOS for every push to
 `main` and every pull request, so a failure on only one system shows up before a release is tagged.
 
-1. Set the new version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+1. Set the new version in `package.json` (and `package-lock.json`), the `[workspace.package]`
+   section of `src-tauri/Cargo.toml`, which all three crates take, and `src-tauri/tauri.conf.json`.
+   Any `cargo` command then updates `Cargo.lock`.
 2. Add a `**<version>**` line and its `- ` bullets at the top of `CHANGELOG.md`. The release notes
    start with that section; `latest.json` carries it and every older one, so the app can show what
    each version changed since the one installed.
@@ -198,17 +213,32 @@ src/                     UI (React + TypeScript)
   games/skyrim/          both Skyrim editions from one factory (index.tsx) on `deploy/`: the Plugins
                          page's commands, store and parts, and settings with LOOT
   games/grounded2/       Grounded 2's GameUi, all from `deploy/`
-src-tauri/src/
-  lib.rs                 start-up, and the command table: the shared commands take a game; each
-                         game's own commands start with its id
-  app.rs                 the active game, the games found and those turned off, whether the
-                         first-start setup ran, which game an nxm:// or strata:// link is for,
-                         imports from other mod managers, opening web pages and folders
-  commands/              the shared commands, each asking the game for one of its capabilities
+src-tauri/               a Cargo workspace of three crates: the window, its core and strata-cli
+src-tauri/src/           strata, the window
+  lib.rs                 start-up, and the table of every command the UI calls
+  app.rs                 the window as the core's host, the active game, the games found and those
+                         turned off, whether the first-start setup ran, which game an nxm:// or
+                         strata:// link is for, imports from other mod managers, opening web pages
+                         and folders
+  commands/              the commands the UI calls, each running core code off the UI thread: those
+                         every game answers take the game they are for; a game's own start with
+                         its id (rimworld.rs, conan.rs, minecraft.rs, skyrim.rs, and bepinex.rs
+                         and steam.rs for the games that share them)
+  update.rs              finding and installing a new version of Strata from its GitHub releases
+  watch.rs               noticing that strata-cli changed a game, and telling the UI to reload it
+  workshop_view.rs       the embedded Workshop webview
+src-tauri/core/src/      strata-core: the games, sources and profiles, without Tauri, so the window
+                         and strata-cli share them
+  lib.rs                 its modules, and the helper processes every program on it must answer
+                         (`--steam-worker`, `--send-ctrl-c`)
+  context.rs             the `Core`: the app without its window, which holds every game and the
+                         state each keeps, and reports to its `Host` (the window, or a command line)
+  settings.rs            the app's own settings (`app.json`) and where its data folder is
   common/                what every game shares: the Game trait and registry (game.rs), profiles,
                          mods (mods.rs), load order (order.rs), settings files (config.rs), the
                          dedicated server (server.rs), processes and launch plans (process.rs),
-                         imports, and what a game's logs say about its mods (trouble.rs: problems
+                         the lock that keeps the window and strata-cli from changing one game at
+                         once (ops.rs), imports, and what a game's logs say about its mods (trouble.rs: problems
                          from findings, matching names in a log to mods, the log viewer, the
                          problems the user hid, and noticing when a game or server Strata
                          started quits)
@@ -226,14 +256,16 @@ src-tauri/src/
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
                          (rules.rs), problem checks (issues.rs), profiles and share codes
-                         (profiles.rs), and its commands (commands.rs)
+                         (profiles.rs), the shared mods interface (mods.rs), and its commands
+                         (commands.rs)
   games/valheim/         Valheim on `common/bepinex`: its `Def` (mod.rs), the dedicated server's
                          options and joining a server (server.rs), and modpacks
   games/vrising/         V Rising on `common/bepinex`: its `Def` (mod.rs) and the server's options
                          (server.rs)
   games/conan/           game paths and edition (game.rs), what a pak says about itself (pak.rs),
                          scanning (scan.rs), modlist.txt, required mods from Steam (required.rs),
-                         problem checks, the dedicated server, and its commands (commands.rs)
+                         problem checks, the dedicated server, the shared mods interface (mods.rs),
+                         and its commands (commands.rs)
   games/minecraft/       launcher detection and loaders (game.rs), what a jar or pack says about
                          itself (jar.rs), scanning and problem checks (scan.rs), choosing files on
                          Modrinth and CurseForge (install.rs), Mojang, Fabric and Quilt versions
@@ -258,13 +290,21 @@ src-tauri/src/
                          Windows-1252 text of older games' files (cp1252.rs)
   files.rs               file helpers for profiles and the package cache
   secrets.rs             API keys and tokens in the system keyring
-  update.rs              finding and installing a new version of Strata from its GitHub releases
   net.rs, archive.rs     downloads, and unpacking zip, 7z and rar
-  steam/                 Steam library and .vdf parsing, Web API, SteamCMD, subscriptions (client.rs),
-                         getting a modpack's Workshop items (workshop_jobs.rs),
-                         the embedded Workshop webview, and the Steam commands every game shares
-                         (commands.rs)
-src-tauri/data/          bundled community rules (CC0)
+  steam/                 Steam library and .vdf parsing, Web API and Workshop search (webapi.rs),
+                         SteamCMD, subscriptions (client.rs), getting Workshop items
+                         (workshop_jobs.rs), the Workshop as one library that profiles list
+                         (shared_library.rs), and the Steam commands every game shares (commands.rs)
+src-tauri/core/data/     bundled community rules (CC0)
+src-tauri/core/tests/    the sample files the unit tests read
+src-tauri/cli/           strata-cli, the command line, on strata-core alone: the Tests workflow
+                         fails if anything of Tauri's reaches it
+  src/args.rs            its commands and options
+  src/host.rs            what the core reports: progress bars, JSON lines, FOMOD questions
+  src/modarg.rs          what a <mod> argument names: source:id@version, a page, an nxm:// link
+  src/search.rs, mods.rs, profile.rs, setup.rs
+                         the commands, each calling the same core functions as the window
+  tests/                 the program run against a data folder of its own (live.rs downloads)
 src-tauri/tauri.*.json   app settings; the .windows, .linux and .macos files pick each system's bundles
 scripts/build.ps1        the full Windows build, tests included
 scripts/check-signatures.ps1
@@ -281,18 +321,34 @@ CHANGELOG.md             what each version changed; the release notes start with
 A game is a Rust module and a UI module. The shared commands, pages and sources work with any game
 that has the capabilities they need, so a new game writes only what is its own.
 
-1. **Rust:** `src-tauri/src/games/<id>/mod.rs` declares a `static DEF: GameDef` (its name, its
+1. **Rust:** `src-tauri/core/src/games/<id>/mod.rs` declares a `static DEF: GameDef` (its name, its
    Thunderstore and Mod Host community, and `sources`: the Steam Workshop app, Nexus Mods domain
    or CurseForge game id its mods come from) and a type that implements `Game`, added to
    `games/mod.rs`.
-   - Every game: `manage` (puts its own state in Tauri's care), `commands` (its own `<id>_…`
-     commands), `detect`, `data_dir`, `switch_profile`, `create_profile` and `launch`.
+   - Every game: `manage` (keeps its own state in the `Core`, by type), `detect`, `data_dir`,
+     `switch_profile`, `create_profile`, `launch`, and `reread`, which forgets what it keeps in
+     memory that strata-cli may have changed on disk (its settings, the mods it found). Game code takes the `Core`, never Tauri's
+     `AppHandle`: it reports progress through `Core::emit` and lets the window show its files
+     with `Core::allow_files`. `prepare` loads what the window loads when it shows the game
+     (package listings, the mods on disk) for strata-cli, which goes straight to searching or
+     installing. The settings file must keep `activeProfile` and `disabledSources`, which
+     `active_profile` and `set_sources_off` read and write.
+   - Its own commands, if the shared ones are not enough: plain functions in its `commands.rs`
+     that take the `Core`, and in `src-tauri/src/commands/<id>.rs` a `#[tauri::command]` named
+     `<id>_…` for each, which runs it with `on_core` and is listed in `src-tauri/src/lib.rs`.
    - Capabilities, each a trait in `common/` that `Game` hands out with `Some(self)`: `mods()`
-     (`ModsOps`: a profile holds its own copy of each mod), `load_order()` (`LoadOrder`: check and
+     (`ModsOps`: install, update, turn on and off; a game whose profiles list mods from one Steam
+     Workshop library implements `SharedLibrary` instead, which gives it `ModsOps`),
+     `load_order()` (`LoadOrder`: check and
      sort a list whose order matters), `config()` (`ConfigOps`: settings files), `server()`
      (`ServerOps`: the server program, its Steam app for SteamCMD, how it starts with a profile,
      its options; Strata starts the program hidden and stops it with Ctrl+C to its console, so it
      must be the program that owns the console), `modpacks()` and `importer()`.
+   - Changes to a game's profiles and mods hold its `lock_ops()`, which also locks
+     `<data>/<id>/strata.lock`, so the window and strata-cli never change one game at once. A save
+     of a whole list from the window (RimWorld's and Conan's mod lists, Skyrim's plugins) sends
+     the profile's `revision` from when the list was loaded, and `profiles::check_revision`
+     refuses it once strata-cli changed the list; the UI then reloads (`unlessStale`).
    - Logs: `logs()` lists a profile's log files from its newest run, each with a parser that turns
      the text into `Finding`s (`common/trouble.rs`): the mod to blame by file, id, name or code
      namespace, a severity, a short text and the lines. The game's scan adds
@@ -308,7 +364,7 @@ that has the capabilities they need, so a new game writes only what is its own.
      and in the communities of the shared `modpack-definitions.json`.
    - Mods kept in a mods folder and put into the game folder: the game implements `Hooks`
      (`common/deploy/mod.rs`) for where it is, how an archive's files lay out and where each goes,
-     keeps an `Engine` of them in Tauri's care, and hands it out from `deploy()`, which the shared
+     keeps an `Engine` of them in the `Core`, and hands it out from `deploy()`, which the shared
      `deploy_*`, `fomod_*` and `nexus_*` commands use. Its UI builds on `src/deploy/`.
    - BepInEx mods with a folder per profile: the game describes itself in a `common::bepinex::Def`
      (Steam app, program, BepInExPack, r2modman folder, how to join a server, its dedicated
@@ -317,7 +373,7 @@ that has the capabilities they need, so a new game writes only what is its own.
    - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
      names, less those the user turned off (`sources_off`, the `disabledSources` of its
      settings). A game with sources of its own, such as Valheim's package indexes, puts them
-     first. A source's `acquire` answers with a download, a Steam subscription, or a `Pending`
+     first. Every source answers `search`, which strata-cli uses. A source's `acquire` answers with a download, a Steam subscription, or a `Pending`
      download the user starts on the site, which the Pending dialog finds in the Downloads folder
      and hands to `ModsOps::install_file`.
 2. **UI:** `src/games/<id>/index.tsx` exports a `GameUi`, added to `GAMES` in
@@ -364,6 +420,9 @@ that has the capabilities they need, so a new game writes only what is its own.
   files (`Engine.ini`), picking one of several versions an archive holds, and the Xbox app's copy
   of the game (its `WinGRTS` program folder is handled, but finding it, starting it and its
   settings folder are untested).
+- strata-cli in the installers: the PATH entry from the Windows installer, the `.deb`'s
+  `/usr/bin/strata-cli` and the macOS copy are built by the Release workflow but have not been
+  installed and run from a release yet.
 - The Linux build is tested to install, start and show its pages on Ubuntu 22.04, but not yet with
   a real RimWorld install. The macOS build has not been tried on a Mac: the places it looks for
   RimWorld (`RimWorldMac.app`), Valheim (`Valheim.app`), the Minecraft Launcher and Gale's and

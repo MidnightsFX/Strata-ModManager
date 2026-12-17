@@ -2,18 +2,18 @@
 //! browsing Nexus Mods for any game with mods there.
 
 use super::with_game;
-use crate::common::deploy::fomod::{Selections, View};
-use crate::common::deploy::place::Report;
-use crate::common::deploy::{DeployOps, Init, LinkInfo, Waiting};
-use crate::common::game::{Game, GameId, NexusGame};
-use crate::common::mods::{InstallResult, Scan};
-use crate::sources::nexus::{self, NexusPage};
-use crate::util::Res;
+use strata_core::common::deploy::fomod::{Selections, View};
+use strata_core::common::deploy::place::Report;
+use strata_core::common::deploy::{DeployOps, Init, LinkInfo, Waiting};
+use strata_core::common::game::{Game, GameId, NexusGame};
+use strata_core::common::mods::{InstallResult, Scan};
+use strata_core::context::Core;
+use strata_core::sources::nexus::{self, NexusPage};
+use strata_core::util::Res;
 use std::path::PathBuf;
 use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 
-fn ops<'a>(app: &'a AppHandle, g: &dyn Game) -> Res<&'a dyn DeployOps> {
+fn ops<'a>(app: &'a Core, g: &dyn Game) -> Res<&'a dyn DeployOps> {
     g.deploy(app).ok_or_else(|| format!("Strata does not put {} mods into the game folder.", g.def().name))
 }
 
@@ -85,7 +85,7 @@ pub async fn nexus_search(app: AppHandle, game: GameId, text: String, sort: Stri
 
 #[tauri::command]
 pub async fn nexus_open_download(app: AppHandle, game: GameId, mod_id: u64, file_id: u64) -> Res<()> {
-    with_game(app, game, move |app, g| app.opener().open_url(nexus::manager_download_page(nexus_of(g)?.domain, mod_id, file_id), None::<&str>).map_err(|e| e.to_string())).await
+    with_game(app, game, move |_, g| strata_core::util::open_url(&nexus::manager_download_page(nexus_of(g)?.domain, mod_id, file_id))).await
 }
 
 #[tauri::command]

@@ -1,13 +1,12 @@
-use super::steamcmd::emit_lines;
 use super::with_game;
-use crate::app::Shared;
-use crate::common::game::{Game, GameId};
-use crate::common::server::{self, LogChunk, ServerOps, ServerStatus};
-use crate::steam::steamcmd;
-use crate::util::Res;
+use strata_core::common::game::{Game, GameId};
+use strata_core::common::server::{self, LogChunk, ServerOps, ServerStatus};
+use strata_core::settings::Shared;
+use strata_core::steam::steamcmd::{self, emit_lines};
+use strata_core::util::Res;
 use serde_json::Value;
 use std::path::Path;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 fn ops(g: &dyn Game) -> Res<&dyn ServerOps> {
     g.server().ok_or_else(|| format!("Strata does not run a {} server.", g.def().name))

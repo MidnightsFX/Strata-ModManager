@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, errorText, withListedName, type ProfileSummary } from "../../api";
+import { api, errorText, unlessStale, withListedName, type ProfileSummary } from "../../api";
 import { useShell } from "../../shell/store";
 import { isDirty, orderedSlice } from "../../mods/ordered";
 import { workshopId, workshopSlice, type WorkshopList } from "../../mods/workshop";
@@ -117,7 +117,7 @@ export const useRimWorld = create<RimWorldStore>((set, get) => {
       const { profile, active, entryInfo } = get();
       if (!profile) return false;
       const mods = active.map((id) => entryInfo.get(id) ?? { id });
-      const r = await shell().run("Saving…", () => rw.saveProfile(profile.id, mods));
+      const r = await shell().run("Saving…", () => unlessStale(() => rw.saveProfile(profile.id, mods, profile.revision), get().init));
       if (!r) return false;
       set({ profile: r.profile, profiles: r.profiles });
       get().markSaved(r.profile.mods);

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, errorText, withListedName, type ProfileSummary } from "../../api";
+import { api, errorText, unlessStale, withListedName, type ProfileSummary } from "../../api";
 import { useShell } from "../../shell/store";
 import { isDirty, orderedSlice } from "../../mods/ordered";
 import { workshopSlice, type WorkshopList } from "../../mods/workshop";
@@ -91,7 +91,7 @@ export const useConan = create<ConanStore>((set, get) => ({
     const { profile, active, entryInfo, byId } = get();
     if (!profile) return false;
     const mods = active.map((id) => ({ id, name: byId.get(id)?.name ?? entryInfo.get(id)?.name ?? null }));
-    const r = await shell().run("Saving…", () => conan.saveProfile(profile.id, mods));
+    const r = await shell().run("Saving…", () => unlessStale(() => conan.saveProfile(profile.id, mods, profile.revision), get().init));
     if (!r) return false;
     set({ profile: r.profile, profiles: r.profiles });
     get().markSaved(r.profile.mods);

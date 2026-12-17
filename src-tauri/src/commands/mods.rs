@@ -1,8 +1,8 @@
 use super::with_game;
-use crate::common::game::{Game, GameId};
-use crate::common::mods::{InstallResult, ModRef, ModsOps, Scan};
-use crate::sources::resolve::{Plan, PlanItem, Request};
-use crate::util::Res;
+use strata_core::common::game::{Game, GameId};
+use strata_core::common::mods::{InstallResult, ModRef, ModsOps, Scan};
+use strata_core::sources::resolve::{Plan, PlanItem, Request};
+use strata_core::util::Res;
 use tauri::AppHandle;
 
 fn ops(g: &dyn Game) -> Res<&dyn ModsOps> {

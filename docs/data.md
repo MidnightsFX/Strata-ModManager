@@ -30,12 +30,14 @@
 - A file only you can download (from Nexus Mods without Premium, or from CurseForge when its author
   turned off downloads by other apps) is looked for in your Downloads folder by its name, and for
   CurseForge by its fingerprint as well. Nothing is installed until you click Install.
-- The Nexus Mods and CurseForge keys and the Modrinth token stay on this machine, in Windows' Credential Manager. The nxm:// link handler is only registered when you
+- The Nexus Mods, CurseForge and Steam Web API keys and the Modrinth token stay on this machine, in Windows' Credential Manager. The nxm:// link handler is only registered when you
   turn it on, and turning it off gives the links back to whichever program had them. The installed
   app registers strata:// links for your Windows user when it starts; such a link only ever
   offers to add a mod source or follow a modpack, or finishes a Strata Mod Host sign-in you started,
   and nothing is added until you agree. Strata Mod Host sign-ins are kept in Windows' Credential
   Manager.
+- The Windows installer adds Strata's folder to your user PATH so `strata-cli` works in a new
+  terminal, keeping the rest of PATH as it was, and the uninstaller takes it off again.
 - A modpack only writes settings files in the profile's own settings folder (`BepInEx/config`,
   Conan's server `.ini` files, RimWorld's `Config/Mod_*.xml`, Minecraft's `config`), with the
   extensions settings files have. Conan's server, admin and RCON passwords are never published
@@ -55,6 +57,8 @@ app.json                                the game shown, games turned off, whethe
 modhost-accounts.json                   the Strata Mod Host servers you signed in to (the tokens are in Credential Manager)
 modhost-servers.json                    the Strata Mod Host servers in Settings
 <game>\modpacks\                        modpack versions and their settings files, as downloaded or published
+<game>\strata.lock                      held while the window or strata-cli changes the game, so only one does at a time
+<game>\changed                          left by strata-cli after a change, which tells an open window to read the game again
 steamcmd\                               SteamCMD, when set up by the app
 rimworld\settings.json                  settings
 rimworld\profiles\<id>\                 one folder per profile (profile.json, data\ when isolated)
@@ -86,8 +90,8 @@ loot\, loot.json                        LOOT, when set up by the app, and the LO
 loot-data\                              that LOOT's settings, masterlists and log, apart from a LOOT you run yourself
 ```
 
-Off Windows, the Nexus Mods and CurseForge keys are kept in `nexus-key` and `curseforge-key`
-there, readable only by you.
+Off Windows, the Nexus Mods, CurseForge and Steam Web API keys are kept in `nexus-key`,
+`curseforge-key` and `steam-key` there, readable only by you.
 
 Set `STRATA_DATA_DIR` to use another folder, which is handy for testing. A folder without
 `app.json` counts as a new install and opens on the first-start setup; an `app.json` holding

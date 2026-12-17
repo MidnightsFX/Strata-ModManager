@@ -1,11 +1,13 @@
 //! Following and publishing modpacks on Strata Mod Host.
 
 use super::with_game;
-use crate::common::game::{Game, GameId};
-use crate::common::profiles::{self, AnyProfile};
-use crate::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLink, PackLinkInfo, PackMakeup, PackQuery, PackServer, PackStatus, PublishRequest, PushOutcome, SettingRef};
-use crate::sources::modhost::{self, Listing, Summary};
-use crate::util::{blocking, Res};
+use strata_core::common::game::{Game, GameId};
+use strata_core::common::profiles::{self, AnyProfile};
+use strata_core::context::Core;
+use strata_core::modpack::{AuthorStatus, ModpackOps, Origin, PackApplied, PackContents, PackLink, PackLinkInfo, PackMakeup, PackQuery, PackServer, PackStatus, PublishRequest, PushOutcome, SettingRef};
+use strata_core::sources::modhost::{self, Listing, Summary};
+use super::blocking;
+use strata_core::util::Res;
 use std::collections::HashMap;
 use tauri::AppHandle;
 
@@ -14,7 +16,7 @@ fn ops(g: &dyn Game) -> Res<&dyn ModpackOps> {
 }
 
 /// Changes the profile's tie to its modpack.
-fn edit_link(app: &AppHandle, g: &dyn Game, profile: &str, edit: impl FnOnce(&mut Option<PackLink>) -> Res<()>) -> Res<()> {
+fn edit_link(app: &Core, g: &dyn Game, profile: &str, edit: impl FnOnce(&mut Option<PackLink>) -> Res<()>) -> Res<()> {
     ops(g)?;
     let _lock = g.profile_lock(app);
     let data = g.data_dir(app);
@@ -73,7 +75,7 @@ pub async fn pack_browse(app: AppHandle, game: GameId, query: PackQuery) -> Res<
     with_game(app, game, move |_, g| {
         ops(g)?;
         let community = g.def().community.ok_or("This game has no Mod Host community.")?;
-        crate::sources::check_url(&query.server)?;
+        strata_core::sources::check_url(&query.server)?;
         modhost::list(&query.server, community, &query.text, query.page)
     })
     .await

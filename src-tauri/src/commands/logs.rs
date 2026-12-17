@@ -1,7 +1,7 @@
 use super::with_game;
-use crate::common::game::GameId;
-use crate::common::trouble::{self, LogView};
-use crate::util::Res;
+use strata_core::common::game::GameId;
+use strata_core::common::trouble::{self, LogView};
+use strata_core::util::Res;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
@@ -20,11 +20,12 @@ pub async fn logs_view(app: AppHandle, game: GameId, profile: String, path: Stri
 /// Opens one of the profile's logs in the program the system opens such files with.
 #[tauri::command]
 pub async fn logs_open(app: AppHandle, game: GameId, profile: String, path: String) -> Res<()> {
+    let opener = app.clone();
     with_game(app, game, move |app, g| {
         if !g.logs(app, &profile).iter().any(|f| f.path == std::path::Path::new(&path)) {
             return Err("That is not one of this profile's logs.".into());
         }
-        app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+        opener.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
     })
     .await
 }

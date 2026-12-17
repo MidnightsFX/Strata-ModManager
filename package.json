@@ -1,16 +1,16 @@
 {
   "name": "strata",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft and Skyrim.",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
+    "build": "node scripts/build.mjs",
     "web:dev": "vite",
     "web:build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test": "cargo test --workspace --manifest-path src-tauri/Cargo.toml",
     "release": "node scripts/release.mjs",
     "tauri": "tauri"
   },

@@ -9,11 +9,12 @@ import { gameUi } from "../games/registry";
 import { AppearanceSettings } from "../components/AppearanceSettings";
 import { GamesSettings } from "../components/GamesSettings";
 import { NexusSettings } from "../components/NexusSettings";
-import { CurseForgeSettings } from "../components/CurseForgeSettings";
+import { CurseForgeSettings, SteamKeySettings } from "../components/ApiKeySettings";
 import { ModrinthSettings } from "../components/ModrinthSettings";
 import { SteamCmdSettings } from "../components/SteamCmdSettings";
 import { ModhostSettings } from "../components/ModhostSettings";
 import { UpdateSettings } from "../components/UpdateSettings";
+import { CommandLineSettings } from "../components/CommandLineSettings";
 
 export function SettingsSection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -146,11 +147,13 @@ export function SettingsPage() {
               </div>
             )}
           </SettingsSection>
+          {on("workshop") && <SteamKeySettings note={sharedWith("workshop")} />}
           {on("nexus") && <NexusSettings note={sharedWith("nexus")} />}
           {on("curseforge") && <CurseForgeSettings note={sharedWith("curseforge")} />}
           {on("modrinth") && <ModrinthSettings note={sharedWith("modrinth")} />}
           {settings.steamcmd && <SteamCmdSettings purpose={settings.steamcmd.purpose} onChange={settings.steamcmd.onChange} />}
           <ModhostSettings />
+          <CommandLineSettings />
           <UpdateSettings />
         </div>
       </div>

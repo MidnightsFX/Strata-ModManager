@@ -1,6 +1,6 @@
 // Starts a release: tags the current commit as v<version> and pushes the tag. The push starts the
-// Release workflow (.github/workflows/release.yml), which builds the Windows and Linux versions and
-// publishes them as a GitHub release.
+// Release workflow (.github/workflows/release.yml), which builds the Windows, Linux and macOS
+// versions and strata-cli and publishes them as a GitHub release.
 //
 //   npm run release                check everything, then tag and push
 //   npm run release -- --dry-run   check everything, change nothing
@@ -28,12 +28,12 @@ function read(file) {
   return readFileSync(join(root, file), "utf8");
 }
 
-/** The `version` of the `[package]` section of Cargo.toml. */
+/** The `version` of the `[workspace.package]` section of Cargo.toml, which every crate takes. */
 function cargoVersion(toml) {
   let inPackage = false;
   for (const line of toml.split(/\r?\n/)) {
     const section = /^\s*\[([^\]]+)\]/.exec(line);
-    if (section) inPackage = section[1].trim() === "package";
+    if (section) inPackage = section[1].trim() === "workspace.package";
     const version = inPackage && /^\s*version\s*=\s*"([^"]+)"/.exec(line);
     if (version) return version[1];
   }

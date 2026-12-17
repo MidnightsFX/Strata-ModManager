@@ -1,8 +1,8 @@
 use super::with_game;
-use crate::common::game::{Game, GameId};
-use crate::common::mods::Issue;
-use crate::common::order::{LoadOrder, SortResult};
-use crate::util::Res;
+use strata_core::common::game::{Game, GameId};
+use strata_core::common::mods::Issue;
+use strata_core::common::order::{LoadOrder, SortResult};
+use strata_core::util::Res;
 use tauri::AppHandle;
 
 fn ops(g: &dyn Game) -> Res<&dyn LoadOrder> {
