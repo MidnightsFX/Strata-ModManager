@@ -231,7 +231,9 @@ jobs:
           else
             cp "$bundle"/deb/*.deb "out/strata_${VERSION}_amd64.deb"
             cp "$bundle"/appimage/*.AppImage "out/strata_${VERSION}_amd64.AppImage"
-            dpkg-deb -c "out/strata_${VERSION}_amd64.deb" | grep -q ' ./usr/bin/strata-cli$'
+            # Tauri stores the .deb's files without the ./ that packages built by dpkg-deb have.
+            dpkg-deb -c "out/strata_${VERSION}_amd64.deb" | awk '$NF ~ /^(\.\/)?usr\/bin\/strata-cli$/ { found = 1 } END { exit !found }' \
+              || { echo "::error::The .deb holds no usr/bin/strata-cli."; exit 1; }
             cp src-tauri/target/x86_64-unknown-linux-musl/release/strata-cli cli/
             tar -czf "out/strata-cli_${VERSION}_x86_64-linux.tar.gz" -C cli strata-cli
           fi
