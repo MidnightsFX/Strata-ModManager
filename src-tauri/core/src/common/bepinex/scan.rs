@@ -2,7 +2,8 @@
 //! (unmanaged), and the problems between them.
 
 use crate::files::{is_disabled_name, walk};
-use super::install::{is_loader, loader_present, owned_dirs};
+use super::install::owned_dirs;
+use super::loader::{ModLoader, Mods};
 use super::profile::Profile;
 pub use crate::common::mods::{Issue, IssueKind, LoaderInfo, ModRow, Scan};
 pub use crate::common::Severity;
@@ -38,15 +39,14 @@ fn icon_in(dir: &Path) -> Option<String> {
     p.is_file().then(|| p.display().to_string())
 }
 
+/// A file's name, without the `.old` of a disabled one.
+fn plain_name(f: &Path) -> String {
+    let name = f.file_name().unwrap_or_default().to_string_lossy();
+    name.strip_suffix(".old").unwrap_or(&name).to_string()
+}
+
 fn dll_names(files: &[PathBuf]) -> Vec<String> {
-    let mut out: Vec<String> = files
-        .iter()
-        .filter_map(|f| {
-            let name = f.file_name()?.to_string_lossy();
-            let name = name.strip_suffix(".old").unwrap_or(&name);
-            name.to_ascii_lowercase().ends_with(".dll").then(|| name.to_string())
-        })
-        .collect();
+    let mut out: Vec<String> = files.iter().map(|f| plain_name(f)).filter(|n| n.to_ascii_lowercase().ends_with(".dll")).collect();
     out.sort();
     out.dedup();
     out
@@ -108,28 +108,30 @@ fn row(key: String, package: String, fetch: Option<ModRef>, installed_by: Instal
     }
 }
 
-pub fn scan(profile_dir: &Path, p: &Profile) -> Scan {
+pub fn scan(l: &ModLoader, profile_dir: &Path, p: &Profile) -> Scan {
     let mut mods = Vec::new();
     let mut loader = LoaderInfo {
-        name: "BepInEx".into(),
-        present: loader_present(profile_dir),
+        name: l.name.into(),
+        present: (l.present)(profile_dir),
         version: None,
         managed: false,
-        detail: Some(format!("Doorstop {}", super::game::doorstop_major(profile_dir))),
+        detail: (l.detail)(profile_dir),
     };
 
     for m in &p.mods {
-        if is_loader(&m.full_name) {
+        if l.is_loader(&m.full_name) {
             loader.version = Some(m.version.clone());
             loader.managed = true;
             continue;
         }
-        let dirs = owned_dirs(profile_dir, &m.full_name);
+        let dirs = owned_dirs(l, profile_dir, &m.full_name);
         let files: Vec<PathBuf> = dirs.iter().flat_map(|d| walk(d)).collect();
         let manifest = dirs.first().and_then(|d| read_manifest(&d.join("manifest.json"))).unwrap_or_default();
         // Owner names may contain dashes; package names may not.
         let (owner, name) = match m.full_name.rsplit_once('-') {
             Some(parts) if m.source != "local" => parts,
+            // Its owner is only there because the loader wants one.
+            Some((_, name)) if l.mods == Mods::Lua => ("", name),
             _ => ("", m.full_name.as_str()),
         };
         mods.push(ModRow {
@@ -147,22 +149,21 @@ pub fn scan(profile_dir: &Path, p: &Profile) -> Scan {
         });
     }
 
-    // Anything else in plugins/ and patchers/ was put there by hand, by a build, or by another manager.
-    for route in ["plugins", "patchers"] {
-        let base = profile_dir.join("BepInEx").join(route);
+    // Any other mod in plugins/ (and BepInEx's patchers/) was put there by hand, by a build, or by another manager.
+    for route in l.mod_routes {
+        let base = profile_dir.join(l.root).join(route);
         let Ok(rd) = fs::read_dir(&base) else { continue };
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let entry = e.file_name().to_string_lossy().into_owned();
-            if p.mods.iter().any(|m| m.full_name.eq_ignore_ascii_case(&entry)) {
+            if l.own_mods.contains(&entry.as_str()) || p.mods.iter().any(|m| m.full_name.eq_ignore_ascii_case(&entry)) {
                 continue;
             }
             let path = e.path();
             let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
             let files = if is_dir { walk(&path) } else { vec![path.clone()] };
-            let dlls = dll_names(&files);
-            if dlls.is_empty() {
+            if !files.iter().any(|f| l.mods.is_mod(plain_name(f).to_ascii_lowercase().as_str())) {
                 continue;
             }
             let manifest = if is_dir { read_manifest(&path.join("manifest.json")) } else { None };
@@ -175,21 +176,21 @@ pub fn scan(profile_dir: &Path, p: &Profile) -> Scan {
                 enabled: !all_disabled(&files),
                 icon: if is_dir { icon_in(&path) } else { None },
                 folders: vec![if is_dir { path.display().to_string() } else { base.display().to_string() }],
-                files: dlls,
+                files: dll_names(&files),
                 ..row(format!("local:{route}/{entry}"), entry.clone(), None, InstalledBy::User, m, None)
             });
         }
     }
     mods.sort_by_key(|m| m.name.to_lowercase());
-    let issues = check(&mods, &loader);
+    let issues = check(l, &mods, &loader);
     Scan { mods, loader: Some(loader), issues, hidden: Vec::new() }
 }
 
 /// Problems that need nothing but the profile itself.
-pub fn check(mods: &[ModRow], loader: &LoaderInfo) -> Vec<Issue> {
+pub fn check(l: &ModLoader, mods: &[ModRow], loader: &LoaderInfo) -> Vec<Issue> {
     let mut issues = Vec::new();
     if !loader.present {
-        issues.push(Issue::new(Severity::Error, IssueKind::LoaderMissing, None, "BepInEx is not installed in this profile, so no mod will load.".into()));
+        issues.push(Issue::new(Severity::Error, IssueKind::LoaderMissing, None, format!("{} is not installed in this profile, so no mod will load.", l.name)));
     }
     let managed = |m: &ModRow| m.installed_by == InstalledBy::Strata;
     // A dependency is met by an installed package, or by an unmanaged folder of that name or
@@ -203,7 +204,7 @@ pub fn check(mods: &[ModRow], loader: &LoaderInfo) -> Vec<Issue> {
     for m in mods.iter().filter(|m| m.enabled) {
         for d in &m.dependencies {
             let (dep, Some(min)) = (d.key.as_str(), d.version.as_deref()) else { continue };
-            if is_loader(dep) {
+            if l.is_loader(dep) {
                 continue;
             }
             let issue = |severity, kind, message| Issue::new(severity, kind, Some(&m.key), message);
@@ -251,7 +252,7 @@ pub fn check(mods: &[ModRow], loader: &LoaderInfo) -> Vec<Issue> {
         let keep = owners.iter().find(|m| !managed(m)).unwrap_or(&first);
         let other = owners.iter().find(|m| m.key != keep.key).unwrap_or(&first);
         let places: Vec<String> = owners.iter().map(|m| place(m)).collect();
-        let message = format!("{} is installed {} times ({}); BepInEx loads only one of them.", first.name, owners.len(), places.join(", "));
+        let message = format!("{} is installed {} times ({}); {} loads only one of them.", first.name, owners.len(), places.join(", "), l.name);
         issues.push(Issue::new(Severity::Warning, IssueKind::DuplicateFiles, Some(&keep.key), message).other(&other.key));
     }
     issues
@@ -259,6 +260,7 @@ pub fn check(mods: &[ModRow], loader: &LoaderInfo) -> Vec<Issue> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::super::profile::InstalledMod;
     use super::*;
 
@@ -297,7 +299,7 @@ mod tests {
             ..Default::default()
         };
         let p = Profile { mods: vec![im("Owner-A", true), im("Owner-B", false)], ..Default::default() };
-        let s = scan(&dir, &p);
+        let s = scan(&BEPINEX, &dir, &p);
         let keys: Vec<&str> = s.mods.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["Owner-A", "Owner-B", "local:plugins/Loose.dll", "local:plugins/MyBuild", "local:plugins/Other", "local:patchers/Pre.dll"]);
         assert!(!s.mods[1].enabled);
@@ -313,7 +315,7 @@ mod tests {
 
         // The same mod twice: from a source, and as a local build.
         mk(&dir, &[("BepInEx/plugins/A/A.dll", "a2")]);
-        let s = scan(&dir, &p);
+        let s = scan(&BEPINEX, &dir, &p);
         let dup: Vec<&Issue> = s.issues.iter().filter(|i| i.kind == IssueKind::DuplicateFiles).collect();
         assert_eq!(dup.len(), 1);
         assert_eq!((dup[0].key.as_deref(), dup[0].other.as_deref()), (Some("local:plugins/A"), Some("Owner-A")));

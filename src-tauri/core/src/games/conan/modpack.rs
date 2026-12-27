@@ -121,7 +121,7 @@ impl PackGame for Conan {
     type State = ConanState;
     type Fetched = ();
 
-    fn state(app: &Core) -> &ConanState {
+    fn state<'a>(&self, app: &'a Core) -> &'a ConanState {
         app.state::<ConanState>()
     }
 

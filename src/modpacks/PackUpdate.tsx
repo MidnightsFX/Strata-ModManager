@@ -4,7 +4,7 @@ import { Boxes, Check, MoreHorizontal } from "lucide-react";
 import { useShell } from "../shell/store";
 import { Dropdown, Modal } from "../components/ui";
 import { gameUi } from "../games/registry";
-import { changeCount, packTitle, plural, someOf, usePacks } from "./follow";
+import { changeCount, fileName, packTitle, plural, someOf, usePacks } from "./follow";
 import { useAuthor } from "./publish";
 import type { FileChange, ModChange, PackStatus } from "../api";
 
@@ -128,6 +128,8 @@ function modText(c: ModChange): React.ReactNode {
 }
 
 function fileText(f: FileChange): React.ReactNode {
+  const name = fileName(f.path);
+  if (name) return <>Take {name}{f.conflict ? <span className="faint"> (you changed it too)</span> : null}</>;
   return f.action === "create" ? <>Add <b>{f.path}</b></> : <>Replace <b>{f.path}</b>{f.conflict ? <span className="faint"> (you edited it too)</span> : null}</>;
 }
 

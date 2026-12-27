@@ -3,7 +3,7 @@ members = ["core", "cli"]
 
 # The release version, which package.json and tauri.conf.json repeat.
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
 edition = "2021"
@@ -19,7 +19,7 @@ winreg = "0.52"
 
 [package]
 name = "strata"
-description = "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft and Skyrim."
+description = "A fast mod manager for Valheim, RimWorld, Conan Exiles, Minecraft, Skyrim, Grounded 2, V Rising and Hades II."
 version.workspace = true
 authors.workspace = true
 license.workspace = true

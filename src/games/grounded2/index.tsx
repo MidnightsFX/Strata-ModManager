@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Ban, Compass, FileCog, Layers, Settings2, Users } from "lucide-react";
+import { Ban, Boxes, Compass, FileCog, Layers, Settings2, Users } from "lucide-react";
 import logo from "../../assets/games/grounded2.png";
 import type { DeploySettings } from "../../bindings/DeploySettings";
 import type { Grounded2Env } from "../../bindings/Grounded2Env";
@@ -11,6 +11,7 @@ import { createDeploy } from "../../deploy/store";
 import { nexusBrowse } from "../../mods/NexusBrowse";
 import { BrowsePage } from "../../pages/Browse";
 import { ConfigPage } from "../../pages/Config";
+import { ModpacksPage } from "../../pages/Modpacks";
 import { ModsPage } from "../../pages/Mods";
 import { ProfilesPage } from "../../pages/Profiles";
 import { SettingsPage } from "../../pages/Settings";
@@ -52,6 +53,7 @@ export const grounded2: GameUi = {
   pages: [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage, source: "nexus" },
+    { id: "modpacks", label: "Modpacks", icon: <Boxes size={16} />, Component: ModpacksPage },
     { id: "config", label: "Config", icon: <FileCog size={16} />, Component: ConfigPage },
     { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
     { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
@@ -68,8 +70,15 @@ export const grounded2: GameUi = {
     copyNote: ", with its mods",
   }),
   mods: deployModsUi(g, { showNexus: nexus.show }),
+  modpacks: {
+    community: "grounded-2",
+    useContent: () => useMods((s) => s.scan),
+    changed: (id) => useGame.getState().reloadProfiles(id),
+    addSources: async () => false,
+    fileNames: { "profile/installers.json": "the choices made in installers" },
+  },
   // The game's .ini files are outside every profile, so a modpack carries none of them.
-  config: { packDir: "" },
+  config: {},
   settings: deploySettingsUi(g, "Grounded 2", "The folder with Grounded2.exe. Leave empty to use the one Steam installed."),
   browse: { useTabs: () => [{ id: "nexus", label: "Nexus Mods", source: "nexus", Panel: nexus.Panel }] },
   Hosts: fomodHost("grounded2", g.api),

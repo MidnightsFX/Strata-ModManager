@@ -7,10 +7,12 @@
 
 pub mod fomod;
 mod install;
+mod modpack;
 pub mod place;
 pub mod store;
 
 pub use install::{LinkInfo, Waiting};
+pub use modpack::Pack;
 #[cfg(test)]
 pub(crate) use install::CANCELLED;
 
@@ -210,6 +212,21 @@ pub trait Hooks: Send + Sync + Sized + 'static {
     fn fomod_context(&self, eng: &Engine<Self>, env: &Self::Env, p: &Self::Profile) -> FilesCtx {
         FilesCtx { dirs: eng.enabled_mods(env, p).into_iter().map(|(_, d)| d).collect(), ..Default::default() }
     }
+    /// Adds a mod's folder, before the profile has the mod, to what installers ask about.
+    fn join_context(&self, ctx: &mut FilesCtx, dir: &Path) {
+        ctx.dirs.push(dir.to_path_buf());
+    }
+    /// The list the profile keeps beside its mods, such as Skyrim's plugin load order, as its
+    /// modpacks carry it (see [`Pack`]): what the mods in the folders `mods` bring to it.
+    fn list_text(&self, _eng: &Engine<Self>, _env: &Self::Env, _p: &Self::Profile, _mods: &[PathBuf]) -> String {
+        String::new()
+    }
+    /// Whether the profile has a list's entries as `text` has them; with `all`, every one of them.
+    fn list_matches(&self, _p: &Self::Profile, _text: &str, _all: bool) -> bool {
+        true
+    }
+    /// Takes a list's entries as `text` has them; the profile's others keep their place.
+    fn take_list(&self, _p: &mut Self::Profile, _text: &str) {}
     /// The game's loader, as the Mods page shows it, and problems of the game's own.
     fn checks(&self, _eng: &Engine<Self>, _env: &Self::Env, _p: &Self::Profile, _rows: &[ModRow]) -> (Option<LoaderInfo>, Vec<Issue>) {
         (None, Vec::new())
@@ -521,7 +538,7 @@ impl<H: Hooks> Engine<H> {
             version: Some(s.version).filter(|v| !v.is_empty()),
             latest,
             fetch: s.fetch,
-            pack_key: None,
+            pack_key: stored.and_then(store::StoredMod::pack_key),
             installed_by: if stored.is_some() { InstalledBy::Strata } else { InstalledBy::User },
             enabled: entry.enabled,
             deprecated: false,

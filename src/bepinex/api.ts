@@ -232,8 +232,8 @@ export function bepApi(game: GameId) {
       invoke<string>("bepinex_launch_command", { game, id, vanilla, own, defaults }),
     getProfile: (id: string) => invoke<BepProfile>("bepinex_get_profile", { game, id }),
     restoreVanilla: () => invoke<string[]>("bepinex_restore_vanilla", { game }),
-    bepinexConsole: (id: string) => invoke<boolean | null>("bepinex_console", { game, id }),
-    setBepinexConsole: (id: string, on: boolean) => invoke<void>("bepinex_set_console", { game, id, on }),
+    loaderConsole: (id: string) => invoke<boolean | null>("bepinex_console", { game, id }),
+    setLoaderConsole: (id: string, on: boolean) => invoke<void>("bepinex_set_console", { game, id, on }),
     localPackages: () => invoke<LocalFolder[]>("bepinex_local_packages", { game }),
     linkLocal: (id: string, req: { path: string; kind: LocalKind; name: string; version?: string | null; dlls?: string[] }) =>
       invoke<InstallResult>("bepinex_link_local", { game, id, req }),
@@ -257,12 +257,29 @@ export function bepApi(game: GameId) {
 
 export type BepApi = ReturnType<typeof bepApi>;
 
-/** The BepInEx packs of each game's community, as `install::LOADERS` lists them. */
-const LOADERS = ["denikson-bepinexpack_valheim", "1f31a-bepinex_valheim_full", "bepinex-bepinexpack_v_rising"];
-
-export function isLoader(fullName: string): boolean {
-  return LOADERS.includes(fullName.toLowerCase());
+/** What the pages need of a mod loader, `ModLoader` in the backend. */
+export interface BepLoader {
+  name: string;
+  /** Its packages in each game's community, in lowercase. */
+  packages: string[];
+  /** Its settings folder in a profile, with a trailing "/". */
+  configDir: string;
+  /** What a launch copies into the game folder. */
+  files: string;
+  /** The folders of a mod archive it takes apart. */
+  folders: string;
+  /** It loads DLLs into Unity games, which take window and graphics options. */
+  unity?: boolean;
 }
+
+export const BEPINEX: BepLoader = {
+  name: "BepInEx",
+  packages: ["denikson-bepinexpack_valheim", "1f31a-bepinex_valheim_full", "bepinex-bepinexpack_v_rising"],
+  configDir: "BepInEx/config/",
+  files: "winhttp.dll and doorstop files",
+  folders: "plugins, patchers, config",
+  unity: true,
+};
 
 export function nexusOf(m: ModRow): { modId: number; fileId: number } | null {
   return m.fetch?.source === "nexus" ? { modId: Number(m.fetch.id), fileId: Number(m.fetch.version) } : null;

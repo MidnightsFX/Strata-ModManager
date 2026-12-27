@@ -1,3 +1,8 @@
+**0.9.0**
+- Adds Hades II: mods from Thunderstore with a separate set for each profile, Gale and r2modman imports, and problems read from the game's log.
+- Modpacks can now be followed and published for V Rising, Hades II, both Skyrim editions and Grounded 2.
+- Changing only the order of a modpack's mods is now published too.
+
 **0.8.0**
 - Strata now has a macOS version for Apple Silicon and Intel Macs, which finds Valheim, RimWorld and Minecraft there.
 - Adds strata-cli, a command line that searches, installs, updates and sorts mods and manages profiles for every game, also on servers without the app.

@@ -1,7 +1,7 @@
-//! Doorstop has to sit in the game's own folder (`winhttp.dll` and friends) to load a profile's
-//! BepInEx. Before each launch the profile's copy is put there; every file written is recorded
-//! with its hash in `deployed.json`, so restoring the vanilla game removes exactly those, and
-//! only while nobody else has replaced them.
+//! The DLL that starts the mod loader has to sit in the game's own folder: Doorstop (`winhttp.dll`
+//! and friends) for BepInEx, `d3d12.dll` for Hell2Modding. Before each launch the profile's copy is
+//! put there; every file written is recorded with its hash in `deployed.json`, so restoring the
+//! vanilla game removes exactly those, and only while nobody else has replaced them.
 
 use crate::files::{rel, walk};
 use crate::util::{read_json, write_json, Ctx, Res};
@@ -44,8 +44,8 @@ pub fn hash_file(p: &Path) -> Option<String> {
 }
 
 /// What goes into the game folder: Doorstop's files, plus other DLLs at the profile's root
-/// (proxy DLLs some tools use), and with `runtime` the profile's .NET runtime, as (source, path
-/// relative to the game folder).
+/// (Hell2Modding's, and proxy DLLs some tools use), and with `runtime` the profile's .NET runtime,
+/// as (source, path relative to the game folder).
 pub fn files_to_deploy(profile_dir: &Path, runtime: bool) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(profile_dir) {
@@ -151,11 +151,6 @@ pub fn restore(data: &Path) -> Res<Vec<String>> {
     rec.files = keep;
     write_json(&record_path(data), &rec)?;
     Ok(removed)
-}
-
-/// The game folder has its own BepInEx, which mods could be loaded from instead of the profile's.
-pub fn game_has_own_bepinex(target: &Path) -> bool {
-    target.join("BepInEx").join("core").is_dir()
 }
 
 #[cfg(test)]

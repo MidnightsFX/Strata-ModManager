@@ -1,14 +1,17 @@
-//! Games modded with BepInEx, such as Valheim and V Rising. Each profile is a folder with its own
-//! BepInEx install; mods come from Thunderstore-style sources, Nexus Mods and local folders. A
-//! game is a [`BepGame`] made from its [`Def`].
+//! Games modded with BepInEx, such as Valheim and V Rising, or with a loader that works the same
+//! way (Hades II's Hell2Modding). Each profile is a folder with its own copy of the loader; mods
+//! come from Thunderstore-style sources, Nexus Mods and local folders. A game is a [`BepGame`]
+//! made from its [`Def`], and a loader is a [`ModLoader`].
 
 pub mod commands;
 pub mod deploy;
 pub mod game;
 pub mod import;
 pub mod install;
+pub mod loader;
 pub mod local;
 pub mod logs;
+mod modpack;
 pub mod process;
 pub mod profile;
 pub mod scan;
@@ -29,6 +32,7 @@ use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::sources::thunderstore::IndexSource;
 use crate::sources::{builtin, ModSource, SourceConfig};
 use crate::util::{read_json, write_json, Res};
+use loader::ModLoader;
 use serde::Serialize;
 use serde_json::Value;
 use settings::Settings;
@@ -37,15 +41,18 @@ use std::path::{Path, PathBuf};
 use crate::common::ops::{Ops, OpsGuard};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-/// What sets a BepInEx game apart.
+/// What sets a game apart.
 pub struct Def {
     pub game: &'static GameDef,
     pub app_id: u32,
     /// Its folder in a Steam library, for when the app manifest names none.
     pub folder: &'static str,
+    /// The folder in it that has the exe, if it is not the game's folder itself.
+    pub bin: Option<&'static str>,
     pub exe: &'static str,
-    /// The BepInEx pack new profiles get, by its Thunderstore name.
-    pub loader: &'static str,
+    pub loader: &'static ModLoader,
+    /// The loader's package that new profiles get, by its Thunderstore name.
+    pub pack: &'static str,
     /// r2modman's folder for the game (Gale's is the Thunderstore community).
     pub r2modman: &'static str,
     /// The address and password to join the server a profile runs, from its server options.
@@ -63,7 +70,7 @@ impl Def {
     }
 }
 
-/// A game's dedicated server, started with a profile's BepInEx.
+/// A game's dedicated server, started with a profile's mods.
 pub struct ServerDef {
     pub app_id: u32,
     pub exe: &'static str,
@@ -85,7 +92,7 @@ pub type ServerArgs = (Vec<String>, PathBuf);
 /// A server's address and its password, if it has one.
 pub type Join = (String, Option<String>);
 
-/// The state of the BepInEx game `id`.
+/// The state of the game `id`, one of this module's.
 pub fn state<'a>(app: &'a Core, id: &str) -> Res<&'a BepState> {
     app.games().get(id)?.bepinex(app).ok_or_else(|| format!("{id} is not modded with BepInEx."))
 }
@@ -211,13 +218,12 @@ impl BepState {
     }
 }
 
-/// A BepInEx game: the shared parts, with what sets it apart.
+/// A game: the shared parts, with what sets it apart.
 pub struct BepGame {
     pub def: &'static Def,
     /// Keeps the game's state among the core's, under a type of the game's own.
     pub manage: fn(&mut States, BepState),
     pub state: fn(&Core) -> &BepState,
-    pub modpacks: Option<&'static (dyn ModpackOps + Sync)>,
 }
 
 impl BepGame {
@@ -272,7 +278,7 @@ impl Game for BepGame {
 
     fn delete_profile(&self, app: &Core, id: &str) -> Res<()> {
         let data = self.data_dir(app);
-        process::ensure_profile_free(&profiles::path(&data, id)?)?;
+        process::ensure_profile_free(self.def.loader, &profiles::path(&data, id)?)?;
         profiles::delete(&data, id)
     }
 
@@ -289,7 +295,7 @@ impl Game for BepGame {
     }
 
     fn modpacks(&self) -> Option<&dyn ModpackOps> {
-        self.modpacks.map(|m| m as &dyn ModpackOps)
+        Some(self)
     }
 
     fn config(&self) -> Option<&dyn ConfigOps> {
@@ -351,14 +357,14 @@ impl ModsOps for BepGame {
 
 impl ConfigOps for BepGame {
     fn dir(&self, app: &Core, profile: &str) -> Res<PathBuf> {
-        Ok(commands::profile_dir(self.st(app), profile)?.join(install::CONFIG_DIR))
+        Ok(commands::profile_dir(self.st(app), profile)?.join(self.def.loader.config_dir))
     }
 
     fn owners(&self, app: &Core, profile: &str) -> Res<Vec<String>> {
         let st = self.st(app);
         let p = profile::load(&st.data_dir, profile)?;
-        let mut names: Vec<String> = scan::scan(&commands::profile_dir(st, profile)?, &p).mods.into_iter().map(|m| m.name).collect();
-        names.push("BepInEx".into());
+        let mut names: Vec<String> = scan::scan(self.def.loader, &commands::profile_dir(st, profile)?, &p).mods.into_iter().map(|m| m.name).collect();
+        names.push(self.def.loader.name.into());
         Ok(names)
     }
 }

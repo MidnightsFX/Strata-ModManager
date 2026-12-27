@@ -1,0 +1,94 @@
+name: Request a game
+description: Ask for Strata to support another game.
+title: "Game request: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a game! You don't need to know every answer: how the game is modded today helps the most.
+
+        If the game [has already been requested](https://github.com/MidnightsFX/Strata-ModManager/issues?q=is%3Aissue%20%22Game%20request%22), add a 👍 to that request instead of opening another.
+
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: The full name, with the edition if there are several.
+      placeholder: Skyrim Special Edition
+    validations:
+      required: true
+
+  - type: input
+    id: store
+    attributes:
+      label: Store page
+      description: A link to the game on Steam, or on the store you have it from.
+      placeholder: https://store.steampowered.com/app/489830
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: systems
+    attributes:
+      label: Where do you play it?
+      options:
+        - label: Windows
+        - label: Linux or Steam Deck
+        - label: macOS
+
+  - type: checkboxes
+    id: sources
+    attributes:
+      label: Where do its mods come from?
+      options:
+        - label: Thunderstore
+        - label: Nexus Mods
+        - label: Steam Workshop
+        - label: CurseForge
+        - label: Modrinth
+        - label: Somewhere else (say where below)
+
+  - type: textarea
+    id: modding
+    attributes:
+      label: How is it modded today?
+      description: Whether it needs a mod loader, where the mod files go, and whether their order matters. Links to the game's mod pages and modding guides are welcome.
+      placeholder: |
+        Mods need BepInEx and go in BepInEx/plugins in the game folder. The order doesn't matter.
+        Mods: https://…
+        Guide: https://…
+    validations:
+      required: true
+
+  - type: input
+    id: managers
+    attributes:
+      label: Mod managers you use for it now
+      placeholder: r2modman, Vortex, none
+
+  - type: checkboxes
+    id: features
+    attributes:
+      label: What would you use in Strata?
+      options:
+        - label: Finding, installing and updating mods
+        - label: Separate profiles, each with its own mods
+        - label: Changing the load order
+        - label: Editing mod settings
+        - label: Bringing over profiles from another mod manager
+        - label: Following or publishing modpacks
+        - label: Running a dedicated server with mods
+
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: Can you help test it?
+      options:
+        - label: I have the game and can try an early version
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example, mods that are hard to install, or things other mod managers get wrong.

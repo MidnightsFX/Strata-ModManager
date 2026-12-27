@@ -1,7 +1,7 @@
 //! The definitions in `tests/fixtures/modpack-definitions.json`, a file Strata Mod Host keeps an
 //! identical copy of and runs through its own checks.
 
-use super::{conan::Conan, minecraft::Minecraft, rimworld::RimWorld, valheim::Valheim};
+use super::{conan::Conan, grounded2, hades2, minecraft::Minecraft, rimworld::RimWorld, skyrim, valheim, vrising};
 use crate::modpack::engine::check_for;
 use crate::modpack::{check, Definition, PackMod};
 use serde::Deserialize;
@@ -28,7 +28,12 @@ struct Case {
 fn read(community: &str, definition: Value) -> Result<Vec<String>, String> {
     let d: Definition = serde_json::from_value(definition).map_err(|e| e.to_string())?;
     match community {
-        "valheim" => check_for(&Valheim, &d),
+        "valheim" => check_for(&valheim::game(), &d),
+        "v-rising" => check_for(&vrising::game(), &d),
+        "hades-ii" => check_for(&hades2::game(), &d),
+        "skyrim" => check_for(&skyrim::PACKS_LE, &d),
+        "skyrim-special-edition" => check_for(&skyrim::PACKS_SE, &d),
+        "grounded-2" => check_for(&grounded2::PACKS, &d),
         "conan-exiles" => check_for(&Conan, &d),
         "rimworld" => check_for(&RimWorld, &d),
         "minecraft" => check_for(&Minecraft, &d),

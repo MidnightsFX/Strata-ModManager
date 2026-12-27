@@ -1,10 +1,10 @@
-//! Valheim, a BepInEx game with a dedicated server and modpacks.
+//! Valheim, a BepInEx game with a dedicated server.
 
-pub mod modpack;
 #[cfg(test)]
 mod real_tests;
 pub mod server;
 
+use crate::common::bepinex::loader::BEPINEX;
 use crate::common::bepinex::{BepGame, BepState, Def, ServerDef};
 use crate::common::game::{GameDef, NexusGame, SourceDef};
 use crate::context::{Core, States};
@@ -18,6 +18,7 @@ pub static BEP: Def = Def {
     game: &DEF,
     app_id: 892970,
     folder: "Valheim",
+    bin: None,
     exe: if cfg!(windows) {
         "valheim.exe"
     } else if cfg!(target_os = "macos") {
@@ -25,7 +26,8 @@ pub static BEP: Def = Def {
     } else {
         "valheim.x86_64"
     },
-    loader: "denikson-BepInExPack_Valheim",
+    loader: &BEPINEX,
+    pack: "denikson-BepInExPack_Valheim",
     r2modman: "Valheim",
     join: Some(server::join),
     server: Some(ServerDef {
@@ -38,9 +40,6 @@ pub static BEP: Def = Def {
     }),
 };
 
-/// Valheim's modpacks.
-pub struct Valheim;
-
 struct State(BepState);
 
 fn manage(states: &mut States, st: BepState) {
@@ -52,5 +51,5 @@ pub fn state(app: &Core) -> &BepState {
 }
 
 pub fn game() -> BepGame {
-    BepGame { def: &BEP, manage, state, modpacks: Some(&Valheim) }
+    BepGame { def: &BEP, manage, state }
 }

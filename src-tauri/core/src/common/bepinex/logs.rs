@@ -1,23 +1,23 @@
-//! What a profile's BepInEx log says went wrong. BepInEx writes `LogOutput.log` into the profile's
+//! A profile's logs, and what BepInEx's says went wrong. BepInEx writes `LogOutput.log` into the profile's
 //! own BepInEx folder for the game and the dedicated server alike, with Unity's messages in it
 //! (the BepInEx packs turn `WriteUnityLog` on), and starts it afresh on each run.
 
+use super::loader::ModLoader;
 use crate::common::trouble::{self, excerpt, short, Blame, Finding, LogFile};
 use crate::common::Severity;
 use std::path::Path;
 
-pub const LABEL: &str = "BepInEx log";
-
 /// The profile's logs. A second copy running from the profile at the same time, such as a server
-/// and the game that joins it, writes `LogOutput.log.1` (up to `.4`), which is left alone once a
+/// and the game that joins it, writes BepInEx's `LogOutput.log.1` (up to `.4`), which is left alone once a
 /// later start of the profile (`since`) has not written it.
-pub fn files(profile_dir: &Path, since: Option<i64>) -> Vec<LogFile> {
-    let dir = profile_dir.join("BepInEx");
-    let mut out = vec![LogFile { label: LABEL, path: dir.join("LogOutput.log"), parse }];
+pub fn files(l: &ModLoader, profile_dir: &Path, since: Option<i64>) -> Vec<LogFile> {
+    let dir = profile_dir.join(l.root);
+    let file = |path| LogFile { label: l.log_label, path, parse: l.parse };
+    let mut out = vec![file(dir.join("LogOutput.log"))];
     for n in 1..5 {
-        let path = dir.join(format!("LogOutput.log.{n}"));
+        let path = dir.join(format!("{}{n}", l.second_log));
         if crate::util::mtime(&path).is_some_and(|t| since.is_some_and(|s| t >= s)) {
-            out.push(LogFile { label: LABEL, path, parse });
+            out.push(file(path));
         }
     }
     out
@@ -219,6 +219,7 @@ fn strip_time(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::*;
     use crate::common::trouble::{blame, tests::row};
 
@@ -281,9 +282,9 @@ mod tests {
         std::fs::create_dir_all(dir.join("BepInEx")).unwrap();
         std::fs::write(dir.join("BepInEx/LogOutput.log.1"), "x").unwrap();
         let now = crate::util::now();
-        assert_eq!(files(&dir, Some(now - 60)).len(), 2);
-        assert_eq!(files(&dir, Some(now + 60)).len(), 1);
-        assert_eq!(files(&dir, None).len(), 1);
+        assert_eq!(files(&BEPINEX, &dir, Some(now - 60)).len(), 2);
+        assert_eq!(files(&BEPINEX, &dir, Some(now + 60)).len(), 1);
+        assert_eq!(files(&BEPINEX, &dir, None).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

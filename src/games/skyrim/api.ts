@@ -12,6 +12,8 @@ export type SkyrimGame = "skyrim" | "skyrimse";
 /** What sets one edition's pages apart from the other's. */
 export interface Edition {
   game: SkyrimGame;
+  /** Its community on Strata Mod Host. */
+  community: string;
   name: string;
   /** For the Launch button, which has no room for "Special Edition". */
   short: string;

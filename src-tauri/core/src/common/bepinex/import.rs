@@ -3,7 +3,7 @@
 
 use crate::common::import::OtherProfile;
 use crate::files::{is_disabled_name, rel, walk};
-use super::install::{is_loader, SUBDIR_ROUTES};
+use super::loader::ModLoader;
 use super::profile::{self, InstalledMod, Profile};
 use super::scan::read_manifest;
 use super::Def;
@@ -39,21 +39,21 @@ pub fn manager_roots(def: &Def) -> Vec<(&'static str, PathBuf)> {
 }
 
 pub fn other_profiles(def: &Def) -> Vec<OtherProfile> {
-    other_profiles_in(&manager_roots(def))
+    other_profiles_in(def.loader, &manager_roots(def))
 }
 
-/// The profile folders (those with a `BepInEx` folder) under each manager's root.
-pub fn other_profiles_in(roots: &[(&str, PathBuf)]) -> Vec<OtherProfile> {
+/// The profile folders (those with the loader's folder) under each manager's root.
+pub fn other_profiles_in(l: &ModLoader, roots: &[(&str, PathBuf)]) -> Vec<OtherProfile> {
     let mut out = Vec::new();
     for (manager, root) in roots {
         let Ok(rd) = fs::read_dir(root) else { continue };
         for e in rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
             let path = e.path();
-            if !path.join("BepInEx").is_dir() {
+            if !path.join(l.root).is_dir() {
                 continue;
             }
-            let plugins = fs::read_dir(path.join("BepInEx").join("plugins")).map(|r| r.count()).unwrap_or(0);
-            let size = walk(&path).iter().filter(|f| !left_behind(&rel(&path, f))).filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum();
+            let plugins = fs::read_dir(path.join(l.root).join("plugins")).map(|r| r.count()).unwrap_or(0);
+            let size = walk(&path).iter().filter(|f| !left_behind(l, &rel(&path, f))).filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum();
             out.push(OtherProfile {
                 manager: manager.to_string(),
                 name: e.file_name().to_string_lossy().into_owned(),
@@ -68,19 +68,19 @@ pub fn other_profiles_in(roots: &[(&str, PathBuf)]) -> Vec<OtherProfile> {
     out
 }
 
-/// What an import does not copy: BepInEx's caches and dumped game assemblies (rebuilt on the
-/// next start, often hundreds of MB), old logs, and another manager's own bookkeeping.
-fn left_behind(rel_path: &str) -> bool {
+/// What an import does not copy: what the loader names, and another manager's own bookkeeping.
+fn left_behind(l: &ModLoader, rel_path: &str) -> bool {
     let p = rel_path.to_ascii_lowercase();
-    ["bepinex/cache/", "bepinex/dumpedassemblies/", "bepinex/logoutput", "bepinex/errorlog", ".trash/"].iter().any(|x| p.starts_with(x)) || p == "profile.json"
+    let in_root = p.strip_prefix(&l.root.to_ascii_lowercase()).and_then(|r| r.strip_prefix('/'));
+    in_root.is_some_and(|r| l.leftovers.iter().any(|x| r.starts_with(x))) || p.starts_with(".trash/") || p == "profile.json"
 }
 
 /// Copies a profile folder. Every file is copied, not linked: tools such as mod-tools write
 /// new builds into the original profile in place, which must not reach the copy.
-fn copy_profile(src: &Path, dst: &Path) -> Res<()> {
+fn copy_profile(l: &ModLoader, src: &Path, dst: &Path) -> Res<()> {
     for f in walk(src) {
         let r = rel(src, &f);
-        if left_behind(&r) {
+        if left_behind(l, &r) {
             continue;
         }
         let to = dst.join(&r);
@@ -170,13 +170,13 @@ fn source_of(indexes: &[Arc<Index>], full_name: &str) -> Option<(String, String)
 /// Copies another manager's profile folder into a new profile and works out which of its
 /// folders are source packages, so they can be updated. Everything else stays as unmanaged
 /// mods. The original is not changed.
-pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]) -> Res<Profile> {
-    if !src.join("BepInEx").is_dir() {
-        return Err(format!("{} is not a BepInEx profile.", src.display()));
+pub fn import_folder(l: &ModLoader, data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]) -> Res<Profile> {
+    if !src.join(l.root).is_dir() {
+        return Err(format!("{} is not a {} profile.", src.display(), l.name));
     }
-    let mut p = profile::create(data, name)?;
+    let mut p = profile::create(l, data, name)?;
     let dir = profile::path(data, &p.header.id)?;
-    copy_profile(src, &dir).inspect_err(|_| {
+    copy_profile(l, src, &dir).inspect_err(|_| {
         let _ = profile::delete(data, &p.header.id);
     })?;
     p.header.imported_from = Some(src.display().to_string());
@@ -187,16 +187,17 @@ pub fn import_folder(data: &Path, src: &Path, name: &str, indexes: &[Arc<Index>]
         .into_iter()
         .map(|m| (m.name.to_ascii_lowercase(), m))
         .collect();
-    p.mods = managed_in(&dir, &r2, indexes);
+    p.mods = managed_in(l, &dir, &r2, indexes);
     profile::save(data, &mut p)?;
     Ok(p)
 }
 
-/// Package folders in a profile (`BepInEx/<route>/<Owner-Name>/`) that a source has.
-fn managed_in(dir: &Path, r2: &BTreeMap<String, R2Mod>, indexes: &[Arc<Index>]) -> Vec<InstalledMod> {
+/// Package folders in a profile (`<loader>/<route>/<Owner-Name>/`) that a source has. The data the
+/// loader keeps of removed mods is no sign of an installed one.
+fn managed_in(l: &ModLoader, dir: &Path, r2: &BTreeMap<String, R2Mod>, indexes: &[Arc<Index>]) -> Vec<InstalledMod> {
     let mut found: BTreeMap<String, InstalledMod> = BTreeMap::new();
-    for route in SUBDIR_ROUTES {
-        let Ok(rd) = fs::read_dir(dir.join("BepInEx").join(route)) else { continue };
+    for route in l.routes.iter().filter(|r| l.keep.is_none_or(|(kept, _)| kept != **r)) {
+        let Ok(rd) = fs::read_dir(dir.join(l.root).join(route)) else { continue };
         for e in rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
             let folder = e.file_name().to_string_lossy().into_owned();
             if !folder.contains('-') || found.contains_key(&folder.to_ascii_lowercase()) {
@@ -221,9 +222,9 @@ fn managed_in(dir: &Path, r2: &BTreeMap<String, R2Mod>, indexes: &[Arc<Index>]) 
         }
     }
     // The mod loader has no folder of its own; r2modman's list says which version it is.
-    if let Some(l) = r2.values().find(|m| is_loader(&m.name)) {
-        if let Some((source, full_name)) = source_of(indexes, &l.name) {
-            found.insert(full_name.to_ascii_lowercase(), InstalledMod { full_name, version: l.version_number.text(), source, enabled: true, ..Default::default() });
+    if let Some(listed) = r2.values().find(|m| l.is_loader(&m.name)) {
+        if let Some((source, full_name)) = source_of(indexes, &listed.name) {
+            found.insert(full_name.to_ascii_lowercase(), InstalledMod { full_name, version: listed.version_number.text(), source, enabled: true, ..Default::default() });
         }
     }
     found.into_values().collect()
@@ -277,13 +278,14 @@ pub fn fetch_code(code: &str, api_bases: &[String]) -> Res<Vec<u8>> {
     Err(format!("No site knows that code ({last})."))
 }
 
-/// Puts an `.r2z`'s config files into a profile (only under `BepInEx/config`).
-pub fn write_configs(dir: &Path, files: &[(String, Vec<u8>)]) -> Res<usize> {
+/// Puts an `.r2z`'s config files into a profile (only into the loader's config folder).
+pub fn write_configs(l: &ModLoader, dir: &Path, files: &[(String, Vec<u8>)]) -> Res<usize> {
     let mut n = 0;
     for (name, body) in files {
-        let rel = name.trim_start_matches("BepInEx/").trim_start_matches("bepinex/");
+        let in_root = name.split_once('/').filter(|(top, _)| top.eq_ignore_ascii_case(l.root)).map(|(_, rest)| rest);
+        let rel = in_root.unwrap_or(name);
         let Some(rest) = rel.strip_prefix("config/") else { continue };
-        let Some(to) = crate::archive::safe_join(&dir.join("BepInEx").join("config"), rest) else { continue };
+        let Some(to) = crate::archive::safe_join(&dir.join(l.config_dir), rest) else { continue };
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent).ctx(|| format!("Could not create {}", parent.display()))?;
         }
@@ -295,7 +297,7 @@ pub fn write_configs(dir: &Path, files: &[(String, Vec<u8>)]) -> Res<usize> {
 
 /// An `.r2z` of a profile: its source packages (local and Nexus mods have no place in it) and
 /// its config files.
-pub fn write_r2z(p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
+pub fn write_r2z(l: &ModLoader, p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
     let mods: Vec<R2xMod> = p
         .mods
         .iter()
@@ -308,10 +310,10 @@ pub fn write_r2z(p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     zip.start_file("export.r2x", opts).map_err(|e| e.to_string())?;
     zip.write_all(serde_yaml_ng::to_string(&r2x).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
-    let config = dir.join("BepInEx").join("config");
+    let config = dir.join(l.config_dir);
     for f in walk(&config) {
         let rel = crate::files::rel(&config, &f);
-        zip.start_file(format!("BepInEx/config/{rel}"), opts).map_err(|e| e.to_string())?;
+        zip.start_file(format!("{}{rel}", l.config_dir), opts).map_err(|e| e.to_string())?;
         zip.write_all(&fs::read(&f).ctx(|| format!("Could not read {}", f.display()))?).map_err(|e| e.to_string())?;
     }
     zip.finish().map_err(|e| e.to_string())?;
@@ -320,6 +322,7 @@ pub fn write_r2z(p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::*;
 
     const MODS_YML: &str = "- manifestVersion: 1\n  name: ValheimModding-Jotunn\n  authorName: ValheimModding\n  versionNumber:\n    major: 2\n    minor: 9\n    patch: 0\n  enabled: false\n  dependencies: []\n- manifestVersion: 1\n  name: denikson-BepInExPack_Valheim\n  versionNumber:\n    major: 5\n    minor: 4\n    patch: 2202\n  enabled: true\n";
@@ -349,7 +352,7 @@ mod tests {
             r#"[{"name":"BepInExPack_Valheim","owner":"denikson","versions":[{"version_number":"5.4.2360","download_url":"https://h/1.zip","is_active":true}]}]"#,
         );
         let data = root.join("data");
-        let p = import_folder(&data, &src, "From r2", &[Arc::new(ts), Arc::new(hex)]).unwrap();
+        let p = import_folder(&BEPINEX, &data, &src, "From r2", &[Arc::new(ts), Arc::new(hex)]).unwrap();
         let got: Vec<(&str, &str, &str, bool)> = p.mods.iter().map(|m| (m.full_name.as_str(), m.version.as_str(), m.source.as_str(), m.enabled)).collect();
         assert_eq!(
             got,
@@ -367,7 +370,7 @@ mod tests {
         assert_eq!(free_name(&data, "From r2", "r2modman"), "From r2 (r2modman)");
         assert_eq!(free_name(&data, "Other", "Gale"), "Other");
 
-        let found = other_profiles_in(&[("r2modman", root.join("r2"))]);
+        let found = other_profiles_in(&BEPINEX, &[("r2modman", root.join("r2"))]);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].name.as_str(), found[0].plugins, found[0].test), ("Modtest", 3, false));
         let cache_size = 4;
@@ -375,16 +378,16 @@ mod tests {
         assert_eq!(found[0].size, all - cache_size - "log".len() as u64, "the size counts what is copied");
 
         let r2z = root.join("out.r2z");
-        assert_eq!(write_r2z(&p, &dir, &r2z).unwrap(), 3);
+        assert_eq!(write_r2z(&BEPINEX, &p, &dir, &r2z).unwrap(), 3);
         let back = read_r2z(&fs::read(&r2z).unwrap()).unwrap();
         assert_eq!(back.r2x.profile_name, "From r2");
         assert_eq!(back.r2x.mods[2].version, R2Version { major: 2, minor: 9, patch: 0 });
         assert!(!back.r2x.mods[2].enabled);
         assert_eq!(back.files.len(), 1);
         let into = root.join("into");
-        assert_eq!(write_configs(&into, &back.files).unwrap(), 1);
+        assert_eq!(write_configs(&BEPINEX, &into, &back.files).unwrap(), 1);
         assert!(into.join("BepInEx/config/x.cfg").is_file());
-        assert_eq!(write_configs(&into, &[("BepInEx/config/../../evil.txt".into(), vec![])]).unwrap(), 0);
+        assert_eq!(write_configs(&BEPINEX, &into, &[("BepInEx/config/../../evil.txt".into(), vec![])]).unwrap(), 0);
         fs::remove_dir_all(&root).unwrap();
     }
 }

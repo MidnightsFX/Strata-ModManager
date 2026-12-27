@@ -3,12 +3,14 @@
 //! `mods.json`, what Strata knows about each. Profiles name mods by key, so one copy serves them all.
 
 use super::fomod::{self, Choice};
-use crate::common::mods::ModRef;
+use crate::common::mods::{ModRef, NEXUS};
+use crate::modpack::{nexus_key, sha256_hex};
 use crate::util::{now, read_json, write_json, Ctx, Res};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -28,12 +30,32 @@ pub struct StoredMod {
     /// What its installer was told, by name.
     pub fomod: Option<Vec<Choice>>,
     pub installed_at: i64,
+    /// The slot the modpack that brought it knows it by, where that is not the one its name gives.
+    pub slot: Option<String>,
 }
 
 impl StoredMod {
     pub fn nexus_ids(&self) -> Option<(u64, u64)> {
-        let f = self.fetch.as_ref().filter(|f| f.source == crate::common::mods::NEXUS)?;
+        let f = self.fetch.as_ref().filter(|f| f.source == NEXUS)?;
         Some((f.id.parse().ok()?, f.version.as_deref()?.parse().ok()?))
+    }
+
+    /// Which file of its Nexus page it is, in a modpack: a profile holds one main file of a page,
+    /// which needs none, and any number of the others, told apart by name. A slot holds letters
+    /// only, so a hash keeps names apart that differ in their digits.
+    pub fn pack_slot(&self) -> Option<String> {
+        if self.slot.is_some() || self.category.as_deref().is_none_or(|c| c == "MAIN") {
+            return self.slot.clone();
+        }
+        let name = self.file_name.as_deref().unwrap_or_default().trim().to_lowercase();
+        let letters = name.chars().filter(char::is_ascii_lowercase).take(20);
+        let hash = sha256_hex(name.as_bytes());
+        Some(letters.chain(hash.chars().take(10).map(|c| char::from(b'a' + c.to_digit(16).unwrap_or(0) as u8))).collect())
+    }
+
+    /// Its key in a modpack; none for an archive from disk.
+    pub fn pack_key(&self) -> Option<String> {
+        self.nexus_ids().map(|(id, _)| nexus_key(&id.to_string(), self.pack_slot().as_deref()))
     }
 }
 
@@ -79,15 +101,8 @@ pub fn new_key(name: &str, catalog: &Catalog, mods_dir: &Path) -> String {
 
 /// A fresh folder under the mods folder's staging area.
 pub fn staging_dir(mods_dir: &Path, label: &str) -> PathBuf {
-    let root = mods_dir.join(STAGING);
-    let mut n = 0;
-    loop {
-        let d = root.join(format!("{label}-{}-{n}", now()));
-        if !d.exists() {
-            return d;
-        }
-        n += 1;
-    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    mods_dir.join(STAGING).join(format!("{label}-{}-{}-{}", now(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
 }
 
 /// Moves the chosen files of a staged archive into `out`, each to its place in the mod. A file

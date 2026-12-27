@@ -9,7 +9,7 @@ import { isManaged } from "../mods/store";
 import { LocalDialog } from "./LocalDialog";
 import { useVersions, VersionDialog } from "./VersionDialog";
 import type { Bep } from "./store";
-import { isLoader, SOURCE_SHORT } from "./api";
+import { SOURCE_SHORT } from "./api";
 
 /** The Mods page's parts for a BepInEx game. */
 export function bepModsUi(b: Bep): ModsUi {
@@ -105,7 +105,7 @@ export function bepModsUi(b: Bep): ModsUi {
     sourceName: (id) => (id === "nexus" ? "Nexus Mods" : (useGame.getState().sources.find((s) => s.id === id)?.name ?? id)),
     sourceShort: (id) => SOURCE_SHORT[id] ?? id,
     installLoader: () => useGame.getState().installLoader(),
-    isLoader,
+    isLoader: b.isLoader,
     Toolbar,
     Banners,
     // A hand-installed Thunderstore package (Owner-Name folder) can be matched to its source.

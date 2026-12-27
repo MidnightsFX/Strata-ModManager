@@ -23,7 +23,8 @@ pub struct Cli {
 
 #[derive(Args)]
 pub struct Global {
-    /// The game: valheim, vrising, grounded2, minecraft, skyrimse, skyrim, rimworld or conan.
+    /// The game: valheim, vrising, hades2, grounded2, minecraft, skyrimse, skyrim, rimworld or
+    /// conan.
     /// Without it, the game Strata showed last.
     #[arg(short, long, global = true, env = "STRATA_GAME", value_name = "GAME")]
     pub game: Option<String>,
@@ -267,15 +268,16 @@ pub enum ProfileCommand {
     Use { profile: String },
     /// Print a profile's folder.
     Path { profile: Option<String> },
-    /// Export a profile: RimWorld as a share code or a file, Valheim and V Rising as an r2modman
-    /// .r2z file.
+    /// Export a profile: RimWorld as a share code or a file, Valheim, V Rising and Hades II as an
+    /// r2modman .r2z file.
     Export {
         profile: Option<String>,
         /// The file to write.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
-    /// Make a profile from a share code, an exported file, or (Valheim, V Rising) a profile folder.
+    /// Make a profile from a share code, an exported file, or (Valheim, V Rising, Hades II) a
+    /// profile folder.
     Import {
         from: String,
         /// The new profile's name.

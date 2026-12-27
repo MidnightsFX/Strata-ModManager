@@ -1,5 +1,5 @@
-//! Where a BepInEx game and its dedicated server live, and the command lines that start them
-//! with a profile's BepInEx.
+//! Where a game and its dedicated server live, and the command lines that start them with a
+//! profile's mod loader.
 
 use super::settings::Settings;
 use super::Def;
@@ -29,6 +29,7 @@ fn configured(dir: &Option<String>) -> Option<PathBuf> {
 pub fn detect(def: &Def, s: &Settings) -> Env {
     let mut env = Env { steam_root: library::steam_root().map(|p| p.display().to_string()), ..Default::default() };
     let game = configured(&s.game_dir).or_else(|| library::find_app(def.app_id, def.folder).map(|a| a.install_dir));
+    let game = game.map(|dir| def.bin.map(|b| dir.join(b)).filter(|d| d.join(def.exe).exists()).unwrap_or(dir));
     match game {
         // exists, not is_file: on macOS the game is an app bundle, which is a folder.
         Some(dir) if dir.join(def.exe).exists() => {
@@ -120,7 +121,7 @@ impl LaunchOptions {
 
     /// Direct unless chosen otherwise. A game Steam starts runs in Steam's view of the disk, not
     /// the app's: when the app runs inside an app package (started from an MSIX app such as
-    /// Claude's desktop app), its AppData is virtualized, so Steam passes the Doorstop arguments
+    /// Claude's desktop app), its AppData is virtualized, so Steam passes the loader's arguments
     /// but the game cannot see the profile they point at and starts without mods.
     pub fn mode(&self) -> LaunchMode {
         self.mode.unwrap_or(LaunchMode::Direct)
@@ -209,18 +210,18 @@ pub fn doorstop_args(major: u32, profile_dir: Option<&Path>) -> Vec<String> {
 
 impl LaunchPlan {
     /// Starts the game through Steam (`mode` Steam) or directly.
-    pub fn client(def: &Def, mode: LaunchMode, steam_root: Option<&Path>, game_dir: &Path, doorstop: Vec<String>, args: Vec<String>) -> Res<LaunchPlan> {
+    pub fn client(def: &Def, mode: LaunchMode, steam_root: Option<&Path>, game_dir: &Path, loader: Vec<String>, args: Vec<String>) -> Res<LaunchPlan> {
         match mode {
             LaunchMode::Steam => {
                 let root = steam_root.ok_or("Steam was not found, so the game can only be started directly (Launch options → Mode).")?;
                 let steam = root.join(if cfg!(windows) { "steam.exe" } else { "steam" });
                 let mut all = vec!["-applaunch".to_string(), def.app_id.to_string()];
-                all.extend(doorstop);
+                all.extend(loader);
                 all.extend(args);
                 Ok(LaunchPlan { program: steam, args: all, cwd: root.to_path_buf(), env: vec![] })
             }
             LaunchMode::Direct => {
-                let mut all = doorstop;
+                let mut all = loader;
                 all.extend(args);
                 Ok(LaunchPlan {
                     program: game_dir.join(def.exe),

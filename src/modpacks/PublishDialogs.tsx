@@ -10,12 +10,17 @@ import { ModIcon } from "../components/parts";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { editCount, sameSetting, useAuthor } from "./publish";
-import { active, packTitle, plural, someOf } from "./follow";
+import { active, fileName, packTitle, plural, someOf } from "./follow";
 
 /** A settings file's path in the modpack, from the game's settings folder. */
 function shortPath(p: string): string {
   const dir = gameUi(useShell.getState().game).config?.packDir;
   return dir && p.startsWith(dir) ? p.slice(dir.length) : p;
+}
+
+/** What a settings file is, for lists. */
+function fileLabel(p: string): React.ReactNode {
+  return fileName(p) ?? <span className="mono">{shortPath(p)}</span>;
 }
 
 /** Modpack and team names on a Strata Mod Host server. */
@@ -231,7 +236,7 @@ function ShareLists({ contents, mods, files, onMods, onFiles }: { contents: Pack
         {contents.files.map((f) => (
           <label key={f.path} className="plan-item check">
             <input type="checkbox" checked={!files.includes(f.path)} onChange={() => onFiles(flip(files, f.path))} />
-            <span className="grow mono">{shortPath(f.path)}</span>
+            <span className="grow">{fileName(f.path)?.replace(/^./, (c) => c.toUpperCase()) ?? <span className="mono">{shortPath(f.path)}</span>}</span>
             <span className="faint">{formatBytes(f.size)}</span>
           </label>
         ))}
@@ -341,9 +346,10 @@ function modEditText(m: ModEdit): React.ReactNode {
 }
 
 function fileEditText(f: FileEdit): React.ReactNode {
-  const name = <span className="mono">{shortPath(f.path)}</span>;
+  const name = fileLabel(f.path);
   if (f.action === "add") return <>Share {name} for the first time</>;
   if (f.action === "remove") return <>Stop sharing {name}</>;
+  if (fileName(f.path)) return <>Changes {name}</>;
   return <>Settings in {name}{f.settings.length ? "" : " changed"}</>;
 }
 
@@ -354,7 +360,8 @@ function AuthorReviewDialog({ status }: { status: AuthorStatus }) {
   const toggle = (path: string) => {
     const on = !share[path];
     setShare((x) => ({ ...x, [path]: on }));
-    const line = `- Adds the settings file ${shortPath(path)}`;
+    const named = fileName(path);
+    const line = named ? `- Shares ${named}` : `- Adds the settings file ${shortPath(path)}`;
     setChangelog((c) => {
       const lines = c.split("\n").filter((l) => l !== line);
       return (on ? [...lines.filter((l) => l.trim()), line] : lines).join("\n");
@@ -396,6 +403,12 @@ function AuthorReviewDialog({ status }: { status: AuthorStatus }) {
               {modEditText(m)}
             </div>
           ))}
+        </div>
+      )}
+      {(status.edits.order || status.edits.environment) && (
+        <div className="plan-list">
+          {status.edits.environment && <div className="plan-item">Moves to {status.edits.environment.to}</div>}
+          {status.edits.order && <div className="plan-item">The mods are in a different load order</div>}
         </div>
       )}
       {status.edits.files.length > 0 && (

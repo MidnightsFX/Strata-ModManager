@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, FOREIGN, withListedName, type GameId, type ProfileSummary, type Scan } from "../api";
 import { useShell } from "../shell/store";
 import { confirmAction } from "../components/ui";
-import { bepApi, sourceId, type BepApi, type BepEnv, type BepProfile, type BepSettings, type SourceStatus } from "./api";
+import { bepApi, sourceId, type BepApi, type BepEnv, type BepLoader, type BepProfile, type BepSettings, type SourceStatus } from "./api";
 import { createModsStore, type ModsStore } from "../mods/store";
 
 interface State {
@@ -51,8 +51,7 @@ export interface BepGame {
   community: string;
   /** Its program, for "Where … is." */
   exe: string;
-  /** Follows modpacks. */
-  modpacks?: boolean;
+  loader: BepLoader;
   /** Can start straight into a server (`+connect`), and has a console (`-console`). */
   joins?: boolean;
 }
@@ -61,6 +60,8 @@ export interface Bep extends BepGame {
   api: BepApi;
   useGame: BepStore;
   useMods: ModsStore;
+  /** Whether a package is the mod loader. */
+  isLoader: (fullName: string) => boolean;
 }
 
 const shell = () => useShell.getState();
@@ -155,10 +156,10 @@ export function createBep(g: BepGame): Bep {
       installLoader: async () => {
         const p = get().profile;
         if (!p) return;
-        const r = await shell().run("Installing BepInEx…", () => vh.installLoader(p.id));
+        const r = await shell().run(`Installing ${g.loader.name}…`, () => vh.installLoader(p.id));
         if (r) {
           mods().applyResult(r);
-          if (!r.errors.length) shell().toast("success", "BepInEx is installed.");
+          if (!r.errors.length) shell().toast("success", `${g.loader.name} is installed.`);
         }
       },
 
@@ -225,7 +226,7 @@ export function createBep(g: BepGame): Bep {
           const shown = info.layout.slice(0, 12).join("\n") + (info.fileCount > 12 ? `\n… and ${info.fileCount - 12} more` : "");
           const kind = info.thunderstore
             ? "A Thunderstore package."
-            : "Not a Thunderstore package, so its files are placed by their folder names (plugins, patchers, config), or else in plugins.";
+            : "Not a Thunderstore package, so its files are placed by their folder names (${g.loader.folders}), or else in plugins.";
           const ok = await confirmAction(`Install ${info.name}${info.version ? ` ${info.version}` : ""}?`, `${kind} Into ${p.name}:\n\n${shown}`, "Install");
           if (!ok) continue;
           const r = await shell().run(`Installing ${info.name}…`, () => vh.installFile(p.id, path));
@@ -302,7 +303,7 @@ export function createBep(g: BepGame): Bep {
     };
   });
 
-  return { ...g, api: vh, useGame, useMods };
+  return { ...g, api: vh, useGame, useMods, isLoader: (n) => g.loader.packages.includes(n.toLowerCase()) };
 }
 
 export function installedPackage(scan: Scan | null, fullName: string) {

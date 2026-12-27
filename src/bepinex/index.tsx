@@ -12,6 +12,7 @@ import { ModsPage } from "../pages/Mods";
 import { ProfilesPage } from "../pages/Profiles";
 import { ServerPage } from "../pages/Server";
 import { SettingsPage } from "../pages/Settings";
+import { sourceId } from "./api";
 import { bepBrowseUi } from "./browse";
 import { LaunchDialog } from "./LaunchDialog";
 import { bepModsUi } from "./mods";
@@ -24,15 +25,17 @@ export interface BepParts {
   about: string;
   /** Suggests a name for a new profile. */
   namePlaceholder: string;
-  /** Where the dedicated server comes from, under its folder in Settings. */
-  serverHelp: string;
-  server: ServerUi;
-  modpacks?: ModpacksUi;
+  /** Its dedicated server, if it has one, and where that comes from, under its folder in Settings. */
+  server?: ServerUi;
+  serverHelp?: string;
+  /** Its Thunderstore community has a Modpacks category. */
+  modpackPackages?: boolean;
 }
 
 /** The pages of a BepInEx game. */
 export function bepinexUi(b: Bep, parts: BepParts): GameUi {
   const { game, name, useGame, useMods } = b;
+  const { server } = parts;
 
   function useSidebar(): SidebarParts {
     const v = useGame();
@@ -47,7 +50,7 @@ export function bepinexUi(b: Bep, parts: BepParts): GameUi {
         { label: "Launch options…", onClick: () => setOptions(true) },
         { label: "Launch vanilla (no mods)", disabled: !v.env?.exe, onClick: () => v.launch(true) },
       ],
-      footNote: scan?.loader?.present ? `BepInEx ${scan.loader.version ?? ""}` : "BepInEx not installed",
+      footNote: scan?.loader?.present ? `${b.loader.name} ${scan.loader.version ?? ""}` : `${b.loader.name} not installed`,
       dialogs: options && p && <LaunchDialog b={b} profileId={p.id} onClose={() => setOptions(false)} />,
     };
   }
@@ -96,12 +99,31 @@ export function bepinexUi(b: Bep, parts: BepParts): GameUi {
     }
   }
 
+  const modpacks: ModpacksUi = {
+    community: b.community,
+    useContent: () => useMods((s) => s.scan),
+    elsewhere: parts.modpackPackages ? "Thunderstore modpacks can be followed from Browse, in the Modpacks category." : undefined,
+    changed: (id) => useGame.getState().reloadProfiles(id),
+    addSources: async (sources) => {
+      const v = useGame.getState();
+      const s = v.settings;
+      if (!s) return false;
+      const taken = [...v.sources.map((x) => x.id), ...s.sources.map((x) => x.id)];
+      const added = sources.map((x) => {
+        const id = sourceId(x.name, taken);
+        taken.push(id);
+        return { id, name: x.name, listingUrl: x.listing_url, apiBase: x.api_base };
+      });
+      return v.saveSettings({ ...s, sources: [...s.sources, ...added] });
+    },
+  };
+
   const pages: Page[] = [
     { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage },
     { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage },
-    ...(parts.modpacks ? [{ id: "modpacks", label: "Modpacks", icon: <Boxes size={16} />, Component: ModpacksPage }] : []),
+    { id: "modpacks", label: "Modpacks", icon: <Boxes size={16} />, Component: ModpacksPage },
     { id: "config", label: "Config", icon: <FileCog size={16} />, Component: ConfigPage },
-    { id: "server", label: "Server", icon: <Server size={16} />, Component: ServerPage },
+    ...(server ? [{ id: "server", label: "Server", icon: <Server size={16} />, Component: ServerPage }] : []),
     { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
     { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
   ];
@@ -118,17 +140,18 @@ export function bepinexUi(b: Bep, parts: BepParts): GameUi {
     useSummary,
     profiles: bepProfilesUi(b, parts.namePlaceholder),
     mods: bepModsUi(b),
-    modpacks: parts.modpacks,
-    config: { packDir: "BepInEx/config/" },
-    server: parts.server,
+    modpacks,
+    config: { packDir: b.loader.configDir },
+    server,
     settings: bepSettingsUi(b, parts.serverHelp),
     browse: bepBrowseUi(b),
     Hosts,
     keys,
     closeWarning: async () => {
+      if (!server) return null;
       try {
         const s = await api.serverStatus(game);
-        return s.running ? `The ${parts.server.name} keeps running after the app closes. Stop it on the Server page first to have it save and quit.` : null;
+        return s.running ? `The ${server.name} keeps running after the app closes. Stop it on the Server page first to have it save and quit.` : null;
       } catch {
         return null;
       }

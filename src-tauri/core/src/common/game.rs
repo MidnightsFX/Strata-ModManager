@@ -49,8 +49,8 @@ impl fmt::Display for GameId {
 pub struct GameDef {
     pub id: &'static str,
     pub name: &'static str,
-    /// Its community on Strata Mod Host (and Thunderstore), where its modpacks are; None while
-    /// it has no modpacks.
+    /// Its community on Strata Mod Host (and Thunderstore), where its modpacks are; none for a
+    /// game without modpacks.
     pub community: Option<&'static str>,
     /// Its mods come from Thunderstore-style package sources, which `strata://add-source` links add.
     pub packages: bool,

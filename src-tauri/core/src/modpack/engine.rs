@@ -58,6 +58,8 @@ pub struct Job<'a> {
     pub installs: Vec<PackMod>,
     /// Keys of the mods to uninstall.
     pub removals: Vec<String>,
+    /// The settings files taken whole, by path.
+    pub files: HashSet<String>,
 }
 
 /// What a subscriber takes from a revision, for the game to carry out with the profile locked.
@@ -134,7 +136,7 @@ pub trait PackGame: Send + Sync + 'static {
     /// What [`PackGame::fetch`] hands to [`PackGame::commit`].
     type Fetched;
 
-    fn state(app: &Core) -> &Self::State;
+    fn state<'a>(&self, app: &'a Core) -> &'a Self::State;
     fn community(&self) -> &'static str;
     /// Its name, for messages.
     fn title(&self) -> &'static str;
@@ -150,11 +152,31 @@ pub trait PackGame: Send + Sync + 'static {
     }
     /// Where settings files sit in a definition, ending in `/`.
     fn config_root(&self) -> &'static str;
+    /// What a file that is no settings file of the game holds, for the revision's notes.
+    fn file_name(&self, _path: &str) -> Option<&'static str> {
+        None
+    }
     /// The folder a definition's settings paths are relative to.
     fn files_dir(&self, cx: &Cx<Self::State>, profile: &str) -> Res<PathBuf>;
     /// The game's own rule for which settings files travel, on top of `config_root`.
     fn config_rule(&self, _path: &str) -> bool {
         true
+    }
+    /// What the game keeps in its profile instead of in files, as settings files a modpack can
+    /// carry: (path, text). `mods` are the ones the modpack names.
+    fn profile_files(&self, _cx: &Cx<Self::State>, _profile: &str, _mods: &[PackMod]) -> Res<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
+    /// The profile's copy of the settings file at `path`, which the merge compares with the
+    /// modpack's; none when the profile has no such file.
+    fn local_file(&self, cx: &Cx<Self::State>, profile: &str, path: &str, _base: Option<&str>, _remote: &str) -> Option<String> {
+        let bytes = fs::read(crate::archive::safe_join(&self.files_dir(cx, profile).ok()?, path)?).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+    /// Puts the modpack's copy of a settings file in the profile, whose lock is held.
+    fn write_file(&self, cx: &Cx<Self::State>, profile: &str, path: &str, bytes: &[u8]) -> Res<()> {
+        let to = crate::archive::safe_join(&self.files_dir(cx, profile)?, path).ok_or_else(|| format!("{path} is not a safe path."))?;
+        crate::util::write_atomic(&to, bytes)
     }
     /// Which settings files merge setting by setting.
     fn dialect(&self, path: &str) -> Option<Dialect> {
@@ -274,13 +296,27 @@ pub fn latest<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: &Origin) -> Res<Str
     }
 }
 
+/// Where a Mod Host revision's definition is kept.
+pub(crate) fn revision_path(data: &Path, r: &PackRef, revision: &str) -> PathBuf {
+    let id = sha256_hex(format!("{}|{}|{}|{}", r.server.to_lowercase(), r.community, r.owner.to_lowercase(), r.name.to_lowercase()).as_bytes());
+    data.join("modpacks").join("revisions").join(format!("{}-{revision}.json", &id[..16]))
+}
+
+/// The revision a profile follows, as last applied: unlike the link's base, it also names the
+/// mods that still wait for a download.
+pub fn applied_definition(data: &Path, link: &PackLink) -> Option<Definition> {
+    match &link.origin {
+        Origin::Modhost(r) if !link.author => crate::util::read_json(&revision_path(data, r, &link.applied)).ok(),
+        _ => None,
+    }
+}
+
 /// A Mod Host revision's definition, from the server once and from disk after that (revisions
 /// never change), with its settings files in the blob store.
 fn modhost_revision<G: PackGame>(g: &G, cx: &Cx<G::State>, r: &PackRef, revision: &str) -> Res<Definition> {
     let data = g.data_dir(cx.st);
     let n: i64 = revision.parse().map_err(|_| format!("{revision} is not a revision number."))?;
-    let id = sha256_hex(format!("{}|{}|{}|{}", r.server.to_lowercase(), r.community, r.owner.to_lowercase(), r.name.to_lowercase()).as_bytes());
-    let cached = data.join("modpacks").join("revisions").join(format!("{}-{n}.json", &id[..16]));
+    let cached = revision_path(data, r, &n.to_string());
     let definition = match crate::util::read_json::<Definition>(&cached) {
         Ok(d) => d,
         Err(_) => {
@@ -315,14 +351,14 @@ pub fn fetch_remote<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: &Origin, revi
 /// What bringing the profile to `remote` would change, every change taken.
 pub fn plan_for<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, link: &PackLink, remote: &Definition) -> Res<Plan> {
     let data = g.data_dir(cx.st);
-    let dir = g.files_dir(cx, profile)?;
     let blobs: HashMap<String, String> = link.base.config.iter().chain(&remote.config).filter_map(|f| Some((f.sha256.clone(), read_blob(data, &f.sha256)?))).collect();
     let local: HashMap<String, String> = remote
         .config
         .iter()
         .filter_map(|f| {
-            let bytes = fs::read(crate::archive::safe_join(&dir, &f.path)?).ok()?;
-            Some((f.path.clone(), String::from_utf8_lossy(&bytes).into_owned()))
+            let base = link.base.config.iter().find(|b| b.path == f.path).and_then(|b| blobs.get(&b.sha256));
+            let text = g.local_file(cx, profile, &f.path, base.map(String::as_str), blobs.get(&f.sha256)?)?;
+            Some((f.path.clone(), text))
         })
         .collect();
     let members: HashSet<String> = link.base.mods.iter().chain(&remote.mods).map(PackMod::key).collect();
@@ -378,7 +414,8 @@ pub fn apply<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, remote: &Remo
             toggles.push((c.key.clone(), on));
         }
     }
-    let job = Job { origin: &link.origin, remote: &remote.definition, installs, removals };
+    let files = plan.files.iter().filter(|f| f.action != FileAction::Settings && take(&f.id)).map(|f| f.path.clone()).collect();
+    let job = Job { origin: &link.origin, remote: &remote.definition, installs, removals, files };
     let fetched = g.fetch(cx, profile, &job, &mut out, progress)?;
 
     let _lock = g.lock(cx.st);
@@ -425,7 +462,7 @@ fn write_files<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, plan: &Plan
                     let text = String::from_utf8_lossy(&bytes);
                     let secrets = secret_keys(g, &f.path, &[&own, &text]);
                     if secrets.is_empty() {
-                        return crate::util::write_atomic(&path, &bytes);
+                        return g.write_file(cx, profile, &f.path, &bytes);
                     }
                     let keep: Vec<(String, String, String)> = secrets.iter().filter_map(|(s, k)| Some((s.clone(), k.clone(), ini::get(dialect, &own, s, k)?))).collect();
                     crate::util::write_atomic(&path, ini::upsert(dialect, &ini::remove(dialect, &text, &secrets), &keep).as_bytes())
@@ -594,12 +631,22 @@ pub fn makeup<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<Optio
 pub fn contents<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<PackContents> {
     let (mods, _) = profile_mods(g, cx, profile)?;
     let dir = g.files_dir(cx, profile)?;
-    let files = config_files(g, &dir).into_iter().map(|(path, f)| ShareFile { size: fs::metadata(&f).map_or(0, |m| m.len()), path }).collect();
+    let mut files: Vec<ShareFile> = config_files(g, &dir).into_iter().map(|(path, f)| ShareFile { size: fs::metadata(&f).map_or(0, |m| m.len()), path }).collect();
+    files.extend(g.profile_files(cx, profile, &g.snapshot_mods(cx, profile)?.mods)?.into_iter().map(|(path, text)| ShareFile { size: text.len() as u64, path }));
     Ok(PackContents { mods, files })
 }
 
 pub fn snapshot<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, exclude_mods: &[String], exclude_files: &[String], exclude_settings: &[SettingRef]) -> Res<Snapshot> {
-    snapshot_of(g, &g.files_dir(cx, profile)?, g.snapshot_mods(cx, profile)?, g.environment(cx, profile)?, exclude_mods, exclude_files, exclude_settings)
+    let mut snap = snapshot_of(g, &g.files_dir(cx, profile)?, g.snapshot_mods(cx, profile)?, g.environment(cx, profile)?, exclude_mods, exclude_files, exclude_settings)?;
+    for (path, text) in g.profile_files(cx, profile, &snap.definition.mods)? {
+        if exclude_files.contains(&path) {
+            continue;
+        }
+        let sha256 = sha256_hex(text.as_bytes());
+        snap.definition.config.push(ConfigRef { path, sha256: sha256.clone(), size: text.len() as u64 });
+        snap.blobs.insert(sha256, text.into_bytes());
+    }
+    Ok(snap)
 }
 
 /// The mods and the settings files in `dir`, less the mods, files and settings the author left
@@ -672,7 +719,7 @@ pub fn author_status<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Re
         exclude_files: link.exclude_files.clone(),
         exclude_settings: link.exclude_settings.clone(),
         new_files: edits.new_files(),
-        changelog: changelog(&edits, g.config_root()),
+        changelog: changelog(&edits, g.config_root(), |p| g.file_name(p)),
         edits,
         in_use: g.in_use(cx, profile),
         signed_in: modhost::token(&root_dir(g, cx), &r.server).is_some(),
@@ -804,12 +851,12 @@ fn applied(profile: &str, out: Outcome) -> PackApplied {
 
 impl<G: PackGame> ModpackOps for G {
     fn check(&self, app: &Core, profile: &str) -> Res<Option<PackStatus>> {
-        let cx = Cx { app: Some(app), st: G::state(app) };
+        let cx = Cx { app: Some(app), st: self.state(app) };
         Ok(link_of(self, &cx, profile)?.filter(|l| !l.author).map(|l| status(self, &cx, profile, &l)))
     }
 
     fn apply(&self, app: &Core, profile: &str, revision: &str, choices: &HashMap<String, bool>) -> Res<PackApplied> {
-        let cx = Cx { app: Some(app), st: G::state(app) };
+        let cx = Cx { app: Some(app), st: self.state(app) };
         let origin = link_of(self, &cx, profile)?.ok_or("This profile does not follow a modpack.")?.origin;
         let remote = fetch_remote(self, &cx, &origin, revision)?;
         let out = apply(self, &cx, profile, &remote, Some(choices), &crate::common::mods::emitter(app))?;
@@ -817,44 +864,44 @@ impl<G: PackGame> ModpackOps for G {
     }
 
     fn subscribe(&self, app: &Core, origin: Origin, name: &str) -> Res<PackApplied> {
-        let cx = Cx { app: Some(app), st: G::state(app) };
+        let cx = Cx { app: Some(app), st: self.state(app) };
         let (id, out) = subscribe(self, &cx, origin, name, &crate::common::mods::emitter(app))?;
         Ok(applied(&id, out))
     }
 
     fn link_info(&self, app: &Core, link: &str) -> Res<PackLinkInfo> {
-        link_info(self, &Cx { app: Some(app), st: G::state(app) }, link)
+        link_info(self, &Cx { app: Some(app), st: self.state(app) }, link)
     }
 
     fn servers(&self, app: &Core) -> Res<Vec<PackServer>> {
-        Ok(servers(self, &Cx { app: Some(app), st: G::state(app) }))
+        Ok(servers(self, &Cx { app: Some(app), st: self.state(app) }))
     }
 
     fn contents(&self, app: &Core, profile: &str) -> Res<PackContents> {
-        contents(self, &Cx { app: Some(app), st: G::state(app) }, profile)
+        contents(self, &Cx { app: Some(app), st: self.state(app) }, profile)
     }
 
     fn makeup(&self, app: &Core, profile: &str) -> Res<Option<PackMakeup>> {
-        makeup(self, &Cx { app: Some(app), st: G::state(app) }, profile)
+        makeup(self, &Cx { app: Some(app), st: self.state(app) }, profile)
     }
 
     fn author_status(&self, app: &Core, profile: &str) -> Res<Option<AuthorStatus>> {
-        author_status(self, &Cx { app: Some(app), st: G::state(app) }, profile)
+        author_status(self, &Cx { app: Some(app), st: self.state(app) }, profile)
     }
 
     fn publish(&self, app: &Core, req: PublishRequest) -> Res<PushOutcome> {
-        publish(self, &Cx { app: Some(app), st: G::state(app) }, req)
+        publish(self, &Cx { app: Some(app), st: self.state(app) }, req)
     }
 
     fn push(&self, app: &Core, profile: &str, changelog: &str, overwrite: bool) -> Res<PushOutcome> {
-        push(self, &Cx { app: Some(app), st: G::state(app) }, profile, changelog, overwrite)
+        push(self, &Cx { app: Some(app), st: self.state(app) }, profile, changelog, overwrite)
     }
 
     fn set_readme(&self, app: &Core, profile: &str, path: &str) -> Res<()> {
-        set_readme(self, &Cx { app: Some(app), st: G::state(app) }, profile, path)
+        set_readme(self, &Cx { app: Some(app), st: self.state(app) }, profile, path)
     }
 
     fn set_icon(&self, app: &Core, profile: &str, path: &str) -> Res<()> {
-        set_icon(self, &Cx { app: Some(app), st: G::state(app) }, profile, path)
+        set_icon(self, &Cx { app: Some(app), st: self.state(app) }, profile, path)
     }
 }

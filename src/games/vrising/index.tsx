@@ -2,9 +2,10 @@ import logo from "../../assets/games/vrising.png";
 import type { GameUi } from "../registry";
 import { bepinexUi } from "../../bepinex";
 import { createBep } from "../../bepinex/store";
+import { BEPINEX } from "../../bepinex/api";
 import { vrisingServerUi } from "./server";
 
-const b = createBep({ game: "vrising", name: "V Rising", community: "v-rising", exe: "VRising.exe" });
+const b = createBep({ game: "vrising", name: "V Rising", community: "v-rising", exe: "VRising.exe", loader: BEPINEX });
 
 export const vrising: GameUi = bepinexUi(b, {
   logo,

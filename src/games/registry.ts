@@ -12,6 +12,7 @@ import { useShell } from "../shell/store";
 import type { Summary } from "../shell/summary";
 import { conan } from "./conan";
 import { grounded2 } from "./grounded2";
+import { hades2 } from "./hades2";
 import { minecraft } from "./minecraft";
 import { rimworld } from "./rimworld";
 import { skyrim, skyrimse } from "./skyrim";
@@ -87,6 +88,8 @@ export interface ModpacksUi {
   changed: (profile: string) => Promise<void>;
   /** Adds the custom mod sources a modpack's mods come from; false when they were not added. */
   addSources: (sources: PackSource[]) => Promise<boolean>;
+  /** What the files a modpack carries for the profile itself are, by path. */
+  fileNames?: Record<string, string>;
 }
 
 /** What the Mods page needs from a game whose mods are turned on and off, in no order. */
@@ -169,8 +172,9 @@ export interface ServerUi {
 }
 
 export interface ConfigUi {
-  /** The settings folder inside a profile, with a trailing "/": a modpack names its files from the profile. */
-  packDir: string;
+  /** The settings folder inside a profile, with a trailing "/": a modpack names its files from the profile.
+   * Not set when the page's files are outside the profile, so that no modpack has them. */
+  packDir?: string;
 }
 
 /** The game's part of the Settings page, which edits a draft of its settings. */
@@ -248,7 +252,7 @@ export interface GameUi {
   reload?: () => Promise<void>;
 }
 
-export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim, grounded2, vrising];
+export const GAMES: GameUi[] = [rimworld, valheim, conan, minecraft, skyrimse, skyrim, grounded2, vrising, hades2];
 
 export function gameUi(id: GameId): GameUi {
   return GAMES.find((g) => g.id === id) ?? GAMES[0];

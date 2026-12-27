@@ -22,6 +22,8 @@ interface State<S, E> {
 interface Actions<S> {
   init: () => Promise<void>;
   switchProfile: (id: string) => Promise<void>;
+  /** After a modpack changed a profile: reloads the list, and the profile if it is in use. */
+  reloadProfiles: (changed: string) => Promise<void>;
   setProfiles: (p: ProfileSummary[]) => void;
   launch: (vanilla?: boolean) => Promise<void>;
   setSettings: (s: S) => Promise<boolean>;
@@ -42,7 +44,7 @@ export type GameStore<S, E> = UseBoundStore<StoreApi<State<S, E> & Actions<S>>>;
 
 /** What a game adds to the shared steps. */
 export interface DeployHooks {
-  /** After a profile was loaded, at start and on a switch. */
+  /** After a profile was loaded: at start, on a switch, and after a modpack changed it. */
   loaded?: (switched: boolean) => Promise<void>;
   /** Before a launch with mods; false stops it. */
   beforeLaunch?: () => Promise<boolean>;
@@ -122,6 +124,17 @@ export function createDeploy<S extends DeploySettings, E extends DeployLocation>
       await hooks.loaded?.(true);
       shell().toast("success", `Switched to ${profile.name}. Its mods are in the game folder.`);
       void get().checkUpdates(true);
+    },
+
+    reloadProfiles: async (changed) => {
+      try {
+        const profiles = await api.profiles(game);
+        if (get().profile?.id !== changed) return get().setProfiles(profiles);
+        set({ profiles, profile: await open(changed, profiles) });
+        await hooks.loaded?.(true);
+      } catch (e) {
+        shell().toast("error", errorText(e));
+      }
     },
 
     setProfiles: (profiles) => set((s) => ({ profiles, profile: withListedName(s.profile, profiles) })),

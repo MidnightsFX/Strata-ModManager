@@ -33,7 +33,7 @@ fn thunderstore_has_the_bepinex_pack() {
     println!("{} packages", i.packages.len());
     let item = loader_item(&st).unwrap();
     println!("{} {} {}", item.full_name, item.version, item.url);
-    assert_eq!(item.full_name, BEP.loader);
+    assert_eq!(item.full_name, BEP.pack);
     std::fs::remove_dir_all(&root).unwrap();
 }
 

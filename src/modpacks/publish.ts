@@ -47,7 +47,9 @@ let settled: number | undefined;
 export const sameSetting = (a: SettingRef, b: SettingRef) => a.path === b.path && a.section === b.section && a.key === b.key;
 
 export function editCount(s: AuthorStatus | null): number {
-  return s ? s.edits.mods.length + s.edits.files.length : 0;
+  if (!s) return 0;
+  const { mods, files, order, environment } = s.edits;
+  return mods.length + files.length + (order ? 1 : 0) + (environment ? 1 : 0);
 }
 
 export const useAuthor = create<AuthorState>((set, get) => ({

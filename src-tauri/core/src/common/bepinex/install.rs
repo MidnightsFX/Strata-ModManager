@@ -1,33 +1,20 @@
 //! Where a package's files go in a profile: the Thunderstore install rules r2modman and Gale
-//! use for BepInEx games, so profiles stay interchangeable with theirs.
+//! use for the game's mod loader, so profiles stay interchangeable with theirs.
 //!
-//! A mod owns the folder `BepInEx/<route>/<Owner-Name>/` of every route it puts files in, so
+//! A mod owns the folder `<loader>/<route>/<Owner-Name>/` of every route it puts files in, so
 //! removing or disabling it also covers files it wrote there at runtime. Config files are
 //! copied once and left alone. Only the mod loader puts files elsewhere, and those are listed.
 
 use crate::files::{is_disabled_name, place, prune_empty, rel, walk};
+use super::loader::{ModLoader, Mods};
 use super::profile::InstalledMod;
 use crate::sources::packages::CACHE_MARK;
-use crate::sources::resolve::Loader;
 use crate::util::{Ctx, Res};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Packages that are BepInEx itself, in each game's Thunderstore community.
-pub const LOADERS: [&str; 3] = ["denikson-BepInExPack_Valheim", "1F31A-BepInEx_Valheim_Full", "BepInEx-BepInExPack_V_Rising"];
-
-/// Routes whose files go into a folder named after the package. `SlimVML` is Valheim's.
-pub const SUBDIR_ROUTES: [&str; 5] = ["plugins", "patchers", "core", "monomod", "SlimVML"];
-
-/// Where BepInEx and its mods keep their settings files, in a profile.
-pub const CONFIG_DIR: &str = "BepInEx/config/";
-
 /// Files at a package's root that describe it rather than belong to the mod loader.
 const PACKAGE_META: [&str; 4] = ["manifest.json", "icon.png", "readme.md", "changelog.md"];
-
-pub fn is_loader(full_name: &str) -> bool {
-    LOADERS.iter().any(|l| l.eq_ignore_ascii_case(full_name))
-}
 
 #[derive(Debug, PartialEq)]
 pub enum Dest {
@@ -37,32 +24,36 @@ pub enum Dest {
     Config(String),
 }
 
-/// Where a file of a package goes, by the first folder in its path that names a route. Folders
-/// before it are dropped; files under no route go to `plugins/<Owner-Name>/`.
-pub fn route(rel_path: &str, full_name: &str) -> Dest {
+/// Where a file of a package goes, by the first folder in its path that names a route; files
+/// under no route go to `plugins/<Owner-Name>/`. For BepInEx, folders before the route are dropped
+/// and settings files are not sorted by mod.
+pub fn route(l: &ModLoader, rel_path: &str, full_name: &str) -> Dest {
+    let root = l.root;
+    let bepinex = l.mods == Mods::Dlls;
     let parts: Vec<&str> = rel_path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     for (i, p) in parts.iter().enumerate().take(parts.len().saturating_sub(1)) {
-        let rest = parts[i + 1..].join("/");
+        let before = if bepinex { &[] } else { &parts[..i] };
+        let rest = [before, &parts[i + 1..]].concat().join("/");
         if p.eq_ignore_ascii_case("config") {
-            return Dest::Config(format!("BepInEx/config/{rest}"));
+            return Dest::Config(if bepinex { format!("{}{rest}", l.config_dir) } else { format!("{}{full_name}/{rest}", l.config_dir) });
         }
-        if let Some(r) = SUBDIR_ROUTES.iter().find(|r| r.eq_ignore_ascii_case(p)) {
-            return Dest::Owned(format!("BepInEx/{r}/{full_name}/{rest}"));
+        if let Some(r) = l.routes.iter().find(|r| r.eq_ignore_ascii_case(p)) {
+            return Dest::Owned(format!("{root}/{r}/{full_name}/{rest}"));
         }
     }
     let file = parts.last().copied().unwrap_or_default();
-    if file.to_ascii_lowercase().ends_with(".mm.dll") {
-        return Dest::Owned(format!("BepInEx/monomod/{full_name}/{file}"));
+    if bepinex && file.to_ascii_lowercase().ends_with(".mm.dll") {
+        return Dest::Owned(format!("{root}/monomod/{full_name}/{file}"));
     }
-    Dest::Owned(format!("BepInEx/plugins/{full_name}/{}", parts.join("/")))
+    Dest::Owned(format!("{root}/plugins/{full_name}/{}", parts.join("/")))
 }
 
-/// The mod loader's files and where each goes: the contents of the package's folder that holds
-/// `BepInEx/core` (such as `BepInExPack_Valheim/`) are copied into the profile's root.
-pub fn loader_files(files: &[String]) -> Vec<(String, String)> {
+/// The mod loader's files and where each goes: the contents of the package's folder that holds the
+/// loader (such as `BepInExPack_Valheim/`) are copied into the profile's root.
+pub fn loader_files(l: &ModLoader, files: &[String]) -> Vec<(String, String)> {
     let prefix = files
         .iter()
-        .find_map(|f| f.to_ascii_lowercase().find("bepinex/core/").map(|i| f[..i].to_string()))
+        .find_map(|f| f.to_ascii_lowercase().find(l.marker).map(|i| f[..i].to_string()))
         .unwrap_or_default();
     files
         .iter()
@@ -94,11 +85,11 @@ fn copy_config(src: &Path, dst: &Path) -> Res<()> {
 
 /// Installs an unpacked package into a profile. Returns the files it put outside its own
 /// folders (only the mod loader does), relative to the profile.
-pub fn install(pkg_dir: &Path, profile_dir: &Path, full_name: &str) -> Res<Vec<String>> {
+pub fn install(l: &ModLoader, pkg_dir: &Path, profile_dir: &Path, full_name: &str) -> Res<Vec<String>> {
     let files = package_files(pkg_dir);
-    if is_loader(full_name) {
+    if l.is_loader(full_name) {
         let mut tracked = Vec::new();
-        for (src, dest) in loader_files(&files) {
+        for (src, dest) in loader_files(l, &files) {
             let to = profile_dir.join(&dest);
             if dest.to_ascii_lowercase().ends_with(".cfg") {
                 copy_config(&pkg_dir.join(&src), &to)?;
@@ -108,12 +99,12 @@ pub fn install(pkg_dir: &Path, profile_dir: &Path, full_name: &str) -> Res<Vec<S
             }
         }
         if tracked.is_empty() {
-            return Err(format!("{full_name} does not contain BepInEx"));
+            return Err(format!("{full_name} does not contain {}", l.name));
         }
         return Ok(tracked);
     }
     for f in &files {
-        match route(f, full_name) {
+        match route(l, f, full_name) {
             Dest::Owned(d) => place(&pkg_dir.join(f), &profile_dir.join(d))?,
             Dest::Config(d) => copy_config(&pkg_dir.join(f), &profile_dir.join(d))?,
         }
@@ -122,18 +113,27 @@ pub fn install(pkg_dir: &Path, profile_dir: &Path, full_name: &str) -> Res<Vec<S
 }
 
 /// The folders a mod owns in a profile, the ones that exist.
-pub fn owned_dirs(profile_dir: &Path, full_name: &str) -> Vec<PathBuf> {
-    SUBDIR_ROUTES
+pub fn owned_dirs(l: &ModLoader, profile_dir: &Path, full_name: &str) -> Vec<PathBuf> {
+    l.routes
         .iter()
-        .map(|r| profile_dir.join("BepInEx").join(r).join(full_name))
+        .map(|r| profile_dir.join(l.root).join(r).join(full_name))
         .filter(|d| d.is_dir())
         .collect()
 }
 
-/// Removes a mod's files from a profile. Its config files stay.
-pub fn uninstall(profile_dir: &Path, m: &InstalledMod) -> Res<()> {
-    for d in owned_dirs(profile_dir, &m.full_name) {
-        fs::remove_dir_all(&d).ctx(|| format!("Could not remove {}", d.display()))?;
+/// Removes a mod's files from a profile. Its config files stay, and the data the loader keeps.
+pub fn uninstall(l: &ModLoader, profile_dir: &Path, m: &InstalledMod) -> Res<()> {
+    let kept = l.keep.map(|(route, folder)| profile_dir.join(l.root).join(route).join(&m.full_name).join(folder)).filter(|k| k.is_dir());
+    for d in owned_dirs(l, profile_dir, &m.full_name) {
+        let gone = || format!("Could not remove {}", d.display());
+        let Some(k) = kept.as_ref().filter(|k| k.starts_with(&d)) else {
+            fs::remove_dir_all(&d).ctx(gone)?;
+            continue;
+        };
+        for e in fs::read_dir(&d).ctx(gone)?.flatten().map(|e| e.path()).filter(|p| p != k) {
+            if e.is_dir() { fs::remove_dir_all(&e) } else { fs::remove_file(&e) }.ctx(gone)?;
+        }
+        set_files_enabled(&walk(k), true)?;
     }
     for f in &m.files {
         let p = profile_dir.join(f);
@@ -170,29 +170,17 @@ pub fn set_files_enabled(files: &[PathBuf], enabled: bool) -> Res<()> {
     Ok(())
 }
 
-pub fn set_enabled(profile_dir: &Path, m: &InstalledMod, enabled: bool) -> Res<()> {
-    if is_loader(&m.full_name) {
-        return if enabled { Ok(()) } else { Err("BepInEx cannot be turned off; use Launch vanilla to start the game without mods.".into()) };
+pub fn set_enabled(l: &ModLoader, profile_dir: &Path, m: &InstalledMod, enabled: bool) -> Res<()> {
+    if l.is_loader(&m.full_name) {
+        return if enabled { Ok(()) } else { Err(format!("{} cannot be turned off; use Launch vanilla to start the game without mods.", l.name)) };
     }
-    let files: Vec<PathBuf> = owned_dirs(profile_dir, &m.full_name).iter().flat_map(|d| walk(d)).collect();
+    let files: Vec<PathBuf> = owned_dirs(l, profile_dir, &m.full_name).iter().flat_map(|d| walk(d)).collect();
     set_files_enabled(&files, enabled)
-}
-
-/// The loader as the dependency resolver sees it, present or not.
-pub fn loader(present: bool) -> Loader<'static> {
-    Loader { names: &LOADERS, present }
-}
-
-/// Whether a profile has a working BepInEx (by its files, so profiles copied from other
-/// managers count too).
-pub fn loader_present(profile_dir: &Path) -> bool {
-    let core = super::game::preloader(profile_dir).is_file();
-    let doorstop = if cfg!(windows) { profile_dir.join("winhttp.dll").is_file() } else { true };
-    core && doorstop && profile_dir.join("doorstop_config.ini").is_file()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::*;
 
     const FN: &str = "Owner-Mod";
@@ -200,6 +188,7 @@ mod tests {
     #[test]
     fn routes_follow_the_thunderstore_rules() {
         let o = |s: &str| Dest::Owned(s.to_string());
+        let route = |path: &str, name: &str| route(&BEPINEX, path, name);
         assert_eq!(route("Mod.dll", FN), o("BepInEx/plugins/Owner-Mod/Mod.dll"));
         assert_eq!(route("manifest.json", FN), o("BepInEx/plugins/Owner-Mod/manifest.json"));
         assert_eq!(route("plugins/Mod.dll", FN), o("BepInEx/plugins/Owner-Mod/Mod.dll"));
@@ -228,7 +217,7 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let dests: Vec<String> = loader_files(&files).into_iter().map(|(_, d)| d).collect();
+        let dests: Vec<String> = loader_files(&BEPINEX, &files).into_iter().map(|(_, d)| d).collect();
         assert_eq!(dests, ["winhttp.dll", ".doorstop_version", "BepInEx/core/BepInEx.Preloader.dll", "BepInEx/config/BepInEx.cfg"]);
     }
 
@@ -260,38 +249,38 @@ mod tests {
         mk(&pkg, &["manifest.json", "icon.png", "plugins/Mod.dll", "plugins/data/a.json", "config/mod.cfg", "patchers/P.dll"]);
         mk(&loader, &["manifest.json", "BepInExPack_Valheim/winhttp.dll", "BepInExPack_Valheim/doorstop_config.ini", "BepInExPack_Valheim/BepInEx/core/BepInEx.Preloader.dll", "BepInExPack_Valheim/BepInEx/config/BepInEx.cfg", "BepInExPack_Valheim/doorstop_libs/x.so"]);
 
-        let lf = install(&loader, &prof, LOADERS[0]).unwrap();
-        assert!(loader_present(&prof));
+        let lf = install(&BEPINEX, &loader, &prof, BEPINEX.packages[0]).unwrap();
+        assert!((BEPINEX.present)(&prof));
         assert!(!lf.contains(&"BepInEx/config/BepInEx.cfg".to_string()));
         assert!(prof.join("BepInEx/config/BepInEx.cfg").is_file());
 
         // An edited config survives reinstalling.
         fs::create_dir_all(prof.join("BepInEx/config")).unwrap();
         fs::write(prof.join("BepInEx/config/mod.cfg"), "mine").unwrap();
-        assert!(install(&pkg, &prof, FN).unwrap().is_empty());
+        assert!(install(&BEPINEX, &pkg, &prof, FN).unwrap().is_empty());
         assert_eq!(fs::read_to_string(prof.join("BepInEx/config/mod.cfg")).unwrap(), "mine");
         assert!(prof.join("BepInEx/plugins/Owner-Mod/Mod.dll").is_file());
         assert!(prof.join("BepInEx/plugins/Owner-Mod/manifest.json").is_file());
         assert!(prof.join("BepInEx/patchers/Owner-Mod/P.dll").is_file());
 
         let m = installed(FN, vec![]);
-        set_enabled(&prof, &m, false).unwrap();
+        set_enabled(&BEPINEX, &prof, &m, false).unwrap();
         assert!(prof.join("BepInEx/plugins/Owner-Mod/Mod.dll.old").is_file());
         assert!(prof.join("BepInEx/patchers/Owner-Mod/P.dll.old").is_file());
-        set_enabled(&prof, &m, true).unwrap();
+        set_enabled(&BEPINEX, &prof, &m, true).unwrap();
         assert!(prof.join("BepInEx/plugins/Owner-Mod/Mod.dll").is_file());
 
         // Files the mod wrote at runtime go with it.
         fs::write(prof.join("BepInEx/plugins/Owner-Mod/runtime.dat"), "x").unwrap();
-        uninstall(&prof, &m).unwrap();
+        uninstall(&BEPINEX, &prof, &m).unwrap();
         assert!(!prof.join("BepInEx/plugins/Owner-Mod").exists());
         assert!(!prof.join("BepInEx/patchers/Owner-Mod").exists());
         assert!(prof.join("BepInEx/config/mod.cfg").is_file());
 
-        let l = installed(LOADERS[0], lf);
-        assert!(set_enabled(&prof, &l, false).is_err());
-        uninstall(&prof, &l).unwrap();
-        assert!(!loader_present(&prof));
+        let l = installed(BEPINEX.packages[0], lf);
+        assert!(set_enabled(&BEPINEX, &prof, &l, false).is_err());
+        uninstall(&BEPINEX, &prof, &l).unwrap();
+        assert!(!(BEPINEX.present)(&prof));
         assert!(!prof.join("doorstop_libs").exists());
         fs::remove_dir_all(&root).unwrap();
     }

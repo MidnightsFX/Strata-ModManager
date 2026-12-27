@@ -30,8 +30,8 @@ To build it from the source instead (in `src-tauri`): `cargo build --release -p 
 
 Every command works on one game and one of its profiles:
 
-- `-g`, `--game`: `valheim`, `vrising`, `grounded2`, `minecraft`, `skyrimse`, `skyrim`, `rimworld`
-  or `conan`. Without it, `STRATA_GAME`, else the game the window showed last.
+- `-g`, `--game`: `valheim`, `vrising`, `hades2`, `grounded2`, `minecraft`, `skyrimse`, `skyrim`,
+  `rimworld` or `conan`. Without it, `STRATA_GAME`, else the game the window showed last.
 - `-p`, `--profile`: a profile's name or id. Without it, the game's profile in use.
 
 ```
@@ -58,7 +58,7 @@ strata-cli -g valheim -p "Modded run" install RandyKnapp-EpicLoot
 | `profile create <name>` | Makes a profile. `--copy-of <profile>` copies one; `--set key=value` passes a choice the game offers (`--set isolated=true` for RimWorld, `--set setup.version=1.21.1 --set setup.loader=fabric` for Minecraft); `--use` switches to it. |
 | `profile rename <profile> <name>`, `profile delete <profile>` | Delete moves the profile to Strata's trash; it refuses the profile in use and the last one. |
 | `profile use <profile>` | Switches to it, as the window's profile switch does (RimWorld, Conan and Skyrim write their mod lists for the game). |
-| `profile export [--out <file>]`, `profile import <from> [--name <name>]` | RimWorld: a share code, an exported file or a Workshop collection. Valheim and V Rising: r2modman `.r2z` files, profile codes, and profile folders. |
+| `profile export [--out <file>]`, `profile import <from> [--name <name>]` | RimWorld: a share code, an exported file or a Workshop collection. Valheim, V Rising and Hades II: r2modman `.r2z` files, profile codes, and profile folders. |
 | `auth status [--check]` | Which keys are saved; `--check` asks each site whether it still takes its key. |
 | `auth nexus\|curseforge\|modrinth\|steam [--clear]` | Saves a key, read from a hidden prompt or from stdin, never from the command line: `strata-cli auth curseforge < key.txt`. |
 | `source list`, `source enable <id>`, `source disable <id>` | The game's mod sources, as in Settings → Mod sources. |

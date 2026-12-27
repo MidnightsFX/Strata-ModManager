@@ -192,8 +192,8 @@ pub fn to_publish(base: &Definition, snap: &Snapshot, base_text: impl Fn(&str) -
     (d, edits)
 }
 
-/// The revision's notes, with settings files named relative to `config_dir`.
-pub fn changelog(e: &Edits, config_dir: &str) -> String {
+/// The revision's notes, with settings files named relative to `config_dir` and the others by `file_name`.
+pub fn changelog(e: &Edits, config_dir: &str, file_name: impl Fn(&str) -> Option<&'static str>) -> String {
     let mut lines = Vec::new();
     if let Some(env) = &e.environment {
         lines.push(format!("Moves to {}", env.to));
@@ -215,8 +215,11 @@ pub fn changelog(e: &Edits, config_dir: &str) -> String {
         lines.push("Changes the load order".to_string());
     }
     for f in &e.files {
-        let name = f.path.strip_prefix(config_dir).unwrap_or(&f.path);
+        let named = file_name(&f.path);
+        let name = named.unwrap_or(f.path.strip_prefix(config_dir).unwrap_or(&f.path));
         lines.push(match f.action {
+            FileEditAction::Add if named.is_some() => format!("Shares {name}"),
+            FileEditAction::Change if named.is_some() => format!("Changes {name}"),
             FileEditAction::Add => format!("Adds the settings file {name}"),
             FileEditAction::Remove => format!("Stops sharing {name}"),
             FileEditAction::Change => format!("Changes settings in {name}"),

@@ -13,6 +13,8 @@
 # The Windows build is also code-signed with Azure Artifact Signing when the WINDOWS_SIGNING
 # variable is true, and unsigned otherwise (Windows code signing in docs/development.md).
 #
+# Once published, the release is announced through the DISCORD_WEBHOOK_URL secret, if it is set.
+#
 # Actions are pinned to commits; the comment names the version.
 
 name: Release
@@ -312,7 +314,7 @@ jobs:
 
           **Windows:** \`strata_${VERSION}_x64-setup.exe\`.$unsigned
 
-          **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim or V Rising with a profile and Steam subscriptions are Windows-only for now.
+          **Linux:** \`strata_${VERSION}_amd64.AppImage\` runs on most distributions; \`strata_${VERSION}_amd64.deb\` installs on Debian and Ubuntu. Launching Valheim, V Rising or Hades II with a profile and Steam subscriptions are Windows-only for now.
 
           **macOS:** \`strata_${VERSION}_universal.dmg\` runs on Apple Silicon and Intel Macs; drag Strata into Applications. It isn't signed by Apple yet, so the first time macOS refuses to open it: click **Done**, then **Open Anyway** in System Settings → Privacy & Security. Launching Valheim with a profile and Steam subscriptions are Windows-only for now.
 
@@ -330,3 +332,32 @@ jobs:
             "${prerelease[@]}" \
             -- *
           echo "Published $TAG: $GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG"
+
+  # A job of its own, so "Re-run failed jobs" can repeat it: the release job can't publish twice.
+  announce:
+    name: Announce on Discord
+    needs: [version, release]
+    # The app doesn't offer pre-releases, so they aren't announced either.
+    if: ${{ !contains(needs.version.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/announce-release.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Post the message
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::notice::The DISCORD_WEBHOOK_URL secret isn't set, so the release wasn't announced. See Releases in docs/development.md."
+            exit 0
+          fi
+          node scripts/announce-release.mjs "$VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" CHANGELOG.md

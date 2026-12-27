@@ -51,6 +51,9 @@ function hasUpdate(s: PackStatus | null): s is PackStatus & { latest: string } {
   return !!s?.latest && s.latest !== s.applied && changeCount(s) > 0;
 }
 
+/** What a file that a modpack carries for the profile itself is; undefined for a settings file. */
+export const fileName = (path: string) => game().modpacks?.fileNames?.[path];
+
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A few names, then how many more. */

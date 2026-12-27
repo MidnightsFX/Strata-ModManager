@@ -118,7 +118,7 @@ impl PackGame for Minecraft {
     type State = MinecraftState;
     type Fetched = Fetched;
 
-    fn state(app: &Core) -> &MinecraftState {
+    fn state<'a>(&self, app: &'a Core) -> &'a MinecraftState {
         app.state::<MinecraftState>()
     }
 

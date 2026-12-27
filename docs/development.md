@@ -36,7 +36,7 @@ npm run build
 - `npm test` runs the Rust unit tests of every crate. They include the modpack definitions in
   `src-tauri/core/tests/fixtures/modpack-definitions.json`, a file Strata Mod Host keeps an
   identical copy of: change both together. The log readers' tests read the sample logs in
-  `src-tauri/core/tests/fixtures/logs/`, written in the exact words BepInEx, Fabric, Forge and
+  `src-tauri/core/tests/fixtures/logs/`, written in the exact words BepInEx, Hell2Modding, Fabric, Forge and
   Minecraft's crash reports use.
 - `npm run build` runs `scripts/build.mjs`: it builds strata-cli for the target into
   `src-tauri/binaries/strata-cli-<target triple>` (both Mac architectures and the two joined with
@@ -115,6 +115,14 @@ signing](#windows-code-signing) is turned on, which it isn't yet; unsigned, Smar
 before it runs, and Smart App Control blocks it. The Mac app is signed ad hoc rather than with an
 Apple Developer ID and is not notarized, so macOS refuses to open it until the user clicks **Open
 Anyway** in *System Settings → Privacy & Security*.
+
+Last, the workflow posts the version's changelog section and a link to the release in Discord, with
+`scripts/announce-release.mjs`. It needs the repository secret `DISCORD_WEBHOOK_URL` (*Settings →
+Secrets and variables → Actions*), the address of a webhook made in the channel's *Integrations*
+settings; without it nothing is posted. Pre-releases aren't announced. If only this job fails, the
+release is already out, and *Re-run failed jobs* posts the message again.
+`node scripts/announce-release.mjs <version> <release page> CHANGELOG.md` prints the message
+without posting it when the variable isn't set.
 
 ### Updates
 
@@ -196,9 +204,9 @@ src/                     UI (React + TypeScript)
   deploy/                what games whose mods Strata puts into the game folder share: their
                          commands (api.ts), stores (store.ts), Mods page parts, settings fields,
                          profile texts, and the FOMOD installer dialog (fomod.tsx)
-  bepinex/               what BepInEx games with a folder per profile share: their commands
-                         (api.ts), stores (store.ts), the Mods, Browse, Profiles and Settings
-                         parts, the launch, import, linked-folder and version dialogs, and the
+  bepinex/               what BepInEx games, and Hades II, with a folder per profile share: their
+                         commands (api.ts), stores (store.ts), the Mods, Browse, Profiles and
+                         Settings parts, the launch, import, linked-folder and version dialogs, and the
                          GameUi they are built from (index.tsx)
   components/            dialogs, menus, the page toolbar (Toolbar.tsx: what does not fit moves into
                          its "…" menu) and the settings sections games share, and the Config page's
@@ -206,8 +214,9 @@ src/                     UI (React + TypeScript)
                          and formatting (configText.ts)
   games/registry.ts      every game the UI knows, and what each shared page needs from it
   games/rimworld/        RimWorld's commands (api.ts), store, load order parts and its own pages
-  games/valheim/         Valheim on `bepinex/`: its modpacks and server options
+  games/valheim/         Valheim on `bepinex/`: its server options
   games/vrising/         V Rising on `bepinex/`: its server options
+  games/hades2/          Hades II on `bepinex/`: its mod loader
   games/conan/           Conan Exiles' commands, store, Mods-page parts and server options
   games/minecraft/       Minecraft's commands, store, version and loader dialog, Mods-page parts
   games/skyrim/          both Skyrim editions from one factory (index.tsx) on `deploy/`: the Plugins
@@ -242,8 +251,9 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          from findings, matching names in a log to mods, the log viewer, the
                          problems the user hid, and noticing when a game or server Strata
                          started quits)
-  common/bepinex/        BepInEx games with a folder per profile: what each game says about itself
-                         (`Def`) and its `Game` (mod.rs), profiles, install rules, scanning,
+  common/bepinex/        BepInEx games, and Hades II, with a folder per profile: what each game says
+                         about itself (`Def`) and its `Game` (mod.rs), what sets a mod loader apart
+                         (`ModLoader`, loader.rs), profiles, install rules, scanning,
                          launching and Doorstop (game.rs), the loader copy (deploy.rs), local mods,
                          imports, config files, the BepInEx log (logs.rs), and the `bepinex_*`
                          commands (commands.rs)
@@ -258,10 +268,12 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          (rules.rs), problem checks (issues.rs), profiles and share codes
                          (profiles.rs), the shared mods interface (mods.rs), and its commands
                          (commands.rs)
-  games/valheim/         Valheim on `common/bepinex`: its `Def` (mod.rs), the dedicated server's
-                         options and joining a server (server.rs), and modpacks
+  games/valheim/         Valheim on `common/bepinex`: its `Def` (mod.rs), and the
+                         dedicated server's options and joining a server (server.rs)
   games/vrising/         V Rising on `common/bepinex`: its `Def` (mod.rs) and the server's options
                          (server.rs)
+  games/hades2/          Hades II on `common/bepinex`: its `Def` and Hell2Modding's `ModLoader`
+                         (mod.rs), and Hell2Modding's log (logs.rs)
   games/conan/           game paths and edition (game.rs), what a pak says about itself (pak.rs),
                          scanning (scan.rs), modlist.txt, required mods from Steam (required.rs),
                          problem checks, the dedicated server, the shared mods interface (mods.rs),
@@ -277,7 +289,8 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          hooks and Plugins page commands (commands.rs)
   games/grounded2/       Grounded 2 on `common/deploy`: game paths, UE4SS checks and hooks (mod.rs),
                          and where each kind of mod's files go (layout.rs)
-  games/*/modpack.rs     each game's side of modpacks, its PackGame
+  games/*/modpack.rs     a game's side of modpacks, its PackGame; `common/bepinex` and
+                         `common/deploy` each have one for all their games
   modpack/               the modpack definition and the two formats Mod Host stores (wire.rs), the
                          3-way merge (merge.rs), what a new revision changes (publish.rs), and the
                          engine that follows and publishes for any PackGame (engine.rs)
@@ -360,7 +373,8 @@ that has the capabilities they need, so a new game writes only what is its own.
      so the Mods page reads the log when the game quits; a dedicated server gets this from
      `common/server.rs`. Without `logs()`, a game simply has no problems from logs.
    - Modpacks: the game implements `PackGame` (`modpack/engine.rs`) in its `modpack.rs`, and the
-     engine gives it `ModpackOps`. Its Mod Host community needs to be among Mod Host's Strata games,
+     engine gives it `ModpackOps`. A `BepGame` has it already, and a game on `common/deploy` hands out
+     a `Pack`. Its Mod Host community needs to be among Mod Host's Strata games,
      and in the communities of the shared `modpack-definitions.json`.
    - Mods kept in a mods folder and put into the game folder: the game implements `Hooks`
      (`common/deploy/mod.rs`) for where it is, how an archive's files lay out and where each goes,
@@ -368,8 +382,10 @@ that has the capabilities they need, so a new game writes only what is its own.
      `deploy_*`, `fomod_*` and `nexus_*` commands use. Its UI builds on `src/deploy/`.
    - BepInEx mods with a folder per profile: the game describes itself in a `common::bepinex::Def`
      (Steam app, program, BepInExPack, r2modman folder, how to join a server, its dedicated
-     server) and hands out a `BepGame`, which the shared `bepinex_*` commands use. Its UI is
-     `createBep` and `bepinexUi` from `src/bepinex/`, with its own server options.
+     server; a loader other than BepInEx that takes a profile's folder when the game starts is a
+     `ModLoader`, as Hades II's is) and hands out a `BepGame`, which the shared `bepinex_*`
+     commands use. Its UI is `createBep` and `bepinexUi` from `src/bepinex/`, with its own server
+     options if it has a server.
    - `sources()` gives the `ModSource`s its mods come from: by default the ones its `GameDef`
      names, less those the user turned off (`sources_off`, the `disabledSources` of its
      settings). A game with sources of its own, such as Valheim's package indexes, puts them
@@ -410,13 +426,16 @@ that has the capabilities they need, so a new game writes only what is its own.
 - Minecraft: installing NeoForge and Forge, the order of resource packs, Modrinth and CurseForge
   modpacks (`.mrpack` and CurseForge zips), imports from other launchers, the server, and holding
   modpack updates while the game runs.
-- Skyrim: modpacks, Nexus collections, BSA archives' contents in file conflicts, Mod Organizer 2
+- Skyrim: Nexus collections, BSA archives' contents in file conflicts, Mod Organizer 2
   and Vortex imports, the Microsoft Store edition's folders, and Linux (Proton) paths.
-- V Rising: modpacks, joining a server from the launch options, the server's settings files as
+- V Rising: joining a server from the launch options, the server's settings files as
   forms, and Linux. A profile used by both the game and the server works, but the two have
   different code, so BepInEx rebuilds the profile's interop files (about a minute) each time it
   switches between them; keeping interop per program in the profile would avoid that.
-- Grounded 2: modpacks, problems from its logs and UE4SS's, mods that only change its settings
+- Hades II: Linux (Proton only loads the loader's `d3d12.dll` with `WINEDLLOVERRIDES` set)
+  and the Mac version, which Hell2Modding has no build for, and finding the Epic Games and Xbox
+  copies, which can be set as the game folder by hand but are untested.
+- Grounded 2: problems from its logs and UE4SS's, mods that only change its settings
   files (`Engine.ini`), picking one of several versions an archive holds, and the Xbox app's copy
   of the game (its `WinGRTS` program folder is handled, but finding it, starting it and its
   settings folder are untested).

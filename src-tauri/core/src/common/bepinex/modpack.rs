@@ -1,18 +1,17 @@
-//! Valheim's side of modpacks: settings files live under `BepInEx/config/`, the loader is a
-//! BepInEx pack, installed mods are known by their Thunderstore name or Nexus id, and a
-//! Thunderstore modpack package can be followed like a Mod Host modpack.
+//! Modpacks of these games: settings files are the ones in the loader's settings folder,
+//! installed mods are known by their Thunderstore name or Nexus id, and a Thunderstore modpack
+//! package can be followed like a Mod Host modpack.
 
-pub use crate::modpack::*;
-
-use super::{Valheim, BEP, COMMUNITY, NEXUS_DOMAIN};
-use crate::common::bepinex::commands::{ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_install_into, nexus_source, profile_dir, NexusFile};
-use crate::common::bepinex::install::{self, is_loader, loader_present, route, Dest, CONFIG_DIR};
-use crate::common::bepinex::profile::{self, InstalledMod};
-use crate::common::bepinex::{process, scan, BepState};
+use super::commands::{ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_game, nexus_install_into, nexus_source, profile_dir, NexusFile};
+use super::install::{self, route, Dest};
+use super::loader::ModLoader;
+use super::profile::{self, InstalledMod};
+use super::{process, scan, BepGame, BepState};
 use crate::common::mods::{InstalledBy, ModRef, ProgressFn};
 use crate::context::Core;
 use crate::files::{rel, walk};
-use crate::modpack::engine::{Commit, Cx, Job, Outcome, PackGame, SnapshotMods};
+use crate::modpack::engine::{self, Commit, Cx, Job, Outcome, PackGame, SnapshotMods};
+use crate::modpack::*;
 use crate::sources::index::{split_dependency, version_key, Index};
 use crate::sources::pending::Pending;
 use crate::sources::resolve::{self, PlanItem, Request};
@@ -38,12 +37,12 @@ pub fn local_mods(mods: &[InstalledMod]) -> Vec<LocalMod> {
         .collect()
 }
 
-/// Old BepInExPacks stop starting the game after a game update, while new ones still run old
+/// Old loader packs stop starting the game after a game update, while new ones still run old
 /// plugins, so a modpack never puts a loader older than `newest` in place.
-pub fn keep_loader_current(plan: &mut Plan, newest: &str) {
+pub fn keep_loader_current(l: &ModLoader, plan: &mut Plan, newest: &str) {
     let floor = version_key(newest);
     plan.mods.retain_mut(|c| match &c.version {
-        Some(v) if is_loader(&c.key) && version_key(v) < floor => {
+        Some(v) if l.is_loader(&c.key) && version_key(v) < floor => {
             let current = c.local.as_deref().is_some_and(|l| version_key(l) >= floor);
             c.version = (!current).then(|| newest.to_string());
             c.version.is_some() || c.enabled.is_some()
@@ -90,9 +89,9 @@ pub fn snapshot_mods(mods: &[InstalledMod], sources: &[SourceConfig]) -> Snapsho
 
 /// The definition a Thunderstore-style modpack package stands for: its dependencies at the
 /// versions it names, itself, and the config files it carries (returned with their contents).
-pub fn from_package(dir: &Path, community: &str, source: &SourceConfig, full_name: &str, version: &str) -> Res<(Definition, Blobs)> {
+pub fn from_package(g: &BepGame, dir: &Path, source: &SourceConfig, full_name: &str, version: &str) -> Res<(Definition, Blobs)> {
     let manifest = scan::read_manifest(&dir.join("manifest.json")).ok_or_else(|| format!("{full_name} has no manifest.json"))?;
-    let mut d = Definition { community: community.to_string(), ..Default::default() };
+    let mut d = Definition { community: g.community().to_string(), ..Default::default() };
     if ![THUNDERSTORE, HEXIUM].contains(&source.id.as_str()) {
         d.sources.push(PackSource { id: source.id.clone(), name: source.name.clone(), listing_url: source.listing_url.clone(), api_base: source.api_base.clone() });
     }
@@ -105,8 +104,8 @@ pub fn from_package(dir: &Path, community: &str, source: &SourceConfig, full_nam
     }
     let mut blobs = Vec::new();
     for f in walk(dir) {
-        let Dest::Config(path) = route(&rel(dir, &f), full_name) else { continue };
-        if !engine::is_config_path(&Valheim, &path) || fs::metadata(&f).map_or(true, |m| m.len() > MAX_FILE) {
+        let Dest::Config(path) = route(g.def.loader, &rel(dir, &f), full_name) else { continue };
+        if !engine::is_config_path(g, &path) || fs::metadata(&f).map_or(true, |m| m.len() > MAX_FILE) {
             continue;
         }
         let bytes = fs::read(&f).ctx(|| format!("Could not read {}", f.display()))?;
@@ -130,7 +129,7 @@ fn needs(st: &BepState, id: &str, remote: &Definition) -> HashMap<String, Vec<St
         }
     }
     let (Ok(p), Ok(dir)) = (profile::load(&st.data_dir, id), profile_dir(st, id)) else { return out };
-    for row in scan::scan(&dir, &p).mods.into_iter().filter(|m| m.installed_by == InstalledBy::Strata) {
+    for row in scan::scan(st.def.loader, &dir, &p).mods.into_iter().filter(|m| m.installed_by == InstalledBy::Strata) {
         let deps = row.dependencies.iter().filter(|d| d.version.is_some()).map(|d| d.key.to_lowercase()).collect();
         out.entry(row.package.to_lowercase()).or_insert(deps);
     }
@@ -155,20 +154,20 @@ pub struct Fetched {
     nexus: Vec<(String, Res<NexusFile>)>,
 }
 
-impl PackGame for Valheim {
+impl PackGame for BepGame {
     type State = BepState;
     type Fetched = Fetched;
 
-    fn state(app: &Core) -> &BepState {
-        super::state(app)
+    fn state<'a>(&self, app: &'a Core) -> &'a BepState {
+        self.st(app)
     }
 
     fn community(&self) -> &'static str {
-        COMMUNITY
+        self.def.community()
     }
 
     fn title(&self) -> &'static str {
-        "Valheim"
+        self.def.name()
     }
 
     fn data_dir<'a>(&self, st: &'a BepState) -> &'a Path {
@@ -180,11 +179,14 @@ impl PackGame for Valheim {
     }
 
     fn kinds(&self) -> &'static [Kind] {
-        &[Kind::Package, Kind::Nexus]
+        match self.def.game.nexus() {
+            Some(_) => &[Kind::Package, Kind::Nexus],
+            None => &[Kind::Package],
+        }
     }
 
     fn config_root(&self) -> &'static str {
-        CONFIG_DIR
+        self.def.loader.config_dir
     }
 
     fn files_dir(&self, cx: &Cx<BepState>, profile: &str) -> Res<PathBuf> {
@@ -205,12 +207,12 @@ impl PackGame for Valheim {
     }
 
     fn is_loader(&self, name: &str) -> bool {
-        is_loader(name)
+        self.def.loader.is_loader(name)
     }
 
     fn adjust_plan(&self, cx: &Cx<BepState>, plan: &mut Plan) {
-        if let Some(newest) = cx.st.indexes().iter().find_map(|i| i.get(BEP.loader)).map(|pkg| pkg.versions[0].number.to_string()) {
-            keep_loader_current(plan, &newest);
+        if let Some(newest) = cx.st.indexes().iter().find_map(|i| i.get(self.def.pack)).map(|pkg| pkg.versions[0].number.to_string()) {
+            keep_loader_current(self.def.loader, plan, &newest);
         }
     }
 
@@ -221,7 +223,7 @@ impl PackGame for Valheim {
     fn share_mods(&self, cx: &Cx<BepState>, profile: &str) -> Res<Vec<ShareMod>> {
         let sources = self.sources(cx, true);
         let p = profile::load(&cx.st.data_dir, profile)?;
-        let scan = scan::scan(&profile_dir(cx.st, profile)?, &p).mods;
+        let scan = scan::scan(self.def.loader, &profile_dir(cx.st, profile)?, &p).mods;
         let shown = |m: &InstalledMod| match scan.iter().find(|r| r.key == m.full_name) {
             Some(r) => r.name.clone(),
             None => m.full_name.rsplit_once('-').map_or(m.full_name.as_str(), |(_, n)| n).replace('_', " "),
@@ -233,7 +235,7 @@ impl PackGame for Valheim {
     }
 
     fn fetch(&self, cx: &Cx<BepState>, profile: &str, job: &Job, out: &mut Outcome, progress: ProgressFn) -> Res<Fetched> {
-        let st = cx.st;
+        let (st, l) = (cx.st, self.def.loader);
         ensure_indexes(st);
         let p = profile::load(&st.data_dir, profile)?;
         let dir = profile_dir(st, profile)?;
@@ -275,9 +277,9 @@ impl PackGame for Valheim {
             Origin::Package { full_name, .. } => requests.iter().position(|q| q.full_name.eq_ignore_ascii_case(full_name)).map(|i| requests.remove(i)),
             Origin::Modhost(_) => None,
         };
-        let mut items = resolve::plan(&indexes, &have, install::loader(loader_present(&dir)), &requests);
+        let mut items = resolve::plan(&indexes, &have, l.resolver((l.present)(&dir)), &requests);
         if let Some(q) = pack_itself {
-            let one = resolve::plan(&indexes, &have, install::loader(true), std::slice::from_ref(&q));
+            let one = resolve::plan(&indexes, &have, l.resolver(true), std::slice::from_ref(&q));
             items.items.extend(one.items.into_iter().filter(|i| i.reason == resolve::Reason::Requested));
             let own = |m: &String| m.eq_ignore_ascii_case(&q.full_name) || m.to_lowercase().starts_with(&format!("{}-", q.full_name.to_lowercase()));
             items.missing.extend(one.missing.into_iter().filter(own));
@@ -287,22 +289,21 @@ impl PackGame for Valheim {
         for req in requests.iter().filter(|q| !items.items.iter().any(|i| i.full_name.eq_ignore_ascii_case(&q.full_name))) {
             out.failed.insert(req.full_name.to_lowercase());
         }
-        if !loader_present(&dir) && !items.items.iter().any(|i| is_loader(&i.full_name)) {
+        if !(l.present)(&dir) && !items.items.iter().any(|i| l.is_loader(&i.full_name)) {
             items.items.insert(0, loader_item(st)?);
         }
         let files = fetch_items(st, &items.items, progress)?;
         let mut nexus = Vec::new();
-        let nexus_src = nexus_source(st)?;
         for m in from_nexus {
             let (Ok(mod_id), Some(Ok(file_id))) = (m.id.parse::<u64>(), m.file.as_deref().map(str::parse::<u64>)) else { continue };
             let file = ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string()));
-            let pending = match nexus_src.acquire(&file) {
+            let pending = match nexus_source(st)?.acquire(&file) {
                 Ok(Acquire::Download { url }) => {
                     nexus.push((m.key(), nexus_fetch(st, mod_id, file_id, &url, progress)));
                     continue;
                 }
                 Ok(Acquire::Pending(p)) => p,
-                _ => Pending { mod_ref: file, name: String::new(), page_url: nexus::manager_download_page(NEXUS_DOMAIN, mod_id, file_id), file_name: None, hash: None },
+                _ => Pending { mod_ref: file, name: String::new(), page_url: nexus::manager_download_page(nexus_game(st)?.domain, mod_id, file_id), file_name: None, hash: None },
             };
             out.pending.push(Pending { name: m.label().to_string(), ..pending });
             out.failed.insert(m.key());
@@ -311,13 +312,13 @@ impl PackGame for Valheim {
     }
 
     fn commit(&self, cx: &Cx<BepState>, profile: &str, work: Commit<Fetched>, out: &mut Outcome, progress: ProgressFn) -> Res<()> {
-        let st = cx.st;
+        let (st, l) = (cx.st, self.def.loader);
         let dir = profile_dir(st, profile)?;
-        process::ensure_profile_free(&dir)?;
+        process::ensure_profile_free(l, &dir)?;
         let mut p = profile::load(&st.data_dir, profile)?;
         for key in work.removals {
             let Some(i) = p.mods.iter().position(|m| m.pack_key() == key) else { continue };
-            match install::uninstall(&dir, &p.mods[i]) {
+            match install::uninstall(l, &dir, &p.mods[i]) {
                 Ok(()) => {
                     p.mods.remove(i);
                 }
@@ -330,7 +331,7 @@ impl PackGame for Valheim {
             out.fail(name.to_lowercase(), format!("{name}: {e}"));
         }
         for (key, f) in nexus {
-            if let Err(e) = f.and_then(|f| nexus_install_into(&dir, &mut p, f)) {
+            if let Err(e) = f.and_then(|f| nexus_install_into(st, &dir, &mut p, f)) {
                 out.fail(key, e);
             }
         }
@@ -340,7 +341,7 @@ impl PackGame for Valheim {
             }
             let Some(m) = p.mods.iter_mut().find(|m| m.pack_key() == key) else { continue };
             if m.enabled != on {
-                match install::set_enabled(&dir, m, on) {
+                match install::set_enabled(l, &dir, m, on) {
                     Ok(()) => m.enabled = on,
                     Err(e) => out.fail(key, e),
                 }
@@ -350,22 +351,23 @@ impl PackGame for Valheim {
     }
 
     fn in_use(&self, cx: &Cx<BepState>, profile: &str) -> Option<String> {
-        if !profile_dir(cx.st, profile).is_ok_and(|d| process::profile_in_use(&d)) {
+        if !profile_dir(cx.st, profile).is_ok_and(|d| process::profile_in_use(self.def.loader, &d)) {
             return None;
         }
+        let game = self.def.name();
+        if self.def.server.is_none() {
+            return Some(game.into());
+        }
         // The open log shows that one of them runs with the profile, not which.
-        Some(
-            match (process::game_running(&BEP), process::server_running(&BEP)) {
-                (true, false) => "Valheim",
-                (false, true) => "Valheim Dedicated Server",
-                _ => "Valheim or Valheim Dedicated Server",
-            }
-            .into(),
-        )
+        Some(match (process::game_running(self.def), process::server_running(self.def)) {
+            (true, false) => game.into(),
+            (false, true) => format!("{game} Dedicated Server"),
+            _ => format!("{game} or {game} Dedicated Server"),
+        })
     }
 
     fn create_profile(&self, cx: &Cx<BepState>, name: &str, _env: &BTreeMap<String, String>) -> Res<String> {
-        Ok(profile::create(&cx.st.data_dir, name)?.header.id)
+        Ok(profile::create(self.def.loader, &cx.st.data_dir, name)?.header.id)
     }
 
     fn sources(&self, cx: &Cx<BepState>, all: bool) -> Vec<SourceConfig> {
@@ -396,25 +398,27 @@ impl PackGame for Valheim {
         let pkg = idx.get(full_name).ok_or_else(|| format!("{full_name} is no longer on {}.", idx.source.name))?;
         let v = pkg.versions.iter().find(|v| *v.number == *version).ok_or_else(|| format!("{full_name} {version} is no longer offered."))?;
         let dir = packages::fetch(&cx.st.data_dir, source, full_name, version, &idx.download_url(pkg, v), |_, _| {})?;
-        from_package(&dir, COMMUNITY, &idx.source, idx.full_name(pkg), version)
+        from_package(self, &dir, &idx.source, idx.full_name(pkg), version)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::bepinex::loader::BEPINEX;
+    use crate::games::valheim::game;
     use crate::formats::ini::Dialect;
 
     fn plan(base: &Definition, remote: &Definition, local: &[InstalledMod], needs: &HashMap<String, Vec<String>>, texts: &Texts, mirror: bool) -> Plan {
-        crate::modpack::plan(base, remote, &local_mods(local), needs, texts, mirror, is_loader)
+        crate::modpack::plan(base, remote, &local_mods(local), needs, texts, mirror, |n| BEPINEX.is_loader(n))
     }
 
     fn check(d: &Definition, community: &str) -> Res<()> {
-        crate::modpack::check(d, community, |p| engine::is_config_path(&Valheim, p))
+        crate::modpack::check(d, community, |p| engine::is_config_path(&game(), p))
     }
 
     fn snapshot(dir: &Path, mods: &[InstalledMod], sources: &[SourceConfig], exclude_mods: &[String], exclude_files: &[String], exclude_settings: &[SettingRef]) -> Res<Snapshot> {
-        engine::snapshot_of(&Valheim, dir, snapshot_mods(mods, sources), BTreeMap::new(), exclude_mods, exclude_files, exclude_settings)
+        engine::snapshot_of(&game(), dir, snapshot_mods(mods, sources), BTreeMap::new(), exclude_mods, exclude_files, exclude_settings)
     }
 
     fn r(name: &str, version: &str, enabled: bool) -> PackMod {
@@ -503,7 +507,7 @@ mod tests {
         let remote = def(&[r("denikson-BepInExPack_Valheim", "5.4.2202", true), r("O-A", "1.0.0", true)]);
         let versions = |local: &[InstalledMod]| {
             let mut p = plan(&def(&[]), &remote, local, &HashMap::new(), &texts, false);
-            keep_loader_current(&mut p, "5.4.2360");
+            keep_loader_current(&BEPINEX, &mut p, "5.4.2360");
             p.mods.iter().map(|c| (c.key.clone(), c.version.clone())).collect::<Vec<_>>()
         };
         let a = ("o-a".to_string(), Some("1.0.0".to_string()));
@@ -665,7 +669,7 @@ mod tests {
         fs::write(dir.join("config/skip.dll"), "no").unwrap();
         fs::write(dir.join("icon.png"), "png").unwrap();
         let ts = crate::sources::builtin("valheim").remove(0);
-        let (d, blobs) = from_package(&dir, "valheim", &ts, "Me-Pack", "1.2.0").unwrap();
+        let (d, blobs) = from_package(&game(), &dir, &ts, "Me-Pack", "1.2.0").unwrap();
         let mods: Vec<(&str, &str)> = d.mods.iter().map(|m| (m.id.as_str(), m.version.as_str())).collect();
         assert_eq!(mods, [("denikson-BepInExPack_Valheim", "5.4.2202"), ("O-A", "1.0.0"), ("Me-Pack", "1.2.0")]);
         assert_eq!(d.config.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["BepInEx/config/a.cfg", "BepInEx/config/sub/b.yml"]);
@@ -674,10 +678,31 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn each_games_loader_and_settings_folder_are_its_own() {
+        let (v, h) = (crate::games::vrising::game(), crate::games::hades2::game());
+        assert!(engine::is_config_path(&v, "BepInEx/config/a.cfg") && engine::is_config_path(&h, "ReturnOfModding/config/a.cfg"));
+        assert!(!engine::is_config_path(&v, "ReturnOfModding/config/a.cfg") && !engine::is_config_path(&h, "BepInEx/config/a.cfg"));
+        assert!(v.is_loader("BepInEx-BepInExPack_V_Rising") && !v.is_loader("Hell2Modding-Hell2Modding"));
+        assert!(h.is_loader("Hell2Modding-Hell2Modding") && !h.is_loader("denikson-BepInExPack_Valheim"));
+        assert_eq!((v.kinds(), h.kinds()), (&[Kind::Package, Kind::Nexus][..], &[Kind::Package][..]));
+
+        let dir = std::env::temp_dir().join(format!("strata-pack-hades-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("config/Me-Pack")).unwrap();
+        fs::write(dir.join("manifest.json"), r#"{"name":"Pack","version_number":"1.0.0","dependencies":["Hell2Modding-Hell2Modding-1.0.0"]}"#).unwrap();
+        fs::write(dir.join("config/Me-Pack/a.cfg"), "[G]\nx = 1\n").unwrap();
+        let ts = crate::sources::builtin(h.community()).remove(0);
+        let (d, _) = from_package(&h, &dir, &ts, "Me-Pack", "1.0.0").unwrap();
+        assert!(engine::check_for(&h, &d).is_ok());
+        assert!(d.config.iter().all(|f| f.path.starts_with("ReturnOfModding/config/")) && d.config.len() == 1, "{:?}", d.config);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("strata-pack-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join(CONFIG_DIR)).unwrap();
+        fs::create_dir_all(dir.join(BEPINEX.config_dir)).unwrap();
         dir
     }
 
@@ -752,8 +777,8 @@ mod tests {
         assert_eq!(edits.new_files(), ["BepInEx/config/defaults.cfg"]);
         assert_eq!(d.config.len(), 2);
         assert_eq!(
-            changelog(&edits, CONFIG_DIR),
-            "- Updates O-A to 1.1.0\n- Turns O-B off\n- Removes O-C\n- Adds O-New 2.0.0\n- Adds the settings file defaults.cfg\n- Stops sharing gone.json\n- Changes settings in x.cfg"
+            changelog(&edits, BEPINEX.config_dir, |p| p.ends_with("gone.json").then_some("the old list")),
+            "- Updates O-A to 1.1.0\n- Turns O-B off\n- Removes O-C\n- Adds O-New 2.0.0\n- Adds the settings file defaults.cfg\n- Stops sharing the old list\n- Changes settings in x.cfg"
         );
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -790,6 +815,8 @@ mod tests {
 #[cfg(test)]
 mod follow_tests {
     use super::*;
+    use crate::common::bepinex::loader::BEPINEX;
+    use crate::games::valheim::{game, BEP};
     use crate::formats::ini::{self, Dialect};
     use crate::sources::index;
     use std::io::Write;
@@ -799,19 +826,19 @@ mod follow_tests {
     }
 
     pub(super) fn status(st: &BepState, p: &profile::Profile) -> PackStatus {
-        engine::status(&Valheim, &cx(st), &p.header.id, p.header.modpack.as_ref().unwrap())
+        engine::status(&game(), &cx(st), &p.header.id, p.header.modpack.as_ref().unwrap())
     }
 
     pub(super) fn fetch_remote(st: &BepState, origin: &Origin, revision: &str) -> Res<engine::Remote> {
-        engine::fetch_remote(&Valheim, &cx(st), origin, revision)
+        engine::fetch_remote(&game(), &cx(st), origin, revision)
     }
 
     pub(super) fn apply(st: &BepState, id: &str, remote: &engine::Remote, choices: Option<&HashMap<String, bool>>, progress: ProgressFn) -> Res<Outcome> {
-        engine::apply(&Valheim, &cx(st), id, remote, choices, progress)
+        engine::apply(&game(), &cx(st), id, remote, choices, progress)
     }
 
     fn subscribe(st: &BepState, origin: Origin, name: &str, progress: ProgressFn) -> Res<(String, Outcome)> {
-        engine::subscribe(&Valheim, &cx(st), origin, name, progress)
+        engine::subscribe(&game(), &cx(st), origin, name, progress)
     }
 
     fn package(st: &BepState, full_name: &str, version: &str, deps: &[&str], files: &[(&str, &str)]) -> String {
@@ -887,16 +914,16 @@ mod follow_tests {
         let dir = profile_dir(&st, &id).unwrap();
         let cfg_path = dir.join("BepInEx/config/x.cfg");
         assert_eq!(fs::read_to_string(&cfg_path).unwrap(), r1.2);
-        assert!(loader_present(&dir));
+        assert!((BEPINEX.present)(&dir));
 
         // The subscriber turns O-A off, changes B and adds a mod of their own.
         let mut p = profile::load(&st.data_dir, &id).unwrap();
         let a = p.mods.iter_mut().find(|m| m.full_name == "O-A").unwrap();
-        install::set_enabled(&dir, a, false).unwrap();
+        install::set_enabled(&BEPINEX, &dir, a, false).unwrap();
         a.enabled = false;
         profile::save(&st.data_dir, &mut p).unwrap();
         fs::write(&cfg_path, ini::set(Dialect::Cfg, r1.2, &[("G".into(), "B".into(), "9".into())])).unwrap();
-        let mine = resolve::plan(&st.indexes(), &haves(&p), install::loader(true), &[Request { source: "test".into(), full_name: "Me-Mine".into(), version: None }]);
+        let mine = resolve::plan(&st.indexes(), &haves(&p), BEPINEX.resolver(true), &[Request { source: "test".into(), full_name: "Me-Mine".into(), version: None }]);
         assert!(crate::common::bepinex::commands::install_into(&st, &id, &mine.items, &noop).unwrap().is_empty());
 
         st.set_index(listing(&st, &[r2.clone(), r1.clone()]));
@@ -959,7 +986,7 @@ mod follow_tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         fs::write(profile_dir(&st, &id).unwrap().join("BepInEx/plugins/Loose.dll"), "l").unwrap();
 
-        let made = engine::makeup(&Valheim, &cx(&st), &id).unwrap().unwrap();
+        let made = engine::makeup(&game(), &cx(&st), &id).unwrap().unwrap();
         let names = |l: &[ShareMod]| l.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
         assert_eq!(made.shared, 3, "the loader, O-A and the pack itself");
         assert_eq!(names(&made.dependencies), ["B"]);
@@ -999,6 +1026,8 @@ mod follow_tests {
 mod live {
     use super::follow_tests::{apply, fetch_remote, status};
     use super::*;
+    use crate::common::bepinex::loader::BEPINEX;
+    use crate::games::valheim::{BEP, COMMUNITY};
     use crate::formats::ini::{self, Dialect};
     use crate::sources::{builtin, index};
 
@@ -1015,7 +1044,7 @@ mod live {
             .packages
             .iter()
             .filter(|p| idx.category_names(p).iter().any(|c| c == "Modpacks") && !p.deprecated && p.versions.len() >= 2)
-            .filter(|p| all_there(&p.versions[0]) && all_there(&p.versions[1]) && p.versions[0].deps.iter().any(|(id, _)| install::is_loader(idx.name(*id))))
+            .filter(|p| all_there(&p.versions[0]) && all_there(&p.versions[1]) && p.versions[0].deps.iter().any(|(id, _)| BEPINEX.is_loader(idx.name(*id))))
             .filter(|p| (3..=12).contains(&p.versions[0].deps.len()) && p.versions[0].deps != p.versions[1].deps)
             .filter(|p| size(&p.versions[0]) < 40 << 20)
             .map(|p| (size(&p.versions[0]) + size(&p.versions[1]), idx.full_name(p).to_string(), p.versions[1].number.to_string(), p.versions[0].number.to_string()))
@@ -1036,7 +1065,7 @@ mod live {
 
         let noop = |_: &str, _: &'static str, _: u64, _: Option<u64>| {};
         let origin = Origin::Package { source: "thunderstore".into(), full_name: full_name.clone() };
-        let mut p = profile::create(&st.data_dir, &format!("Pack {}", crate::util::now())).unwrap();
+        let mut p = profile::create(&BEPINEX, &st.data_dir, &format!("Pack {}", crate::util::now())).unwrap();
         let base = Definition { community: COMMUNITY.into(), ..Default::default() };
         p.header.modpack = Some(PackLink { origin: origin.clone(), author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] });
         profile::save(&st.data_dir, &mut p).unwrap();
@@ -1044,7 +1073,7 @@ mod live {
         let report = apply(&st, &p.header.id, &r_old, None, &noop).unwrap();
         println!("applied {old}: problems {:?}", report.problems);
         let dir = profile_dir(&st, &p.header.id).unwrap();
-        assert!(loader_present(&dir));
+        assert!((BEPINEX.present)(&dir));
 
         let edited = r_old.definition.config.iter().filter(|f| f.path.ends_with(".cfg")).find_map(|f| {
             let path = crate::archive::safe_join(&dir, &f.path)?;
@@ -1075,7 +1104,7 @@ mod live {
         for m in &r_new.definition.mods {
             let offered = st.index("thunderstore").and_then(|i| i.get(&m.id).map(|pkg| pkg.versions.iter().any(|v| *v.number == m.version))).unwrap_or(false);
             let got = have.get(&m.id.to_lowercase()).copied();
-            if offered && is_loader(&m.id) {
+            if offered && BEPINEX.is_loader(&m.id) {
                 assert!(got.is_some_and(|v| index::version_key(v) >= index::version_key(&m.version)), "{} at {got:?}, not older than the pinned {}", m.id, m.version);
             } else if offered {
                 assert_eq!(got, Some(m.version.as_str()), "{} at the pinned version", m.id);

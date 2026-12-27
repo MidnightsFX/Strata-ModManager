@@ -1,0 +1,52 @@
+[12:13:45.5882469][INFO/rom.cpp:137] ReturnOfModding enabled from command line through custom root_folder
+[12:13:47.7460971][INFO/paths.cpp:62] Root folder set through command line args: C:\Users\me\AppData\Roaming\strata.modmanager\hades2\profiles\default\ReturnOfModding
+[12:13:47.7482299][INFO/main.cpp:3326] Hell2Modding
+[12:13:47.7482301][INFO/main.cpp:3327] Build v1.0.125 (Commit a80069739d1333591c7ddfb89b606d9101bd31f4)
+[12:13:54.4325381][ERROR/lua_manager.cpp:104] Bad folder name (NoDash) for the following mod: Logs. Should be the following format: AuthorName-ModName
+[12:13:54.4327731][INFO/lua_module.cpp:150] Loading Hell2Modding-GLOBAL-1.0.0
+[12:13:54.4327807][INFO/lua_module.cpp:165] Loaded Hell2Modding-GLOBAL-1.0.0
+[12:13:54.4328098][INFO/lua_module.cpp:150] Loading LuaENVY-ENVY-1.2.1
+[12:13:54.4328584][INFO/lua_module.cpp:165] Loaded LuaENVY-ENVY-1.2.1
+[12:13:54.4328908][INFO/lua_module.cpp:150] Loading SGG_Modding-ENVY-1.2.1
+[12:13:54.4329014][INFO/lua_module.cpp:165] Loaded SGG_Modding-ENVY-1.2.1
+[12:13:54.4329312][INFO/lua_module.cpp:150] Loading SGG_Modding-Chalk-2.1.2
+[12:13:54.4329735][INFO/lua_module.cpp:165] Loaded SGG_Modding-Chalk-2.1.2
+[12:13:54.4330041][INFO/lua_module.cpp:150] Loading SGG_Modding-ReLoad-1.0.3
+[12:13:54.4330382][INFO/lua_module.cpp:165] Loaded SGG_Modding-ReLoad-1.0.3
+[12:13:54.4330389][WARNING/lua_manager.hpp:307] SGG_Modding-ModUtil (file path:  does not exist in the filesystem. Not loading it.
+[12:13:54.4330789][INFO/lua_module.cpp:150] Loading SGG_Modding-SJSON-1.0.3
+[12:13:54.4331916][INFO/lua_module.cpp:165] Loaded SGG_Modding-SJSON-1.0.3
+[12:13:54.4331924][WARNING/lua_manager.hpp:292] Can't load Jowday-DamageMeter because it's missing SGG_Modding-ModUtil
+[12:13:54.4332224][INFO/lua_module.cpp:150] Loading NoDash-1.0.0
+[12:13:54.4332328][ERROR/lua_manager.cpp:391] ...profiles\default\ReturnOfModding\plugins\NoDash\main.lua:1: attempt to index global 'log' (a nil value)
+stack traceback:
+	...profiles\default\ReturnOfModding\plugins\NoDash\main.lua:1: in main chunk
+[12:13:54.4332349][ERROR/lua_module.cpp:156] NoDash-1.0.0 failed to load: ...profiles\default\ReturnOfModding\plugins\NoDash\main.lua:1: attempt to index global 'log' (a nil value)
+stack traceback:
+	...profiles\default\ReturnOfModding\plugins\NoDash\main.lua:1: in main chunk
+[12:13:54.4332693][INFO/lua_module.cpp:150] Loading SGG_Modding-DemonDaemon-1.1.1
+[12:13:54.4333087][INFO/lua_module.cpp:165] Loaded SGG_Modding-DemonDaemon-1.1.1
+[12:13:54.4333097][WARNING/lua_manager.hpp:292] Can't load PonyWarrior-PonyMenu because it's missing SGG_Modding-ModUtil
+[12:13:54.4333442][INFO/lua_module.cpp:150] Loading Tester-Broken-1.0.0
+[[12:13:54.4333549][ERROR/lua_module.cpp:156] 12:13:54.4333539][ERROR/lua_manager.cpp:391] ...s\default\ReturnOfModding\plugins\Tester-Broken\main.lua:2: attempt to index local 'x' (a nil value)
+stack traceback:
+	...s\default\ReturnOfModding\plugins\Tester-Broken\main.lua:2: in main chunk
+Tester-Broken-1.0.0 failed to load: ...s\default\ReturnOfModding\plugins\Tester-Broken\main.lua:2: attempt to index local 'x' (a nil value)
+stack traceback:
+	...s\default\ReturnOfModding\plugins\Tester-Broken\main.lua:2: in main chunk
+[12:13:54.4333856][INFO/lua_module.cpp:150] Loading Tester-Logs-1.0.0
+[12:13:54.4333962][ERROR/lua_module.cpp:156] Tester-Logs-1.0.0 failed to load: ...les\default\ReturnOfModding\plugins\Tester-Logs\main.lua:2: something went wrong here
+stack traceback:
+	[C]: in function 'error'
+	...les\default\ReturnOfModding\plugins\Tester-Logs\main.lua:2: in main chunk
+[12:13:54.4333953][ERROR/lua_manager.cpp:391] ...les\default\ReturnOfModding\plugins\Tester-Logs\main.lua:2: something went wrong here
+stack traceback:
+	[C]: in function 'error'
+	...les\default\ReturnOfModding\plugins\Tester-Logs\main.lua:2: in main chunk
+[12:13:54.4333978][WARNING/lua_manager.hpp:307] Nobody-Nothing (file path:  does not exist in the filesystem. Not loading it.
+[12:13:54.4333980][WARNING/lua_manager.hpp:292] Can't load Tester-NeedsMissing because it's missing Nobody-Nothing
+[12:13:54.4334117][INFO/imgui_window.hpp:93] Failed deserialize window states: File could not be opened for reading
+[12:13:54.4334166][INFO/hades_lua.hpp:157] state is valid
+[12:13:54.4334176][DEBUG/hades_lua.hpp:201] Game loading lua script: Main.lua
+[12:13:54.4336705][DEBUG/main.cpp:1223] lovely_apply_buffer_patches returned 4
+[12:13:54.4337173][DEBUG/hades_lua.hpp:201] Game loading lua script: RoomLogic.lua

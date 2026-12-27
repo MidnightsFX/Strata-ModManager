@@ -13,8 +13,8 @@ import { LaunchDialog } from "./LaunchDialog";
 
 const shell = () => useShell.getState();
 
-/** The Settings page's part for a BepInEx game; `serverHelp` says where its dedicated server comes from. */
-export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSettings> {
+/** The Settings page's part for a BepInEx game; `serverHelp` says where its dedicated server, if it has one, comes from. */
+export function bepSettingsUi(b: Bep, serverHelp?: string): SettingsUi<BepSettings> {
   const { useGame, community } = b;
   const vh = b.api;
 
@@ -135,7 +135,7 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
     const restore = async () => {
       const ok = await confirmAction(
         "Restore the vanilla game folder?",
-        `Removes the BepInEx loader files this app copied into the game's and the server's folders (and puts back any it replaced), so starting ${b.name} from Steam runs it without mods. Launching a profile from here copies them back.`,
+        `Removes the ${b.loader.name} loader files this app copied into the ${serverHelp ? "game's and the server's folders" : "game's folder"} (and puts back any it replaced), so starting ${b.name} from Steam runs it without mods. Launching a profile from here copies them back.`,
         "Restore",
       );
       if (!ok) return;
@@ -147,7 +147,9 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
       <>
         <SettingsSection title={b.name}>
           <PathField label="Game folder" value={draft.gameDir} detected={env?.gameDir} help={`Where ${b.exe} is.`} onChange={(gameDir) => set({ ...draft, gameDir })} />
-          <PathField label="Dedicated server folder" value={draft.serverDir} detected={env?.serverDir} help={serverHelp} onChange={(serverDir) => set({ ...draft, serverDir })} />
+          {serverHelp && (
+            <PathField label="Dedicated server folder" value={draft.serverDir} detected={env?.serverDir} help={serverHelp} onChange={(serverDir) => set({ ...draft, serverDir })} />
+          )}
           {env?.problems.map((p) => (
             <div key={p} className="sev-warning row" style={{ marginBottom: 8 }}>
               <AlertTriangle size={14} /> {p}
@@ -164,7 +166,7 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
                   <SlidersHorizontal size={14} /> Edit…
                 </button>
               </div>
-              <div className="field-help">Window, resolution, graphics and more, for every profile. A profile can change any of them.</div>
+              <div className="field-help">{b.loader.unity ? "Window, resolution, graphics and more" : "How the game starts"}, for every profile. A profile can change any of them.</div>
             </div>
           </div>
           <div className="field">
@@ -176,7 +178,7 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
                 </button>
               </div>
               <div className="field-help">
-                To load a profile, its BepInEx loader (winhttp.dll and doorstop files) is copied into the game folder at launch. They do nothing unless a profile is launched.
+                To load a profile, its {b.loader.name} loader ({b.loader.files}) is copied into the game folder at launch. It does nothing unless a profile is launched.
               </div>
             </div>
           </div>
@@ -184,7 +186,7 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
 
         <SettingsSection title="Local mods">
           <div className="field-help" style={{ margin: "12px 0 8px" }}>
-            Folders searched for mods you build: package folders with a manifest.json, release zips, or build folders. Link them into a profile from Mods → Local mod → Linked build folders.
+            Folders searched for mods you build: package folders with a manifest.json{b.loader.unity ? ", release zips, or build folders" : " or release zips"}. Link them into a profile from Mods → Local mod → Linked build folders.
           </div>
           <div className="source-list">
             {draft.localFolders.length === 0 && <div className="source-item faint">No folders yet.</div>}
@@ -235,6 +237,6 @@ export function bepSettingsUi(b: Bep, serverHelp: string): SettingsUi<BepSetting
     save: (draft) => useGame.getState().saveSettings(draft),
     Sections,
     Sources,
-    steamcmd: { purpose: "installs and updates the dedicated server." },
+    steamcmd: serverHelp ? { purpose: "installs and updates the dedicated server." } : undefined,
   };
 }

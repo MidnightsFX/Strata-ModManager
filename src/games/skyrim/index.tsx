@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Ban, Compass, FileCog, Layers, ListOrdered, Settings2, Users } from "lucide-react";
+import { Ban, Boxes, Compass, FileCog, Layers, ListOrdered, Settings2, Users } from "lucide-react";
 import logoLe from "../../assets/games/skyrim.png";
 import logoSe from "../../assets/games/skyrimse.png";
 import { deployModsUi } from "../../deploy/mods";
@@ -11,6 +11,7 @@ import { isDirty } from "../../mods/ordered";
 import { nexusBrowse } from "../../mods/NexusBrowse";
 import { BrowsePage } from "../../pages/Browse";
 import { ConfigPage } from "../../pages/Config";
+import { ModpacksPage } from "../../pages/Modpacks";
 import { ModsPage } from "../../pages/Mods";
 import { confirmLeave, orderedKeys, OrderedModsPage } from "../../pages/OrderedMods";
 import { ProfilesPage } from "../../pages/Profiles";
@@ -78,6 +79,7 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
       { id: "mods", label: "Mods", icon: <Layers size={16} />, Component: ModsPage, useBadge: useModsBadge },
       { id: "plugins", label: "Plugins", icon: <ListOrdered size={16} />, Component: OrderedModsPage, useBadge: usePluginsBadge },
       { id: "browse", label: "Browse", icon: <Compass size={16} />, Component: BrowsePage, source: "nexus" },
+      { id: "modpacks", label: "Modpacks", icon: <Boxes size={16} />, Component: ModpacksPage },
       { id: "config", label: "Config", icon: <FileCog size={16} />, Component: ConfigPage },
       { id: "profiles", label: "Profiles", icon: <Users size={16} />, Component: ProfilesPage },
       { id: "settings", label: "Settings", icon: <Settings2 size={16} />, Component: SettingsPage },
@@ -95,8 +97,19 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
     }),
     mods,
     ordered,
+    modpacks: {
+      community: e.community,
+      useContent: () => {
+        const scan = useMods((s) => s.scan);
+        const order = usePlugins((s) => s.saved);
+        return useMemo(() => ({ scan, order }), [scan, order]);
+      },
+      changed: (id) => useGame.getState().reloadProfiles(id),
+      addSources: async () => false,
+      fileNames: { "profile/plugins.txt": "the plugin load order", "profile/installers.json": "the choices made in installers" },
+    },
     // The game's .ini files are outside every profile, so a modpack carries none of them.
-    config: { packDir: "" },
+    config: {},
     settings: settingsUi(k, e),
     browse: { useTabs: () => [{ id: "nexus", label: "Nexus Mods", source: "nexus", Panel: nexus.Panel }] },
     Hosts,
@@ -126,13 +139,13 @@ function skyrimUi(e: Edition, logo: string, about: string): GameUi {
 }
 
 export const skyrimse = skyrimUi(
-  { game: "skyrimse", name: "Skyrim Special Edition", short: "Skyrim SE", scriptExtender: "SKSE64", scriptExtenderMod: 30379, lightPlugins: true },
+  { game: "skyrimse", community: "skyrim-special-edition", name: "Skyrim Special Edition", short: "Skyrim SE", scriptExtender: "SKSE64", scriptExtenderMod: 30379, lightPlugins: true },
   logoSe,
   "Nexus Mods and archives with their installers, the plugin load order sorted by LOOT, and SKSE64. Anniversary Edition too.",
 );
 
 export const skyrim = skyrimUi(
-  { game: "skyrim", name: "Skyrim", short: "Skyrim", scriptExtender: "SKSE", scriptExtenderMod: 100216, lightPlugins: false },
+  { game: "skyrim", community: "skyrim", name: "Skyrim", short: "Skyrim", scriptExtender: "SKSE", scriptExtenderMod: 100216, lightPlugins: false },
   logoLe,
   "The original Skyrim of 2011 (Legendary Edition): Nexus Mods and archives with their installers, the plugin load order sorted by LOOT, and SKSE.",
 );

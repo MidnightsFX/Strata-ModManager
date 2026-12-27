@@ -3,10 +3,12 @@
 ![Strata: browsing Valheim mods, a profile's mods, a mod's settings, a RimWorld load order, Skyrim mods from Nexus Mods and Minecraft mods from Modrinth](docs/images/preview.gif)
 
 A fast mod manager for **Valheim**, **RimWorld**, **Conan Exiles**, **Minecraft**, **Skyrim** (Special Edition and
-the original), **Grounded 2** and **V Rising**, on Windows, Linux and macOS.
+the original), **Grounded 2**, **V Rising** and **Hades II**, on Windows, Linux and macOS.
 
-More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [V Rising](docs/vrising.md) · [Modpacks](docs/modpacks.md) ·
+More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exiles](docs/conan.md) · [Minecraft](docs/minecraft.md) · [Skyrim](docs/skyrim.md) · [Grounded 2](docs/grounded2.md) · [V Rising](docs/vrising.md) · [Hades II](docs/hades2.md) · [Modpacks](docs/modpacks.md) ·
 [Command line](docs/cli.md) · [Safety and stored files](docs/data.md) · [Development](docs/development.md)
+
+Missing a game? [Request it](https://github.com/MidnightsFX/Strata-ModManager/issues/new?template=game-request.yml).
 
 ## Install and get started
 
@@ -14,8 +16,8 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    - **Windows:** run `strata_<version>_x64-setup.exe`. It isn't code-signed yet, so SmartScreen may ask you to
      confirm (**More info → Run anyway**).
    - **Linux:** `strata_<version>_amd64.AppImage` (make it executable, then run it), or
-     `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim or V Rising with a profile and
-     Steam subscriptions are Windows-only for now.
+     `sudo apt install ./strata_<version>_amd64.deb` on Debian and Ubuntu. Launching Valheim, V Rising or Hades II with a
+     profile and Steam subscriptions are Windows-only for now.
    - **macOS:** open `strata_<version>_universal.dmg` and drag Strata into Applications. It isn't signed by
      Apple yet, so the first time macOS won't open it: click **Done**, then **Open Anyway** in **System
      Settings → Privacy & Security**. Valheim, RimWorld and Minecraft have Mac versions; launching Valheim with
@@ -42,6 +44,8 @@ More: [Valheim](docs/valheim.md) · [RimWorld](docs/rimworld.md) · [Conan Exile
    **Launch Grounded 2**.
 10. **V Rising:** as for Valheim, pick or create a profile, find mods in **Browse**, click **Install**, then
     **Launch V Rising**; the **Server** page runs its server with a profile's mods.
+11. **Hades II:** as for Valheim, pick or create a profile, find mods in **Browse**, click **Install**, then
+    **Launch Hades II**.
 
 ## Command line
 
@@ -54,20 +58,20 @@ alone, for servers and computers without the app. See [Command line](docs/cli.md
 
 ## Modpacks
 
-Every game can follow and publish modpacks on a [Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host)
-server: add the server in **Settings → Strata Mod Host**, or click **Subscribe in Strata** on a modpack's page.
+Every game can follow and publish modpacks on a
+[Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host) server: add the server in **Settings → Strata Mod Host**, or click **Subscribe in Strata** on a modpack's page.
 **Modpacks** lists the game's modpacks, and **Follow** makes a profile that keeps up with one. To share a profile,
 choose **Publish as a modpack…** in its menu on **Profiles**. See [Modpacks](docs/modpacks.md).
 
 ## Add a custom mod source
 
-Strata can read Valheim and V Rising mods from any server with Thunderstore's package API, such as a
+Strata can read Valheim, V Rising and Hades II mods from any server with Thunderstore's package API, such as a
 [Strata Mod Host](https://github.com/MidnightsFX/Strata-Mod-Host) server. To run your own, follow its
 [install steps](https://github.com/MidnightsFX/Strata-Mod-Host#install).
 
 - **From the server's site:** click **Add to Strata Modmanager**, then confirm in Strata.
 - **By hand:** in **Settings → Mod sources**, click **Add a source…**, enter a name, the address
-  (`https://mods.example.com`) and the community (`valheim` or `v-rising`), click **Check and add**, then **Save** in the bar at the bottom.
+  (`https://mods.example.com`) and the community (`valheim`, `v-rising` or `hades-ii`), click **Check and add**, then **Save** in the bar at the bottom.
 
 The source then shows up in **Browse** beside Thunderstore (and Hexium for Valheim). Plain `http://` works only for a server on the
 same machine.

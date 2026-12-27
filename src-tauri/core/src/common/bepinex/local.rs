@@ -4,6 +4,7 @@
 
 use crate::files::walk;
 use super::install;
+use super::loader::{ModLoader, Mods};
 use super::profile::InstalledMod;
 use super::scan::{read_manifest, Manifest};
 use crate::util::{mtime, now, Ctx, Res};
@@ -41,14 +42,16 @@ pub struct LocalPackage {
 /// Folders not worth looking in for packages.
 const SKIP: [&str; 6] = [".git", "node_modules", "obj", ".vs", "packages", "Libs"];
 
-/// A name safe as a folder name.
-pub fn folder_name(name: &str) -> String {
+/// A name for a local mod's folder: safe as one, and `Owner-Name` with a single dash for a loader
+/// that refuses other folders.
+pub fn folder_name(l: &ModLoader, name: &str) -> String {
     let s: String = name.trim().chars().map(|c| if c.is_alphanumeric() || "-_. ".contains(c) { c } else { '_' }).collect();
     let s = s.trim_matches(['.', ' ']).to_string();
-    if s.is_empty() {
-        "LocalMod".into()
-    } else {
-        s
+    let s = if s.is_empty() { "LocalMod".into() } else { s };
+    match (l.mods, s.split_once('-')) {
+        (Mods::Dlls, _) => s,
+        (Mods::Lua, Some((owner, name))) if !owner.is_empty() && !name.is_empty() => format!("{owner}-{}", name.replace('-', "_")),
+        (Mods::Lua, _) => format!("Local-{}", s.replace('-', "")),
     }
 }
 
@@ -74,9 +77,9 @@ fn dlls_in(dir: &Path) -> Vec<String> {
 }
 
 /// The packages in a linked folder: itself if it is one, folders with a `manifest.json` and
-/// package zips beneath it (four levels deep), and its own DLLs if it has any. For zips of the
-/// same package only the newest version is listed.
-pub fn find_packages(root: &Path) -> Vec<LocalPackage> {
+/// package zips beneath it (four levels deep), and its own DLLs if the loader takes DLLs. For zips
+/// of the same package only the newest version is listed.
+pub fn find_packages(l: &ModLoader, root: &Path) -> Vec<LocalPackage> {
     let mut out: Vec<LocalPackage> = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0)];
     while let Some((dir, depth)) = stack.pop() {
@@ -84,7 +87,7 @@ pub fn find_packages(root: &Path) -> Vec<LocalPackage> {
             out.push(LocalPackage {
                 path: dir.display().to_string(),
                 kind: LocalKind::Folder,
-                name: folder_name(&m.name),
+                name: folder_name(l, &m.name),
                 version: (!m.version_number.is_empty()).then_some(m.version_number),
                 description: m.description,
                 icon: dir.join("icon.png").is_file().then(|| dir.join("icon.png").display().to_string()),
@@ -106,7 +109,7 @@ pub fn find_packages(root: &Path) -> Vec<LocalPackage> {
                     out.push(LocalPackage {
                         path: p.display().to_string(),
                         kind: LocalKind::Zip,
-                        name: folder_name(&m.name),
+                        name: folder_name(l, &m.name),
                         version: (!m.version_number.is_empty()).then_some(m.version_number),
                         description: m.description,
                         icon: None,
@@ -117,12 +120,12 @@ pub fn find_packages(root: &Path) -> Vec<LocalPackage> {
             }
         }
     }
-    let dlls = dlls_in(root);
+    let dlls = if l.mods == Mods::Dlls { dlls_in(root) } else { vec![] };
     if !dlls.is_empty() && !out.iter().any(|p| Path::new(&p.path) == root) {
         out.push(LocalPackage {
             path: root.display().to_string(),
             kind: LocalKind::Dlls,
-            name: folder_name(&root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            name: folder_name(l, &root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             version: None,
             description: String::new(),
             icon: None,
@@ -182,11 +185,11 @@ pub fn stage(data: &Path, path: &Path) -> Res<(PathBuf, Option<PathBuf>)> {
 }
 
 /// Copies picked DLLs (with their .pdb and .mdb) into `plugins/<name>/`.
-pub fn install_dlls(src: &Path, files: &[String], profile_dir: &Path, name: &str) -> Res<()> {
+pub fn install_dlls(l: &ModLoader, src: &Path, files: &[String], profile_dir: &Path, name: &str) -> Res<()> {
     if files.is_empty() {
         return Err("Pick at least one DLL.".into());
     }
-    let dest = profile_dir.join("BepInEx").join("plugins").join(name);
+    let dest = profile_dir.join(l.root).join("plugins").join(name);
     for f in files {
         if f.contains(['/', '\\']) {
             return Err(format!("{f} is not a file name"));
@@ -210,9 +213,9 @@ pub fn install_dlls(src: &Path, files: &[String], profile_dir: &Path, name: &str
 
 /// Installs a package folder or archive the way a source package is installed, but with every
 /// file copied: a build may rewrite its output in place, which must not reach the profile.
-pub fn install_package(staged: &Path, profile_dir: &Path, name: &str) -> Res<Vec<String>> {
-    let files = install::install(staged, profile_dir, name)?;
-    for d in install::owned_dirs(profile_dir, name) {
+pub fn install_package(l: &ModLoader, staged: &Path, profile_dir: &Path, name: &str) -> Res<Vec<String>> {
+    let files = install::install(l, staged, profile_dir, name)?;
+    for d in install::owned_dirs(l, profile_dir, name) {
         for f in walk(&d) {
             let tmp = f.with_extension("strata-copy");
             if fs::copy(&f, &tmp).is_ok() {
@@ -239,7 +242,7 @@ pub struct Inspection {
 
 /// Looks at an unpacked package: its name (manifest, or a Thunderstore download's file name
 /// `Owner-Name-1.2.3`, or the file name) and where its files would go.
-pub fn inspect(staged: &Path, original: &Path) -> Inspection {
+pub fn inspect(l: &ModLoader, staged: &Path, original: &Path) -> Inspection {
     let manifest = read_manifest(&staged.join("manifest.json"));
     let stem = original.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     // Thunderstore downloads are named `Owner-Name-1.2.3`.
@@ -248,15 +251,15 @@ pub fn inspect(staged: &Path, original: &Path) -> Inspection {
         .map(|(n, v)| (n.to_string(), v.to_string()));
     let (name, version) = match (&manifest, &from_file) {
         (Some(m), Some((full, v))) if full.ends_with(&format!("-{}", m.name)) => (full.clone(), Some(v.clone())),
-        (Some(m), _) => (folder_name(&m.name), (!m.version_number.is_empty()).then(|| m.version_number.clone())),
+        (Some(m), _) => (folder_name(l, &m.name), (!m.version_number.is_empty()).then(|| m.version_number.clone())),
         (None, Some((full, v))) => (full.clone(), Some(v.clone())),
-        (None, None) => (folder_name(without_nexus_suffix(&stem)), None),
+        (None, None) => (folder_name(l, without_nexus_suffix(&stem)), None),
     };
     let files: Vec<String> = walk(staged).iter().map(|f| crate::files::rel(staged, f)).collect();
     let layout = files
         .iter()
         .take(200)
-        .map(|f| match install::route(f, &name) {
+        .map(|f| match install::route(l, f, &name) {
             install::Dest::Owned(d) => d,
             install::Dest::Config(d) => format!("{d} (if missing)"),
         })
@@ -285,6 +288,7 @@ fn without_nexus_suffix(stem: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::*;
     use std::io::Write;
 
@@ -307,7 +311,7 @@ mod tests {
         fs::create_dir_all(root.join("MyMod").join("obj")).unwrap();
         fs::write(root.join("MyMod").join("obj").join("manifest.json"), "{\"name\":\"Ignored\"}").unwrap();
 
-        let found = find_packages(&root);
+        let found = find_packages(&BEPINEX, &root);
         let got: Vec<(LocalKind, String, Option<String>)> = found.iter().map(|p| (p.kind, p.name.clone(), p.version.clone())).collect();
         assert_eq!(got, [(LocalKind::Folder, "MyMod".into(), Some("1.2.0".into())), (LocalKind::Zip, "MyMod".into(), Some("1.2.0".into()))]);
 
@@ -316,13 +320,13 @@ mod tests {
         fs::write(build.join("MyMod.dll"), "x").unwrap();
         fs::write(build.join("MyMod.pdb"), "p").unwrap();
         fs::write(build.join("Jotunn.dll"), "j").unwrap();
-        let found = find_packages(&build);
+        let found = find_packages(&BEPINEX, &build);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, LocalKind::Dlls);
         assert_eq!(found[0].dlls, ["Jotunn.dll", "MyMod.dll"]);
 
         let prof = root.join("profile");
-        install_dlls(&build, &["MyMod.dll".into()], &prof, "MyMod").unwrap();
+        install_dlls(&BEPINEX, &build, &["MyMod.dll".into()], &prof, "MyMod").unwrap();
         assert!(prof.join("BepInEx/plugins/MyMod/MyMod.dll").is_file());
         assert!(prof.join("BepInEx/plugins/MyMod/MyMod.pdb").is_file());
         assert!(!prof.join("BepInEx/plugins/MyMod/Jotunn.dll").exists());
@@ -336,14 +340,14 @@ mod tests {
         fs::create_dir_all(root.join("a")).unwrap();
         fs::write(root.join("a").join("manifest.json"), "{\"name\":\"Mod\",\"version_number\":\"2.0.0\"}").unwrap();
         fs::write(root.join("a").join("Mod.dll"), "x").unwrap();
-        let i = inspect(&root.join("a"), Path::new("Owner-Mod-2.0.0.zip"));
+        let i = inspect(&BEPINEX, &root.join("a"), Path::new("Owner-Mod-2.0.0.zip"));
         assert_eq!((i.name.as_str(), i.version.as_deref(), i.thunderstore), ("Owner-Mod", Some("2.0.0"), true));
         assert!(i.layout.contains(&"BepInEx/plugins/Owner-Mod/Mod.dll".to_string()));
-        let i = inspect(&root.join("a"), Path::new("whatever.zip"));
+        let i = inspect(&BEPINEX, &root.join("a"), Path::new("whatever.zip"));
         assert_eq!(i.name, "Mod");
         fs::remove_file(root.join("a").join("manifest.json")).unwrap();
-        assert_eq!(inspect(&root.join("a"), Path::new("Better Archery-1234-1-5-0-1700000000.zip")).name, "Better Archery");
-        assert_eq!(inspect(&root.join("a"), Path::new("Plain.zip")).name, "Plain");
+        assert_eq!(inspect(&BEPINEX, &root.join("a"), Path::new("Better Archery-1234-1-5-0-1700000000.zip")).name, "Better Archery");
+        assert_eq!(inspect(&BEPINEX, &root.join("a"), Path::new("Plain.zip")).name, "Plain");
         fs::remove_dir_all(&root).unwrap();
     }
 }

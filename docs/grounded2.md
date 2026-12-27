@@ -37,6 +37,7 @@ on its own; otherwise set the game folder in *Settings*.
   `%LOCALAPPDATA%\Augusta\Saved\Config\Windows`, which every profile shares.
 - **Profiles** start with no mods, or copy another profile's. Switching profiles puts the new one
   in the game folder.
+- **[Modpacks](modpacks.md)** carry the profile's Nexus Mods files in order.
 - **Launching**: *Launch Grounded 2* puts the profile in the game folder and has Steam start the
   game, which cannot reach Steam when its program is started on its own. *Launch without mods*
   takes the mods out first.

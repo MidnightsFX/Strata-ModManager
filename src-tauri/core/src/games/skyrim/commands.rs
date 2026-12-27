@@ -15,6 +15,7 @@ use crate::common::profiles::{ProfileFile, ProfileHeader};
 use crate::context::Core;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
@@ -195,6 +196,29 @@ impl deploy::Hooks for Hooks {
             dirs: env.data_dir().into_iter().chain(eng.enabled_mods(env, p).into_iter().map(|(_, d)| d)).collect(),
             is_plugin: plugin::is_plugin,
         }
+    }
+
+    fn join_context(&self, ctx: &mut FilesCtx, dir: &Path) {
+        let plugins = game::plugin_files(dir).iter().map(|n| plugin_key(n)).collect::<Vec<_>>();
+        ctx.active.extend(plugins.iter().cloned());
+        ctx.present.extend(plugins);
+        ctx.dirs.push(dir.to_path_buf());
+    }
+
+    /// The mods' own plugins only: what else is in Data is not the same in every copy of the game.
+    fn list_text(&self, eng: &SkyrimState, env: &Env, p: &Profile, mods: &[PathBuf]) -> String {
+        let theirs: HashSet<String> = mods.iter().flat_map(|d| game::plugin_files(d)).map(|n| plugin_key(&n)).collect();
+        let (_, first, list) = plugin_list(eng, env, p);
+        let list: Vec<Entry> = list.into_iter().filter(|e| theirs.contains(&plugin_key(&e.name)) && !first.contains(&e.name)).collect();
+        loadorder::to_text(&list)
+    }
+
+    fn list_matches(&self, p: &Profile, text: &str, all: bool) -> bool {
+        loadorder::holds(&p.plugins, &loadorder::from_text(text), all)
+    }
+
+    fn take_list(&self, p: &mut Profile, text: &str) {
+        p.plugins = loadorder::take(&p.plugins, &loadorder::from_text(text));
     }
 
     fn checks(&self, eng: &SkyrimState, env: &Env, p: &Profile, _rows: &[ModRow]) -> (Option<LoaderInfo>, Vec<Issue>) {
@@ -433,7 +457,7 @@ pub fn loot_set_path(app: &Core, path: Option<String>) -> Res<loot::Info> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::common::deploy::fomod::{Installer, Selections};
     use crate::common::deploy::{Common, DeployOps, CANCELLED};
@@ -441,13 +465,13 @@ mod tests {
     use crate::common::Severity;
     use crate::games::skyrim::plugin::tests::make;
 
-    fn write(p: &Path, bytes: &[u8]) {
+    pub fn write(p: &Path, bytes: &[u8]) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, bytes).unwrap();
     }
 
     /// A scratch game folder, mods folder and data folder, with Skyrim SE's own masters.
-    fn setup(name: &str) -> (PathBuf, SkyrimState) {
+    pub fn setup(name: &str) -> (PathBuf, SkyrimState) {
         let root = std::env::temp_dir().join(format!("strata-skyrim-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let game = root.join("game");
@@ -470,7 +494,7 @@ mod tests {
         store::save(&st.data_dir, &c).unwrap();
     }
 
-    fn new_profile(st: &SkyrimState) -> String {
+    pub fn new_profile(st: &SkyrimState) -> String {
         st.create_profile(&NewProfile { name: "Main".into(), copy_of: None, options: serde_json::Value::Null }).unwrap()
     }
 
@@ -525,7 +549,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    fn zip(path: &Path, files: &[(&str, &[u8])]) {
+    pub fn zip(path: &Path, files: &[(&str, &[u8])]) {
         use std::io::Write;
         let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
         for (n, body) in files {

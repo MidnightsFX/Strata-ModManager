@@ -66,8 +66,8 @@ export function LocalDialog({ b, onClose }: { b: Bep; onClose: () => void }) {
       }
     >
       <div className="dim">
-        Mods found in these folders: a package folder with a manifest.json (like a project's Package folder), a release zip, or a build folder's DLLs. A linked mod is copied into
-        the profile and copied again whenever its files change, before every launch and when you come back to the app.
+        Mods found in these folders: a package folder with a manifest.json (like a project's Package folder){b.loader.unity ? ", a release zip, or a build folder's DLLs" : " or a release zip"}. A linked mod
+        is copied into the profile and copied again whenever its files change, before every launch and when you come back to the app.
       </div>
       {error && <div className="sev-warning">{error}</div>}
       {v.settings?.localFolders.length === 0 && <div className="faint">No folders yet.</div>}

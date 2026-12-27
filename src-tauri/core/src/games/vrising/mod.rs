@@ -5,6 +5,7 @@
 mod real_tests;
 pub mod server;
 
+use crate::common::bepinex::loader::BEPINEX;
 use crate::common::bepinex::{BepGame, BepState, Def, ServerDef};
 use crate::common::game::{GameDef, NexusGame, SourceDef};
 use crate::context::{Core, States};
@@ -15,8 +16,10 @@ pub static BEP: Def = Def {
     game: &DEF,
     app_id: 1604030,
     folder: "VRising",
+    bin: None,
     exe: "VRising.exe",
-    loader: "BepInEx-BepInExPack_V_Rising",
+    loader: &BEPINEX,
+    pack: "BepInEx-BepInExPack_V_Rising",
     r2modman: "VRising",
     join: None,
     server: Some(ServerDef {
@@ -40,5 +43,5 @@ fn state(app: &Core) -> &BepState {
 }
 
 pub fn game() -> BepGame {
-    BepGame { def: &BEP, manage, state, modpacks: None }
+    BepGame { def: &BEP, manage, state }
 }

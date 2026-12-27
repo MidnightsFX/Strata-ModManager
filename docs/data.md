@@ -14,13 +14,13 @@
   alone, and nothing in the game folder changes while the game runs. Skyrim's `plugins.txt` (and
   the original game's `loadorder.txt`) are written whole, as the game writes them.
 - Deleting a profile moves its folder (with an isolated profile's saves) to `deleted-profiles`
-  instead of erasing it. Removing a local Valheim or V Rising mod moves it to the profile's `.trash` folder.
-- Valheim and V Rising: files are only ever copied into the game or server folder at launch, each recorded with
+  instead of erasing it. Removing a local Valheim, V Rising or Hades II mod moves it to the profile's `.trash` folder.
+- Valheim, V Rising and Hades II: files are only ever copied into the game or server folder at launch, each recorded with
   its hash in `deployed.json`. A file there that the app did not put there is replaced only after
   asking, and kept as `.strata-backup`. Restoring the vanilla game folder removes only the app's
   files that nobody changed since, and puts back what they replaced.
-- Mods are not changed while the game or a server is running with their profile (BepInEx holds
-  the profile's log open; the app checks for that).
+- Mods are not changed while the game or a server is running with their profile (the mod
+  loader holds the profile's log open; the app checks for that).
 - Game logs are only read, never changed. The log viewer and *Open in editor* open only the log
   files of the profile shown.
 - Archives are unpacked only inside their target folder; entries that would land elsewhere stop
@@ -39,9 +39,10 @@
 - The Windows installer adds Strata's folder to your user PATH so `strata-cli` works in a new
   terminal, keeping the rest of PATH as it was, and the uninstaller takes it off again.
 - A modpack only writes settings files in the profile's own settings folder (`BepInEx/config`,
-  Conan's server `.ini` files, RimWorld's `Config/Mod_*.xml`, Minecraft's `config`), with the
-  extensions settings files have. Conan's server, admin and RCON passwords are never published
-  and never written by an update.
+  Hades II's `ReturnOfModding/config`, Conan's server `.ini` files, RimWorld's `Config/Mod_*.xml`,
+  Minecraft's `config`), with the extensions settings files have. For Skyrim and Grounded 2 it
+  writes none, and only sets the profile's plugin load order. Conan's server, admin and RCON
+  passwords are never published and never written by an update.
 - Strata looks for a new version of itself on GitHub, and installs one only when you click
   **Update and restart**, and only if it is signed with Strata's release key for the version it
   claims to be. Your profiles and settings are not touched.
@@ -72,6 +73,7 @@ valheim\deployed.json                   the loader files copied into game and se
 valheim\server.json                     the dedicated server the app started
 valheim\dedicated-server\               the dedicated server, when the app installed it with SteamCMD
 vrising\                                the same files as valheim\
+hades2\                                 the same files as valheim\, with Hell2Modding profiles and no server
 conan\settings.json                     settings, and the mods set to load first or last
 conan\profiles\<id>\                    one folder per profile (profile.json, server\ with its server settings)
 conan\cache\required.json               which Workshop items each mod requires, as Steam said

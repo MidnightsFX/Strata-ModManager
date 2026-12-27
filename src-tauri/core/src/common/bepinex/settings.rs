@@ -1,4 +1,4 @@
-//! A BepInEx game's settings, stored as `<app data>/<game id>/settings.json`.
+//! A game's settings, stored as `<app data>/<game id>/settings.json`.
 
 use super::game::LaunchOptions;
 use crate::sources::SourceConfig;

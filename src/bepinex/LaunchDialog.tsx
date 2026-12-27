@@ -47,7 +47,7 @@ export function LaunchDialog({ b, profileId, defaults, onClose }: { b: Bep; prof
 
   useEffect(() => {
     if (defaults) return;
-    vh.bepinexConsole(profileId).then((c) => {
+    vh.loaderConsole(profileId).then((c) => {
       setConsoleWin(c);
       setConsoleWas(c);
     });
@@ -78,7 +78,7 @@ export function LaunchDialog({ b, profileId, defaults, onClose }: { b: Bep; prof
     if (!p) return;
     if (consoleWin !== null && consoleWin !== consoleWas) {
       try {
-        await vh.setBepinexConsole(profile.id, consoleWin);
+        await vh.setLoaderConsole(profile.id, consoleWin);
       } catch (e) {
         shell.toast("error", errorText(e));
       }
@@ -116,34 +116,38 @@ export function LaunchDialog({ b, profileId, defaults, onClose }: { b: Bep; prof
           ))}
         </select>
 
-        <label>Window</label>
-        <select className="select" value={draft.windowMode ?? ""} onChange={(e) => set({ windowMode: (e.target.value || null) as WindowMode | null })}>
-          {inherit(labelOf(WINDOWS, base.windowMode ?? "default"))}
-          {WINDOWS.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </select>
+        {b.loader.unity && (
+          <>
+            <label>Window</label>
+            <select className="select" value={draft.windowMode ?? ""} onChange={(e) => set({ windowMode: (e.target.value || null) as WindowMode | null })}>
+              {inherit(labelOf(WINDOWS, base.windowMode ?? "default"))}
+              {WINDOWS.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
 
-        <label>Resolution</label>
-        <div className="row">
-          <input className="input num" placeholder={!defaults && base.width ? String(base.width) : "width"} value={draft.width ?? ""} onChange={(e) => set({ width: num(e.target.value) })} />
-          <span className="faint">×</span>
-          <input className="input num" placeholder={!defaults && base.height ? String(base.height) : "height"} value={draft.height ?? ""} onChange={(e) => set({ height: num(e.target.value) })} />
-          <span className="faint">Monitor</span>
-          <input className="input num" placeholder={!defaults && base.monitor ? String(base.monitor) : "1, 2…"} value={draft.monitor ?? ""} onChange={(e) => set({ monitor: num(e.target.value) })} />
-        </div>
+            <label>Resolution</label>
+            <div className="row">
+              <input className="input num" placeholder={!defaults && base.width ? String(base.width) : "width"} value={draft.width ?? ""} onChange={(e) => set({ width: num(e.target.value) })} />
+              <span className="faint">×</span>
+              <input className="input num" placeholder={!defaults && base.height ? String(base.height) : "height"} value={draft.height ?? ""} onChange={(e) => set({ height: num(e.target.value) })} />
+              <span className="faint">Monitor</span>
+              <input className="input num" placeholder={!defaults && base.monitor ? String(base.monitor) : "1, 2…"} value={draft.monitor ?? ""} onChange={(e) => set({ monitor: num(e.target.value) })} />
+            </div>
 
-        <label>Graphics</label>
-        <select className="select" value={draft.graphics ?? ""} onChange={(e) => set({ graphics: (e.target.value || null) as Graphics | null })}>
-          {inherit(labelOf(GRAPHICS, base.graphics ?? "default"))}
-          {GRAPHICS.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </select>
+            <label>Graphics</label>
+            <select className="select" value={draft.graphics ?? ""} onChange={(e) => set({ graphics: (e.target.value || null) as Graphics | null })}>
+              {inherit(labelOf(GRAPHICS, base.graphics ?? "default"))}
+              {GRAPHICS.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
 
         {b.joins && (
           <>
@@ -163,14 +167,14 @@ export function LaunchDialog({ b, profileId, defaults, onClose }: { b: Bep; prof
         )}
 
         <label>More options</label>
-        <input className="input mono" placeholder="e.g. -popupwindow" value={draft.extraArgs ?? ""} onChange={(e) => set({ extraArgs: e.target.value || null })} />
+        <input className="input mono" placeholder={b.loader.unity ? "e.g. -popupwindow" : ""} value={draft.extraArgs ?? ""} onChange={(e) => set({ extraArgs: e.target.value || null })} />
 
         {!defaults && (
           <>
-            <label>BepInEx console</label>
+            <label>{b.loader.name} console</label>
             <label className="check">
               <input type="checkbox" disabled={consoleWin === null} checked={!!consoleWin} onChange={(e) => setConsoleWin(e.target.checked)} />
-              <span>{consoleWin === null ? "Available once the game has started with this profile" : "Show BepInEx's log window while playing"}</span>
+              <span>{consoleWin === null ? "Available once the game has started with this profile" : `Show ${b.loader.name}'s log window while playing`}</span>
             </label>
           </>
         )}

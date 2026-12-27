@@ -163,8 +163,9 @@ export function ConfigPage() {
   const [raw, setRaw] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const author = useAuthor((s) => (s.profileId === id ? s.status : null));
-  const packPath = path ? `${ui.config!.packDir}${path}` : "";
-  const fileShared = !!author && /\.(cfg|ini)$/i.test(path ?? "") && !author.excludeFiles.includes(packPath);
+  const packDir = ui.config!.packDir;
+  const packPath = path && packDir ? `${packDir}${path}` : "";
+  const fileShared = !!author && !!packPath && /\.(cfg|ini)$/i.test(path ?? "") && !author.excludeFiles.includes(packPath);
 
   const loadFiles = () => {
     if (!id) return;

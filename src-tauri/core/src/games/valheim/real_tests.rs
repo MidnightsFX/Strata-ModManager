@@ -4,7 +4,8 @@
 
 use super::{BEP, NEXUS_DOMAIN};
 use crate::common::bepinex::commands::{haves, install_into, loader_item, scan_profile};
-use crate::common::bepinex::{game, import, install, profile, scan, BepState};
+use crate::common::bepinex::loader::BEPINEX;
+use crate::common::bepinex::{game, import, profile, scan, BepState};
 use crate::sources::index;
 use crate::sources::resolve::{self, Request};
 use std::path::PathBuf;
@@ -46,12 +47,12 @@ fn live_indexes_and_profile() {
     let name = std::env::var("STRATA_TEST_PROFILE").unwrap_or_else(|_| "AutoTest".into());
     let p = match profile::list(&st.data_dir).into_iter().find(|p| p.header.name == name) {
         Some(p) => p,
-        None => profile::create(&st.data_dir, &name).unwrap(),
+        None => profile::create(&BEPINEX, &st.data_dir, &name).unwrap(),
     };
     let dir = profile::path(&st.data_dir, &p.header.id).unwrap();
     let mut items = vec![loader_item(&st).unwrap()];
     let requests = [Request { source: "thunderstore".into(), full_name: "Vapok-AdventureBackpacks".into(), version: None }];
-    let plan = resolve::plan(&st.indexes(), &haves(&p), install::loader(true), &requests);
+    let plan = resolve::plan(&st.indexes(), &haves(&p), BEPINEX.resolver(true), &requests);
     assert!(plan.missing.is_empty(), "missing: {:?}", plan.missing);
     items.extend(plan.items);
     for it in &items {
@@ -61,7 +62,7 @@ fn live_indexes_and_profile() {
     let errors = install_into(&st, &p.header.id, &items, &|_, _, _, _| {}).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     println!("installed in {:.1?}", t.elapsed());
-    assert!(install::loader_present(&dir));
+    assert!((BEPINEX.present)(&dir));
     let p = profile::load(&st.data_dir, &p.header.id).unwrap();
     let scan = scan_profile(&st, &p).unwrap();
     for m in &scan.mods {
@@ -96,7 +97,7 @@ fn import_other_managers() {
         };
         let t = Instant::now();
         let new_name = format!("{manager} {name} {}", crate::util::now());
-        let p = import::import_folder(&st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
+        let p = import::import_folder(&BEPINEX, &st.data_dir, std::path::Path::new(&o.path), &new_name, &st.indexes()).unwrap();
         let scan = scan_profile(&st, &p).unwrap();
         let managed = scan.mods.iter().filter(|m| m.installed_by == crate::common::mods::InstalledBy::Strata).count();
         println!(

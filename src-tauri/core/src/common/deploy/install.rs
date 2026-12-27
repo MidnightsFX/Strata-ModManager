@@ -33,11 +33,11 @@ pub(super) struct Session {
 /// A mod about to be installed.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Incoming {
-    name: String,
+    pub(super) name: String,
     version: String,
-    fetch: Option<ModRef>,
+    pub(super) fetch: Option<ModRef>,
     file_name: Option<String>,
-    category: Option<String>,
+    pub(super) category: Option<String>,
     author: Option<String>,
     summary: Option<String>,
     page: Option<String>,
@@ -45,12 +45,16 @@ pub(super) struct Incoming {
     /// The archive's name on Nexus Mods, to keep the download under.
     archive_name: Option<String>,
     /// The mod of the profile it replaces.
-    replaces: Option<String>,
+    pub(super) replaces: Option<String>,
     /// Its installer's choices of last time, offered again.
     initial: Option<Vec<Choice>>,
+    /// Its installer's choices in the modpack it comes from, taken without asking.
+    pub(super) answers: Option<Vec<Choice>>,
+    /// See [`StoredMod::slot`].
+    pub(super) slot: Option<String>,
 }
 
-fn nexus_ids(fetch: &ModRef) -> Res<(u64, u64)> {
+pub(super) fn nexus_ids(fetch: &ModRef) -> Res<(u64, u64)> {
     let bad = || format!("Not a Nexus Mods file: {} {}", fetch.id, fetch.version.as_deref().unwrap_or_default());
     if fetch.source != NEXUS {
         return Err(bad());
@@ -108,12 +112,35 @@ pub struct LinkInfo {
     pub version: String,
 }
 
+/// A staging folder, removed when it is dropped unless its files moved on.
+pub(super) struct Staged(pub PathBuf);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A mod whose files are chosen, ready to go in the mods folder.
+pub struct Prepared {
+    pub(super) inc: Incoming,
+    archive: PathBuf,
+    choices: Option<Vec<Choice>>,
+    pub(super) out: Staged,
+}
+
+impl From<StoredMod> for Incoming {
+    fn from(m: StoredMod) -> Self {
+        Incoming { name: m.name, version: m.version, fetch: m.fetch, file_name: m.file_name, category: m.category, author: m.author, summary: m.summary, page: m.page, initial: m.fomod, slot: m.slot, ..Default::default() }
+    }
+}
+
 impl<H: Hooks> Engine<H> {
-    fn nexus_game(&self) -> Res<NexusGame> {
+    pub(super) fn nexus_game(&self) -> Res<NexusGame> {
         self.game.def().nexus().ok_or_else(|| format!("{} has no mods on Nexus Mods.", self.name()))
     }
 
-    fn nexus_source(&self) -> Res<NexusSource> {
+    pub(super) fn nexus_source(&self) -> Res<NexusSource> {
         self.game.def().source(NEXUS, &self.settings().common().disabled_sources)?;
         let n = self.nexus_game()?;
         Ok(NexusSource::new(n.domain, n.id, nexus::load_key(&self.root_dir)))
@@ -121,7 +148,7 @@ impl<H: Hooks> Engine<H> {
 
     /// What Nexus Mods says about a file. A mod's main file takes the mod's name; another file adds
     /// its own name, so a mod's optional files are mods of their own.
-    fn nexus_incoming(&self, mod_id: u64, file_id: u64) -> Res<Incoming> {
+    pub(super) fn nexus_incoming(&self, mod_id: u64, file_id: u64) -> Res<Incoming> {
         let n = self.nexus_game()?;
         let d = nexus::details(n.domain, n.id, mod_id)?;
         let f = d.files.iter().find(|f| f.file_id == file_id);
@@ -219,7 +246,7 @@ impl<H: Hooks> Engine<H> {
     }
 
     /// Asks the user the installer's questions and waits for the answer.
-    fn ask(&self, app: &Core, name: &str, installer: Installer, ctx: FilesCtx, initial: Selections) -> Res<Selections> {
+    pub(super) fn ask(&self, app: &Core, name: &str, installer: Installer, ctx: FilesCtx, initial: Selections) -> Res<Selections> {
         let (tx, rx) = mpsc::channel();
         let id = SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let waiting = Waiting { game: self.game.def().id.into(), session: id, name: name.to_string(), selections: initial.clone() };
@@ -234,62 +261,64 @@ impl<H: Hooks> Engine<H> {
         }
     }
 
-    /// Unpacks an archive, asks its installer's questions if it has one, and installs the chosen
-    /// files as a mod of the profile, in place of the mod it replaces. Returns the mod's key.
-    fn install_archive(&self, id: &str, archive: &Path, mut inc: Incoming, ask: Ask) -> Res<String> {
-        let env = self.env();
-        let mods_dir = env.loc().mods_dir();
-        let staged = store::staging_dir(&mods_dir, "unpack");
-        if let Err(e) = crate::archive::extract(archive, &staged) {
-            let _ = fs::remove_dir_all(&staged);
+    /// Unpacks an archive into a staging folder. A kept download that does not unpack is removed,
+    /// so the next try downloads it again.
+    pub(super) fn unpack(&self, archive: &Path) -> Res<Staged> {
+        let mods_dir = self.env().loc().mods_dir();
+        let staged = Staged(store::staging_dir(&mods_dir, "unpack"));
+        if let Err(e) = crate::archive::extract(archive, &staged.0) {
             if archive.starts_with(mods_dir.join(store::DOWNLOADS)) {
                 let _ = fs::remove_file(archive);
             }
             return Err(e);
         }
-        let gathered = (|| -> Res<(PathBuf, Option<Vec<Choice>>)> {
-            let (files, choices) = match fomod::find(&staged) {
-                Some(cfg) => {
-                    let installer = fomod::parse(&cfg)?;
-                    let p = self.load_profile(id)?;
-                    let c = store::load(&self.data_dir);
-                    inc.replaces = replaced_key(&c, p.mods(), &inc);
-                    let kept = inc.initial.clone().or_else(|| inc.replaces.as_ref().and_then(|k| c.get(k)).and_then(|m| m.fomod.clone()));
-                    let ctx = self.game.fomod_context(self, &env, &p);
-                    let initial = kept.and_then(|k| installer.selections_of(&k)).unwrap_or_default();
-                    let sel = ask(&inc.name, installer.clone(), ctx.clone(), initial)?;
-                    (installer.files(&sel, &ctx)?, Some(installer.choices(&sel, &ctx)))
-                }
-                None => (self.game.layout(&staged, &inc.name)?, None),
-            };
-            if files.is_empty() {
-                return Err("nothing in it was chosen to install".into());
-            }
-            let out = store::staging_dir(&mods_dir, "mod");
-            if let Err(e) = store::gather(&files, &out) {
-                let _ = fs::remove_dir_all(&out);
-                return Err(e);
-            }
-            Ok((out, choices))
-        })();
-        let _ = fs::remove_dir_all(&staged);
-        let (out, choices) = gathered?;
+        Ok(staged)
+    }
 
-        let _ops = self.lock_ops();
+    /// Picks an unpacked archive's files, asking its installer's questions if it has one, `ctx`
+    /// being what that asks about.
+    pub(super) fn prepare(&self, archive: &Path, staged: Staged, inc: Incoming, ctx: impl FnOnce() -> Res<FilesCtx>, ask: Ask) -> Res<Prepared> {
+        let (files, choices) = match fomod::find(&staged.0) {
+            Some(cfg) => {
+                let installer = fomod::parse(&cfg)?;
+                let ctx = ctx()?;
+                let answers = inc.answers.as_ref().and_then(|a| Some((installer.selections_of(a)?, a.clone())));
+                match answers {
+                    // Kept as the modpack has them, so they compare equal at the next update.
+                    Some((sel, told)) => (installer.files(&sel, &ctx)?, Some(told)),
+                    None => {
+                        let initial = inc.initial.as_ref().and_then(|k| installer.selections_of(k)).unwrap_or_default();
+                        let sel = ask(&inc.name, installer.clone(), ctx.clone(), initial)?;
+                        (installer.files(&sel, &ctx)?, Some(installer.choices(&sel, &ctx)))
+                    }
+                }
+            }
+            None => (self.game.layout(&staged.0, &inc.name)?, None),
+        };
+        if files.is_empty() {
+            return Err("nothing in it was chosen to install".into());
+        }
+        let out = Staged(store::staging_dir(&self.env().loc().mods_dir(), "mod"));
+        store::gather(&files, &out.0)?;
+        Ok(Prepared { inc, archive: archive.to_path_buf(), choices, out })
+    }
+
+    /// Puts a prepared mod in the mods folder and in the profile, in place of the mod it replaces.
+    /// The caller holds the profile lock, saves the profile and deploys it. Returns the mod's key.
+    pub(super) fn place_mod(&self, p: &mut H::Profile, mod_: Prepared) -> Res<String> {
+        let mods_dir = self.env().loc().mods_dir();
+        let Prepared { inc, archive, choices, out } = mod_;
+        let id = p.header().id.clone();
         let mut c = store::load(&self.data_dir);
-        let mut p = self.load_profile(id)?;
         let old = replaced_key(&c, p.mods(), &inc);
         let shared = old.as_ref().is_some_and(|k| profiles::list::<H::Profile>(&self.data_dir).iter().any(|o| o.header().id != id && o.mods().iter().any(|m| &m.key == k)));
         let key = match &old {
             Some(k) if !shared => k.clone(),
             _ => store::new_key(&inc.name, &c, &mods_dir),
         };
-        if let Err(e) = store::commit(&out, &mods_dir, &key) {
-            let _ = fs::remove_dir_all(&out);
-            return Err(e);
-        }
+        store::commit(&out.0, &mods_dir, &key)?;
         let old_archive = c.get(&key).and_then(|m| m.archive.clone());
-        let archive_s = archive.display().to_string();
+        let archive = archive.display().to_string();
         c.insert(
             key.clone(),
             StoredMod {
@@ -301,37 +330,61 @@ impl<H: Hooks> Engine<H> {
                 author: inc.author,
                 summary: inc.summary,
                 page: inc.page,
-                archive: Some(archive_s.clone()),
+                archive: Some(archive.clone()),
                 fomod: choices,
                 installed_at: now(),
+                slot: inc.slot,
             },
         );
         store::save(&self.data_dir, &c)?;
-        if let Some(a) = old_archive.filter(|a| *a != archive_s && Path::new(a).starts_with(mods_dir.join(store::DOWNLOADS)) && !c.values().any(|m| m.archive.as_deref() == Some(a.as_str()))) {
+        if let Some(a) = old_archive.filter(|a| *a != archive && Path::new(a).starts_with(mods_dir.join(store::DOWNLOADS)) && !c.values().any(|m| m.archive.as_deref() == Some(a.as_str()))) {
             let _ = fs::remove_file(a);
         }
-        match old.as_ref().and_then(|k| p.mods().iter().position(|m| &m.key == k)) {
-            Some(i) => p.mods_mut()[i].key = key.clone(),
-            None => p.mods_mut().push(ModEntry { key: key.clone(), enabled: true }),
-        }
-        self.game.added(&mut p, &mods_dir.join(&key));
-        self.save_profile(&mut p)?;
-        {
-            let mut latest = guard(&self.latest);
-            latest.remove(&key);
-            if let Some(o) = &old {
-                latest.remove(o);
-            }
-        }
-        self.apply_if_active(&p)?;
-        if old.as_ref().is_some_and(|o| *o != key) {
-            self.collect_unused(&env)?;
-        }
+        self.use_mod(p, old.as_deref(), &key);
         Ok(key)
     }
 
-    /// Downloads a Nexus file into the kept downloads, unless it is there already, and installs it.
-    fn fetch_and_install(&self, app: &Core, id: &str, url: &str, inc: Incoming, label: &str, progress: ProgressFn) -> Res<String> {
+    /// Names an installed mod in the profile, in place of `old`.
+    pub(super) fn use_mod(&self, p: &mut H::Profile, old: Option<&str>, key: &str) {
+        match old.and_then(|k| p.mods().iter().position(|m| m.key == k)) {
+            Some(i) => p.mods_mut()[i].key = key.to_string(),
+            None => p.mods_mut().push(ModEntry { key: key.to_string(), enabled: true }),
+        }
+        self.game.added(p, &self.env().loc().mods_dir().join(key));
+        let mut latest = guard(&self.latest);
+        latest.remove(key);
+        if let Some(o) = old {
+            latest.remove(o);
+        }
+    }
+
+    /// Installs an archive as a mod of the profile, in place of the mod it replaces. Returns the
+    /// mod's key.
+    fn install_archive(&self, id: &str, archive: &Path, mut inc: Incoming, ask: Ask) -> Res<String> {
+        let staged = self.unpack(archive)?;
+        let p = self.load_profile(id)?;
+        let c = store::load(&self.data_dir);
+        inc.replaces = replaced_key(&c, p.mods(), &inc);
+        let member = self.pack_member(&p, &c, &mut inc);
+        if inc.initial.is_none() {
+            inc.initial = inc.replaces.as_ref().and_then(|k| c.get(k)).and_then(|m| m.fomod.clone());
+        }
+        let prepared = self.prepare(archive, staged, inc, || Ok(self.game.fomod_context(self, &self.env(), &p)), ask)?;
+
+        let _ops = self.lock_ops();
+        let mut p = self.load_profile(id)?;
+        let key = self.place_mod(&mut p, prepared)?;
+        if let Some(m) = member {
+            self.settle_member(&mut p, &key, m);
+        }
+        self.save_profile(&mut p)?;
+        self.apply_if_active(&p)?;
+        self.collect_unused(&self.env())?;
+        Ok(key)
+    }
+
+    /// Downloads a Nexus file into the kept downloads, unless it is there already.
+    pub(super) fn download(&self, url: &str, inc: &Incoming, label: &str, progress: ProgressFn) -> Res<PathBuf> {
         let (mod_id, file_id) = nexus_ids(inc.fetch.as_ref().ok_or("No Nexus Mods file given")?)?;
         let path = store::download_path(&self.env().loc().mods_dir(), mod_id, file_id, inc.archive_name.as_deref().unwrap_or("download"));
         if !path.is_file() {
@@ -339,6 +392,11 @@ impl<H: Hooks> Engine<H> {
             crate::net::download(url, &part, |done, total| progress(label, "download", done, total))?;
             fs::rename(&part, &path).ctx(|| format!("Could not keep the download at {}", path.display()))?;
         }
+        Ok(path)
+    }
+
+    fn fetch_and_install(&self, app: &Core, id: &str, url: &str, inc: Incoming, label: &str, progress: ProgressFn) -> Res<String> {
+        let path = self.download(url, &inc, label, progress)?;
         progress(label, "install", 0, None);
         self.install_archive(id, &path, inc, &|name, inst, ctx, init| self.ask(app, name, inst, ctx, init))
     }
@@ -385,19 +443,7 @@ impl<H: Hooks> Engine<H> {
     pub(super) fn install_again(&self, app: &Core, id: &str, key: &str) -> Res<InstallResult> {
         let m = store::load(&self.data_dir).get(key).cloned().ok_or_else(|| format!("Strata did not install {key}."))?;
         let archive = m.archive.clone().map(PathBuf::from).filter(|a| a.is_file()).ok_or_else(|| format!("The archive {} came from is gone. Install it again from its source.", m.name))?;
-        let inc = Incoming {
-            name: m.name,
-            version: m.version,
-            fetch: m.fetch,
-            file_name: m.file_name,
-            category: m.category,
-            author: m.author,
-            summary: m.summary,
-            page: m.page,
-            replaces: Some(key.to_string()),
-            initial: m.fomod,
-            ..Default::default()
-        };
+        let inc = Incoming { replaces: Some(key.to_string()), ..m.into() };
         self.install_archive(id, &archive, inc, &|name, inst, ctx, init| self.ask(app, name, inst, ctx, init))?;
         self.result(id)
     }
@@ -466,5 +512,10 @@ impl<H: Hooks> Engine<H> {
     /// Installs `archive` as a mod called `name`, answering its installer with `ask`.
     pub fn install_test(&self, id: &str, archive: &Path, name: &str, ask: Ask) -> Res<String> {
         self.install_archive(id, archive, Incoming { name: name.into(), ..Default::default() }, ask)
+    }
+    /// Installs `archive` as the file `file` of a Nexus mod, given as (name, category, mod id, file id).
+    pub fn install_nexus_test(&self, id: &str, archive: &Path, (name, category, mod_id, file_id): (&str, &str, u64, u64), ask: Ask) -> Res<String> {
+        let fetch = Some(ModRef::new(NEXUS, &mod_id.to_string(), Some(file_id.to_string())));
+        self.install_archive(id, archive, Incoming { name: name.into(), version: "1.0".into(), fetch, file_name: Some(name.into()), category: Some(category.into()), ..Default::default() }, ask)
     }
 }

@@ -60,6 +60,8 @@ game folder in *Settings*.
 - **Profiles** start from the game's own plugins, in the order its `plugins.txt` has them (or, for
   a game never started, with its DLC on), or copy another profile's mods and load order.
   Switching profiles puts the new one in the game folder.
+- **[Modpacks](modpacks.md)** carry the profile's Nexus Mods files in order, its plugin load order and the
+  choices made in installers.
 
 *Settings* also turns Nexus Mods off for the game. Nexus Mods needs your API key in
 *Settings → Nexus Mods* for any download.

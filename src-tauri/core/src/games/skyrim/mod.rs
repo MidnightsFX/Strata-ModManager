@@ -13,15 +13,18 @@ mod loadorder;
 pub mod loot;
 mod plugin;
 #[cfg(test)]
+mod pack_tests;
+#[cfg(test)]
 mod real_tests;
 
 use crate::common::config::ConfigOps;
-use crate::common::deploy::DeployOps;
+use crate::common::deploy::{DeployOps, Pack};
 use crate::common::game::{Detected, Game, GameDef, LaunchRequest, Launched, NexusGame, SourceDef};
 use crate::common::mods::{InstallResult, Issue, ModRef, ModsOps, Scan};
 use crate::common::order::{LoadOrder, SortResult};
 use crate::common::profiles::NewProfile;
 use crate::context::{Core, States};
+use crate::modpack::ModpackOps;
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::util::Res;
 use commands::{state, Editions};
@@ -56,8 +59,12 @@ impl Edition {
     }
 }
 
-pub static DEF_LE: GameDef = GameDef { id: "skyrim", name: "Skyrim", community: None, packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "skyrim", id: 110 })] };
-pub static DEF_SE: GameDef = GameDef { id: "skyrimse", name: "Skyrim Special Edition", community: None, packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "skyrimspecialedition", id: 1704 })] };
+pub static DEF_LE: GameDef = GameDef { id: "skyrim", name: "Skyrim", community: Some("skyrim"), packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "skyrim", id: 110 })] };
+pub static DEF_SE: GameDef = GameDef { id: "skyrimse", name: "Skyrim Special Edition", community: Some("skyrim-special-edition"), packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "skyrimspecialedition", id: 1704 })] };
+
+const PLUGINS: Option<(&str, &str)> = Some(("profile/plugins.txt", "the plugin load order"));
+pub static PACKS_LE: Pack<commands::Hooks> = Pack { def: &DEF_LE, state: |app| state(app, Edition::Le), list: PLUGINS };
+pub static PACKS_SE: Pack<commands::Hooks> = Pack { def: &DEF_SE, state: |app| state(app, Edition::Se), list: PLUGINS };
 
 pub struct Skyrim(pub Edition);
 
@@ -119,6 +126,13 @@ impl Game for Skyrim {
 
     fn deploy<'a>(&self, app: &'a Core) -> Option<&'a dyn DeployOps> {
         Some(state(app, self.0))
+    }
+
+    fn modpacks(&self) -> Option<&dyn ModpackOps> {
+        Some(match self.0 {
+            Edition::Le => &PACKS_LE,
+            Edition::Se => &PACKS_SE,
+        })
     }
 
     fn sources_off(&self, app: &Core) -> Vec<String> {

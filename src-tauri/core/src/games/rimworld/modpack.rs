@@ -168,7 +168,7 @@ impl PackGame for RimWorld {
     type State = AppState;
     type Fetched = ();
 
-    fn state(app: &Core) -> &AppState {
+    fn state<'a>(&self, app: &'a Core) -> &'a AppState {
         app.state::<AppState>()
     }
 

@@ -74,7 +74,8 @@ pub struct PackMod {
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Where content that is not a mod goes, such as Minecraft's `resourcepacks`.
+    /// Where content that is not a mod goes, such as Minecraft's `resourcepacks`. On a Nexus mod,
+    /// which of its page's files it is, when a profile can use several.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,6 +98,14 @@ pub enum Kind {
     Official,
 }
 
+/// The key of a file from the Nexus page `id`.
+pub fn nexus_key(id: &str, slot: Option<&str>) -> String {
+    match slot {
+        Some(slot) => format!("{NEXUS}:{id}:{slot}"),
+        None => format!("{NEXUS}:{id}"),
+    }
+}
+
 impl PackMod {
     pub fn kind(&self) -> Kind {
         match self.source.as_str() {
@@ -114,6 +123,7 @@ impl PackMod {
         match self.kind() {
             Kind::Package => self.id.to_lowercase(),
             Kind::Official => format!("{OFFICIAL}:{}", self.id.to_lowercase()),
+            Kind::Nexus => nexus_key(&self.id, self.slot.as_deref()),
             _ => format!("{}:{}", self.source, self.id),
         }
     }

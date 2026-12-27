@@ -456,6 +456,10 @@ mod tests {
         assert_eq!(route(&both, "nxm://skyrimspecialedition/mods/1/files/2", None), Ok(Some("skyrimse".into())));
         assert_eq!(route(&both, "nxm://skyrim/mods/1/files/2", None), Ok(Some("skyrim".into())));
         assert_eq!(at("strata://modpack?server=https%3A%2F%2Fmods.example&community=lethal-company&owner=T&name=P"), Err("Strata does not follow modpacks for lethal-company.".into()));
+        let all = strata_core::games::all();
+        let defs: Vec<&GameDef> = all.iter().map(|g| g.def()).collect();
+        assert_eq!(route(&defs, "strata://modpack?server=https%3A%2F%2Fmods.example&community=skyrim-special-edition&owner=T&name=P", None), Ok(Some(GameId::from("skyrimse"))));
+        assert!(all.iter().all(|g| g.modpacks().is_some() == g.def().community.is_some()), "a link opens only in a game that can follow it");
         assert_eq!(route(&[&strata_core::games::rimworld::DEF], "strata://add-source?url=https%3A%2F%2Fmods.example&community=valheim", None), Err("No game in Strata takes mod sources.".into()));
     }
 

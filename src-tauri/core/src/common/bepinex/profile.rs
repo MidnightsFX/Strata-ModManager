@@ -1,7 +1,8 @@
-//! Profiles of a BepInEx game. A profile is a folder that is a complete BepInEx install
+//! Profiles of a game. A profile is a folder that is a complete install of the mod loader
 //! (`BepInEx/`, `winhttp.dll`, ...) plus `profile.json`, which lists the mods the app installed.
 
 use super::game::LaunchOptions;
+use super::loader::ModLoader;
 use crate::common::mods::{ModRef, NEXUS};
 use crate::common::profiles::{self as store, ProfileFile, ProfileHeader};
 use crate::util::{Ctx, Res};
@@ -23,7 +24,7 @@ pub struct NexusRef {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledMod {
-    /// "Owner-Name". The mod owns `BepInEx/<route>/<fullName>/` for each route it uses.
+    /// "Owner-Name". The mod owns `<loader>/<route>/<fullName>/` for each route it uses.
     pub full_name: String,
     pub version: String,
     /// "thunderstore", "hexium", a custom source's id, "nexus" or "local".
@@ -117,14 +118,14 @@ pub fn save(data: &Path, p: &mut Profile) -> Res<()> {
 }
 
 /// Makes an empty profile folder. The mod loader is installed separately.
-pub fn create(data: &Path, name: &str) -> Res<Profile> {
-    store::create(data, name, |_: &mut Profile, folder| fs::create_dir_all(folder.join("BepInEx")).ctx(|| "Could not create the profile folder".to_string()))
+pub fn create(l: &ModLoader, data: &Path, name: &str) -> Res<Profile> {
+    store::create(data, name, |_: &mut Profile, folder| fs::create_dir_all(folder.join(l.root)).ctx(|| "Could not create the profile folder".to_string()))
 }
 
 /// A new profile with a copy of `from`'s folder: its mods, their configs and launch options.
-pub fn duplicate(data: &Path, from: &str, name: &str) -> Res<Profile> {
+pub fn duplicate(l: &ModLoader, data: &Path, from: &str, name: &str) -> Res<Profile> {
     let src = load(data, from)?;
-    let mut p = create(data, name)?;
+    let mut p = create(l, data, name)?;
     let to = path(data, &p.header.id)?;
     let _ = fs::remove_dir_all(&to);
     crate::files::copy_tree(&path(data, from)?, &to)?;
@@ -138,17 +139,18 @@ pub fn duplicate(data: &Path, from: &str, name: &str) -> Res<Profile> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::loader::BEPINEX;
     use super::*;
 
     #[test]
     fn duplicate_copies_the_folder_and_mods() {
         let data = std::env::temp_dir().join(format!("strata-vprofiles-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
-        let mut a = create(&data, "Main Run").unwrap();
+        let mut a = create(&BEPINEX, &data, "Main Run").unwrap();
         a.mods.push(InstalledMod { full_name: "Owner-Mod".into(), version: "1.0.0".into(), source: "thunderstore".into(), enabled: true, ..Default::default() });
         save(&data, &mut a).unwrap();
         fs::write(path(&data, "main-run").unwrap().join("BepInEx").join("x.txt"), "x").unwrap();
-        let b = duplicate(&data, "main-run", "Copy").unwrap();
+        let b = duplicate(&BEPINEX, &data, "main-run", "Copy").unwrap();
         assert!(path(&data, &b.header.id).unwrap().join("BepInEx").join("x.txt").is_file());
         let b = load(&data, &b.header.id).unwrap();
         assert_eq!((b.header.name.as_str(), b.mods.len()), ("Copy", 1));

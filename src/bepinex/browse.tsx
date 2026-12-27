@@ -10,7 +10,7 @@ import { installedPackage, type Bep } from "./store";
 import { usePacks } from "../modpacks/follow";
 import { packageName } from "../format";
 import { compareVersions } from "../mods/store";
-import { isLoader, SOURCE_SHORT, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
+import { SOURCE_SHORT, type BrowseFilter, type Hit, type Query, type Sort } from "./api";
 import { InstalledChip, Markdown, ModIcon, RowAction } from "../components/parts";
 import { nexusBrowse } from "../mods/NexusBrowse";
 import { useAppearance } from "../appearance";
@@ -80,7 +80,7 @@ function CategoryPicker({ all, chosen, onChange }: { all: string[]; chosen: stri
 
 /** Browse for a BepInEx game: its package indexes, and Nexus Mods. */
 export function bepBrowseUi(bep: Bep): BrowseUi {
-  const { game, useGame, useMods, modpacks: follows } = bep;
+  const { game, useGame, useMods } = bep;
   const vh = bep.api;
   const nexus = nexusBrowse({
     game,
@@ -355,13 +355,13 @@ export function bepBrowseUi(bep: Bep): BrowseUi {
           </div>
         </div>
         <div className="actions">
-          {modpack && follows && (
+          {modpack && (
             <button className="btn primary" onClick={subscribe} title="Creates a profile that follows this modpack: its mods at the versions it names, its settings, and its updates">
               <Boxes size={14} /> Follow as a modpack
             </button>
           )}
           {!installed && (
-            <button className={`btn${modpack && follows ? "" : " primary"}`} onClick={install} title={modpack ? "Installs the modpack's mods into this profile once, without following its updates" : undefined}>
+            <button className={`btn${modpack ? "" : " primary"}`} onClick={install} title={modpack ? "Installs the modpack's mods into this profile once, without following its updates" : undefined}>
               <Download size={14} /> Install {ver.version}
             </button>
           )}
@@ -428,7 +428,7 @@ export function bepBrowseUi(bep: Bep): BrowseUi {
             {deps.map((dep) => {
               const n = dep.key;
               const have = installedPackage(mods.scan, n);
-              const loader = isLoader(n);
+              const loader = bep.isLoader(n);
               const ok = loader ? mods.scan?.loader?.present : have && compareVersions(have.version ?? "0", dep.version ?? "0") >= 0;
               return (
                 <div key={n} className="dep link" onClick={() => !loader && useBrowse.setState({ selected: { source, fullName: n } })}>

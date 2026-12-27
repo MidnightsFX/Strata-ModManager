@@ -1,12 +1,13 @@
 //! The plugin load order: a profile's list, the game's plugins.txt (and the original game's
 //! loadorder.txt), the problems a list has, and sorting masters ahead of the plugins that need them.
 
-use super::plugin::Header;
+use super::plugin::{is_plugin, Header};
 use super::Edition;
 use crate::common::mods::{Issue, IssueKind};
 use crate::common::order::SortResult;
 use crate::common::Severity;
 use crate::formats::cp1252;
+use crate::modpack::arrange;
 use crate::util::{Ctx, Res};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -163,6 +164,41 @@ pub fn add_new(list: &mut Vec<Entry>, names: &[String]) {
             list.push(Entry::new(n, true));
         }
     }
+}
+
+/// A load order as a modpack carries it: a plugin a line, with a `*` before the active ones.
+pub fn to_text(list: &[Entry]) -> String {
+    list.iter().map(|e| format!("{}{}\n", if e.active { "*" } else { "" }, e.name)).collect()
+}
+
+pub fn from_text(text: &str) -> Vec<Entry> {
+    let mut seen = HashSet::new();
+    text.lines()
+        .map(|l| l.trim())
+        .map(|l| l.strip_prefix('*').map_or(Entry::new(l, false), |n| Entry::new(n, true)))
+        .filter(|e| is_plugin(&e.name) && !e.name.contains(['/', '\\']) && seen.insert(key(&e.name)))
+        .collect()
+}
+
+/// Whether `list` has the plugins of `theirs` in the same order and state: those it has, or with
+/// `all`, every one of them.
+pub fn holds(list: &[Entry], theirs: &[Entry], all: bool) -> bool {
+    let shared = |of: &[Entry], with: &[Entry]| -> Vec<(String, bool)> {
+        let names: HashSet<String> = with.iter().map(|e| key(&e.name)).collect();
+        of.iter().map(|e| (key(&e.name), e.active)).filter(|(k, _)| names.contains(k)).collect()
+    };
+    let theirs_here = shared(theirs, list);
+    (!all || theirs_here.len() == theirs.len()) && shared(list, theirs) == theirs_here
+}
+
+/// `list` with the plugins of `theirs` in their order and state. A plugin whose mod is not there
+/// yet joins it too, and so has its place when the mod comes.
+pub fn take(list: &[Entry], theirs: &[Entry]) -> Vec<Entry> {
+    let keys = |l: &[Entry]| l.iter().map(|e| key(&e.name)).collect::<Vec<_>>();
+    let (r, l) = (keys(theirs), keys(list));
+    let all: HashSet<String> = r.iter().chain(&l).cloned().collect();
+    let order = arrange(&r, &l, true, &all, |k| LE_OFFICIAL.iter().any(|o| key(o) == k));
+    order.iter().filter_map(|k| theirs.iter().chain(list).find(|e| key(&e.name) == *k)).cloned().collect()
 }
 
 fn write_lines(path: &Path, preamble: &str, lines: &[String], ansi: bool) -> Res<()> {

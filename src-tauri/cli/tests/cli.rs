@@ -55,12 +55,12 @@ fn wrong_arguments_exit_with_2() {
 }
 
 #[test]
-fn games_lists_all_eight() {
+fn games_lists_them_all() {
     let root = data("games");
     let r = cli(&root.join("data"), &["--json", "games"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     let ids: Vec<String> = r.json().as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap().to_string()).collect();
-    for id in ["valheim", "vrising", "grounded2", "minecraft", "skyrimse", "skyrim", "rimworld", "conan"] {
+    for id in ["valheim", "vrising", "hades2", "grounded2", "minecraft", "skyrimse", "skyrim", "rimworld", "conan"] {
         assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
     }
     let _ = fs::remove_dir_all(root);

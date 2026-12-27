@@ -1,9 +1,10 @@
-use super::game::{self, doorstop_args, doorstop_major, LaunchMode, LaunchOptions, LaunchPlan, Env};
-use super::install::{self, is_loader, loader_present};
+use super::game::{self, LaunchMode, LaunchOptions, LaunchPlan, Env};
+use super::install;
 use super::profile::{self, InstalledMod, Profile};
 use super::scan::{self, Issue, IssueKind, Scan, Severity};
 use crate::common::game::{source_on, GameId, LaunchRequest, Launched, NexusGame};
 use super::settings::Settings;
+use super::loader::ModLoader;
 use super::local::{self, LocalKind};
 use super::import;
 use super::{deploy, logs, process, SourceStatus, BepState};
@@ -40,17 +41,17 @@ fn summaries(st: &BepState) -> Vec<ProfileSummary> {
     crate::common::profiles::summaries(&st.data_dir, &[])
 }
 
-/// The profile's BepInEx logs, current since the game or server last started with it.
+/// The profile's logs, current since the game or server last started with it.
 pub(crate) fn log_files(st: &BepState, p: &Profile) -> Res<Vec<LogFile>> {
     let since = p.header.last_launched.max(crate::common::server::last_start(&st.data_dir, &p.header.id));
-    Ok(logs::files(&profile_dir(st, &p.header.id)?, since.map(|t| t - 5)))
+    Ok(logs::files(st.def.loader, &profile_dir(st, &p.header.id)?, since.map(|t| t - 5)))
 }
 
 /// The scan plus what the indexes know (newer versions and deprecated packages) and what the
 /// logs say.
 pub fn scan_profile(st: &BepState, p: &Profile) -> Res<Scan> {
     let dir = profile_dir(st, &p.header.id)?;
-    let mut s = scan::scan(&dir, p);
+    let mut s = scan::scan(st.def.loader, &dir, p);
     let (logged, hidden) = trouble::issues(&st.data_dir, &log_files(st, p)?, &s.mods);
     s.issues.extend(logged);
     s.hidden = hidden;
@@ -69,12 +70,12 @@ pub fn scan_profile(st: &BepState, p: &Profile) -> Res<Scan> {
         }
     }
     if s.loader.as_ref().is_some_and(|l| l.managed) {
-        if let Some(m) = p.mods.iter().find(|m| is_loader(&m.full_name)) {
+        if let Some(m) = p.mods.iter().find(|m| st.def.loader.is_loader(&m.full_name)) {
             let newer = indexes.iter().find_map(|i| i.get(&m.full_name)).map(|pkg| &pkg.versions[0]).filter(|l| l.key > index::version_key(&m.version));
             if let Some(l) = newer {
                 s.issues.push(Issue {
                     version: Some(l.number.to_string()),
-                    ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(&m.full_name), format!("BepInEx {} is out.", l.number))
+                    ..Issue::new(Severity::Info, IssueKind::UpdateAvailable, Some(&m.full_name), format!("{} {} is out.", st.def.loader.name, l.number))
                 });
             }
         }
@@ -109,7 +110,7 @@ pub fn init(app: &Core, game: GameId) -> Res<Init> {
         let _ops = st.lock_ops();
         let mut all = profile::list(&st.data_dir);
         if all.is_empty() {
-            all.push(profile::create(&st.data_dir, "Default")?);
+            all.push(profile::create(st.def.loader, &st.data_dir, "Default")?);
         }
         all
     };
@@ -235,10 +236,10 @@ pub(crate) fn view(st: &BepState, p: Profile) -> Res<ProfileView> {
     Ok(ProfileView { profiles: summaries(st), profile: p })
 }
 
-/// The newest of the game's BepInExPack: from a loaded index, or else asked of Thunderstore
+/// The newest of the game's loader package: from a loaded index, or else asked of Thunderstore
 /// directly so a new profile works before the index has loaded.
 pub fn loader_item(st: &BepState) -> Res<PlanItem> {
-    let loader = st.def.loader;
+    let loader = st.def.pack;
     for idx in st.indexes() {
         if let Some(p) = idx.get(loader) {
             let v = &p.versions[0];
@@ -263,7 +264,7 @@ pub fn loader_item(st: &BepState) -> Res<PlanItem> {
     struct Pkg {
         latest: Latest,
     }
-    let (owner, name) = loader.split_once('-').ok_or("The BepInEx pack has no owner in its name.")?;
+    let (owner, name) = loader.split_once('-').ok_or("The mod loader's package has no owner in its name.")?;
     let p: Pkg = crate::net::get_json(&format!("https://thunderstore.io/api/experimental/package/{owner}/{name}/"))?;
     Ok(PlanItem {
         full_name: loader.into(),
@@ -277,13 +278,13 @@ pub fn loader_item(st: &BepState) -> Res<PlanItem> {
     })
 }
 
-/// A copy of `copy_of`, or else a new profile with BepInEx installed. A failed install shows
+/// A copy of `copy_of`, or else a new profile with the mod loader installed. A failed install shows
 /// on the new profile as a missing loader.
 pub fn create_profile(app: &Core, st: &BepState, req: &NewProfile) -> Res<String> {
     if let Some(from) = &req.copy_of {
-        return Ok(profile::duplicate(&st.data_dir, from, &req.name)?.header.id);
+        return Ok(profile::duplicate(st.def.loader, &st.data_dir, from, &req.name)?.header.id);
     }
-    let id = profile::create(&st.data_dir, &req.name)?.header.id;
+    let id = profile::create(st.def.loader, &st.data_dir, &req.name)?.header.id;
     install_items(app, st, &id, &[loader_item(st)?])?;
     Ok(id)
 }
@@ -310,13 +311,13 @@ pub(crate) fn mods_scan(st: &BepState, id: &str) -> Res<Scan> {
 }
 
 /// The files of an unmanaged entry (`local:<route>/<entry>`).
-fn local_files(dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
+fn local_files(l: &ModLoader, dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
     let rel = key.strip_prefix("local:").ok_or("Not a local mod")?;
     let (route, entry) = rel.split_once('/').ok_or("Not a local mod")?;
-    if !["plugins", "patchers"].contains(&route) || entry.contains(['/', '\\']) || entry.starts_with('.') {
+    if !l.mod_routes.contains(&route) || entry.contains(['/', '\\']) || entry.starts_with('.') {
         return Err("Not a local mod".into());
     }
-    let path = dir.join("BepInEx").join(route).join(entry);
+    let path = dir.join(l.root).join(route).join(entry);
     let files = if path.is_dir() { crate::files::walk(&path) } else { vec![path.clone()] };
     Ok((path, files))
 }
@@ -324,14 +325,14 @@ fn local_files(dir: &Path, key: &str) -> Res<(PathBuf, Vec<PathBuf>)> {
 pub(crate) fn mods_set_enabled(st: &BepState, id: &str, keys: &[String], enabled: bool) -> Res<Scan> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let mut p = profile::load(&st.data_dir, id)?;
     for key in keys {
         if key.starts_with("local:") {
-            let (_, files) = local_files(&dir, key)?;
+            let (_, files) = local_files(st.def.loader, &dir, key)?;
             install::set_files_enabled(&files, enabled)?;
         } else if let Some(m) = p.mods.iter_mut().find(|m| m.full_name.eq_ignore_ascii_case(key)) {
-            install::set_enabled(&dir, m, enabled)?;
+            install::set_enabled(st.def.loader, &dir, m, enabled)?;
             m.enabled = enabled;
         }
     }
@@ -342,17 +343,17 @@ pub(crate) fn mods_set_enabled(st: &BepState, id: &str, keys: &[String], enabled
 pub(crate) fn mods_remove(st: &BepState, id: &str, keys: &[String]) -> Res<Scan> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let mut p = profile::load(&st.data_dir, id)?;
     for key in keys {
         if key.starts_with("local:") {
-            let (path, _) = local_files(&dir, key)?;
+            let (path, _) = local_files(st.def.loader, &dir, key)?;
             crate::files::move_to_trash(&path, &dir.join(".trash"))?;
         } else if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(key)) {
-            if is_loader(&p.mods[i].full_name) {
-                return Err("BepInEx cannot be removed from a profile; use Launch vanilla to play without mods.".into());
+            if st.def.loader.is_loader(&p.mods[i].full_name) {
+                return Err(format!("{} cannot be removed from a profile; use Launch vanilla to play without mods.", st.def.loader.name));
             }
-            install::uninstall(&dir, &p.mods[i])?;
+            install::uninstall(st.def.loader, &dir, &p.mods[i])?;
             p.mods.remove(i);
         }
     }
@@ -363,7 +364,7 @@ pub(crate) fn mods_remove(st: &BepState, id: &str, keys: &[String]) -> Res<Scan>
 pub(crate) fn mods_plan(st: &BepState, id: &str, requests: &[Request]) -> Res<Plan> {
     let p = profile::load(&st.data_dir, id)?;
     let dir = profile_dir(st, id)?;
-    Ok(resolve::plan(&st.indexes(), &haves(&p), install::loader(loader_present(&dir)), requests))
+    Ok(resolve::plan(&st.indexes(), &haves(&p), st.def.loader.resolver((st.def.loader.present)(&dir)), requests))
 }
 
 pub(crate) fn mods_plan_updates(st: &BepState, id: &str, keys: Option<&[String]>) -> Res<Plan> {
@@ -379,7 +380,7 @@ pub(crate) fn mods_plan_updates(st: &BepState, id: &str, keys: Option<&[String]>
         .filter(|m| search::update_for(&indexes, &m.full_name, &have[&m.full_name.to_ascii_lowercase()]).is_some())
         .map(|m| Request { source: m.source.clone(), full_name: m.full_name.clone(), version: None })
         .collect();
-    let mut plan = resolve::plan(&indexes, &have, install::loader(loader_present(&dir)), &requests);
+    let mut plan = resolve::plan(&indexes, &have, st.def.loader.resolver((st.def.loader.present)(&dir)), &requests);
     for it in plan.items.iter_mut().filter(|i| i.reason == Reason::Requested) {
         it.reason = Reason::Update;
     }
@@ -401,7 +402,7 @@ pub(crate) fn fetch_items(st: &BepState, items: &[PlanItem], progress: ProgressF
 pub fn install_into(st: &BepState, id: &str, items: &[PlanItem], progress: ProgressFn) -> Res<Vec<String>> {
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let fetched = fetch_items(st, items, progress)?;
     let mut p = profile::load(&st.data_dir, id)?;
     let errors = install_fetched(st, &dir, &mut p, items, fetched, progress)?;
@@ -425,10 +426,10 @@ pub(crate) fn install_fetched(st: &BepState, dir: &Path, p: &mut Profile, items:
         let mut was_enabled = true;
         if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(&it.full_name)) {
             was_enabled = p.mods[i].enabled;
-            install::uninstall(dir, &p.mods[i])?;
+            install::uninstall(st.def.loader, dir, &p.mods[i])?;
             p.mods.remove(i);
         }
-        let files = match install::install(&pkg, dir, &it.full_name) {
+        let files = match install::install(st.def.loader, &pkg, dir, &it.full_name) {
             Ok(f) => f,
             Err(e) => {
                 errors.push((it.full_name.clone(), e));
@@ -445,7 +446,7 @@ pub(crate) fn install_fetched(st: &BepState, dir: &Path, p: &mut Profile, items:
             ..Default::default()
         };
         if !was_enabled {
-            install::set_enabled(dir, &m, false)?;
+            install::set_enabled(st.def.loader, dir, &m, false)?;
         }
         p.mods.push(InstalledMod { enabled: was_enabled, ..m });
         profile::save(&st.data_dir, p)?;
@@ -481,10 +482,10 @@ pub fn local_readme(app: &Core, game: GameId, id: String, key: String, kind: Str
     let st = st(app, &game)?;
     let dir = profile_dir(st, &id)?;
     let folders: Vec<PathBuf> = if key.starts_with("local:") {
-        let (path, _) = local_files(&dir, &key)?;
+        let (path, _) = local_files(st.def.loader, &dir, &key)?;
         vec![path]
     } else {
-        install::owned_dirs(&dir, &key)
+        install::owned_dirs(st.def.loader, &dir, &key)
     };
     let want = if kind == "changelog" { "changelog.md" } else { "readme.md" };
     for f in folders.iter().filter(|f| f.is_dir()) {
@@ -522,17 +523,12 @@ fn launch_plan(st: &BepState, id: &str, vanilla: bool, own: Option<&LaunchOption
         opts.connect = Some(address);
         opts.password = password;
     }
-    let major = doorstop_major(&dir);
-    let doorstop = if vanilla {
-        doorstop_args(major, None)
-    } else {
-        if !loader_present(&dir) {
-            return Err("BepInEx is not installed in this profile. Install it on the Mods page first.".into());
-        }
-        doorstop_args(major, Some(&dir))
-    };
+    let loader = st.def.loader;
+    if !vanilla && !(loader.present)(&dir) {
+        return Err(loader.missing());
+    }
     let mode = opts.mode();
-    let plan = LaunchPlan::client(st.def, mode, env.steam_root.as_deref().map(Path::new), &game_dir, doorstop, opts.args())?;
+    let plan = LaunchPlan::client(st.def, mode, env.steam_root.as_deref().map(Path::new), &game_dir, (loader.args)(&dir, !vanilla), opts.args())?;
     Ok((plan, dir, game_dir, mode))
 }
 
@@ -545,7 +541,8 @@ pub fn get_profile(app: &Core, game: GameId, id: String) -> Res<Profile> {
 }
 
 pub(crate) fn launch(app: &Core, st: &BepState, id: &str, req: &LaunchRequest) -> Res<Launched> {
-    // The Mac game is a signed app bundle that refuses BepInEx's injected library, and Steam has
+    // Valheim's Mac game is a signed app bundle that refuses BepInEx's injected library, Hell2Modding
+    // is a Windows DLL, and Steam has
     // no `steam` program in its folder there to start it through.
     if cfg!(target_os = "macos") {
         return Err(format!("Strata can't launch {} on macOS yet. Start it from Steam.", st.def.name()));
@@ -569,8 +566,8 @@ pub(crate) fn launch(app: &Core, st: &BepState, id: &str, req: &LaunchRequest) -
         }
         let _ops = st.lock_ops();
         deploy::deploy(&st.data_dir, &dir, &game_dir, true, req.replace_foreign)?;
-        if deploy::game_has_own_bepinex(&game_dir) {
-            warnings.push(format!("The game folder has a BepInEx install of its own. It is not used when launching from here, but starting {name} from Steam loads it."));
+        if game_dir.join(st.def.loader.own).is_dir() {
+            warnings.push(format!("The game folder has a {} install of its own. It is not used when launching from here, but starting {name} from Steam loads it.", st.def.loader.name));
         }
     }
     let through_steam = (mode == LaunchMode::Steam).then(|| Watch::started(st.def.exe));
@@ -590,23 +587,22 @@ pub fn restore_vanilla(app: &Core, game: GameId) -> Res<Vec<String>> {
     deploy::restore(&st.data_dir)
 }
 
-fn bepinex_cfg(dir: &Path) -> PathBuf {
-    dir.join("BepInEx").join("config").join("BepInEx.cfg")
-}
-
-/// Whether BepInEx opens its console window with this profile (None: BepInEx has not written
-/// its settings yet).
+/// Whether the loader opens its console window with this profile (None: it has not written its
+/// settings yet).
 pub fn console(app: &Core, game: GameId, id: String) -> Res<Option<bool>> {
-    let dir = profile_dir(st(app, &game)?, &id)?;
-    let Ok(text) = fs::read_to_string(bepinex_cfg(&dir)) else { return Ok(None) };
-    Ok(ini::get(Dialect::Cfg, &text, "Logging.Console", "Enabled").map(|v| v.eq_ignore_ascii_case("true")))
+    let st = st(app, &game)?;
+    let (file, section, key) = st.def.loader.console;
+    let Ok(text) = fs::read_to_string(profile_dir(st, &id)?.join(st.def.loader.config_dir).join(file)) else { return Ok(None) };
+    Ok(ini::get(Dialect::Cfg, &text, section, key).map(|v| v.eq_ignore_ascii_case("true")))
 }
 
 pub fn set_console(app: &Core, game: GameId, id: String, on: bool) -> Res<()> {
-    let dir = profile_dir(st(app, &game)?, &id)?;
-    let path = bepinex_cfg(&dir);
-    let text = fs::read_to_string(&path).ctx(|| "BepInEx has not written its settings yet; start the game once first".to_string())?;
-    let new = ini::set(Dialect::Cfg, &text, &[("Logging.Console".into(), "Enabled".into(), on.to_string())]);
+    let st = st(app, &game)?;
+    let l = st.def.loader;
+    let (file, section, key) = l.console;
+    let path = profile_dir(st, &id)?.join(l.config_dir).join(file);
+    let text = fs::read_to_string(&path).ctx(|| format!("{} has not written its settings yet; start the game once first", l.name))?;
+    let new = ini::set(Dialect::Cfg, &text, &[(section.into(), key.into(), on.to_string())]);
     crate::util::write_atomic(&path, new.as_bytes())
 }
 
@@ -619,7 +615,8 @@ pub struct LocalFolder {
 }
 
 pub fn local_packages(app: &Core, game: GameId) -> Res<Vec<LocalFolder>> {
-    let folders = st(app, &game)?.settings().local_folders.clone();
+    let st = st(app, &game)?;
+    let folders = st.settings().local_folders.clone();
     Ok(folders
         .into_iter()
         .map(|f| {
@@ -627,7 +624,7 @@ pub fn local_packages(app: &Core, game: GameId) -> Res<Vec<LocalFolder>> {
             if !path.is_dir() {
                 return LocalFolder { folder: f, packages: vec![], error: Some("This folder does not exist.".into()) };
             }
-            LocalFolder { packages: local::find_packages(&path), folder: f, error: None }
+            LocalFolder { packages: local::find_packages(st.def.loader, &path), folder: f, error: None }
         })
         .collect())
 }
@@ -646,17 +643,17 @@ pub struct LocalRequest {
 
 /// Copies a linked package into the profile, replacing any earlier copy.
 fn install_linked(st: &BepState, dir: &Path, p: &mut Profile, req: &LocalRequest, enabled: bool) -> Res<()> {
-    let name = local::folder_name(&req.name);
+    let name = local::folder_name(st.def.loader, &req.name);
     if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(&name)) {
-        install::uninstall(dir, &p.mods[i])?;
+        install::uninstall(st.def.loader, dir, &p.mods[i])?;
         p.mods.remove(i);
     }
     let src = PathBuf::from(&req.path);
     match req.kind {
-        LocalKind::Dlls => local::install_dlls(&src, &req.dlls, dir, &name)?,
+        LocalKind::Dlls => local::install_dlls(st.def.loader, &src, &req.dlls, dir, &name)?,
         LocalKind::Folder | LocalKind::Zip => {
             let (staged, tmp) = local::stage(&st.data_dir, &src)?;
-            let r = local::install_package(&staged, dir, &name);
+            let r = local::install_package(st.def.loader, &staged, dir, &name);
             if let Some(t) = tmp {
                 let _ = fs::remove_dir_all(t);
             }
@@ -675,7 +672,7 @@ fn install_linked(st: &BepState, dir: &Path, p: &mut Profile, req: &LocalRequest
     };
     m.linked_stamp = local::stamp(&m);
     if !enabled {
-        install::set_enabled(dir, &m, false)?;
+        install::set_enabled(st.def.loader, dir, &m, false)?;
         m.enabled = false;
     }
     p.mods.push(m);
@@ -686,7 +683,7 @@ pub fn link_local(app: &Core, game: GameId, id: String, req: LocalRequest) -> Re
     let st = st(app, &game)?;
     let _ops = st.lock_ops();
     let dir = profile_dir(st, &id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let mut p = profile::load(&st.data_dir, &id)?;
     install_linked(st, &dir, &mut p, &req, true)?;
     profile::save(&st.data_dir, &mut p)?;
@@ -698,7 +695,7 @@ fn sync_links(st: &BepState, id: &str) -> Res<Vec<String>> {
     let dir = profile_dir(st, id)?;
     let mut p = profile::load(&st.data_dir, id)?;
     let stale: Vec<InstalledMod> = p.mods.iter().filter(|m| m.linked_path.is_some() && local::stamp(m).is_some_and(|s| Some(s) != m.linked_stamp)).cloned().collect();
-    if stale.is_empty() || process::profile_in_use(&dir) {
+    if stale.is_empty() || process::profile_in_use(st.def.loader, &dir) {
         return Ok(vec![]);
     }
     let _ops = st.lock_ops();
@@ -742,7 +739,7 @@ pub fn inspect_file(app: &Core, game: GameId, path: String) -> Res<local::Inspec
     let st = st(app, &game)?;
     let src = PathBuf::from(&path);
     let (staged, tmp) = local::stage(&st.data_dir, &src)?;
-    let i = local::inspect(&staged, &src);
+    let i = local::inspect(st.def.loader, &staged, &src);
     if let Some(t) = tmp {
         let _ = fs::remove_dir_all(t);
     }
@@ -754,17 +751,17 @@ pub fn install_file(app: &Core, game: GameId, id: String, path: String) -> Res<I
     let st = st(app, &game)?;
     let _ops = st.lock_ops();
     let dir = profile_dir(st, &id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let src = PathBuf::from(&path);
     let (staged, tmp) = local::stage(&st.data_dir, &src)?;
-    let info = local::inspect(&staged, &src);
+    let info = local::inspect(st.def.loader, &staged, &src);
     let mut p = profile::load(&st.data_dir, &id)?;
     let result = (|| -> Res<()> {
         if let Some(i) = p.mods.iter().position(|m| m.full_name.eq_ignore_ascii_case(&info.name)) {
-            install::uninstall(&dir, &p.mods[i])?;
+            install::uninstall(st.def.loader, &dir, &p.mods[i])?;
             p.mods.remove(i);
         }
-        let files = local::install_package(&staged, &dir, &info.name)?;
+        let files = local::install_package(st.def.loader, &staged, &dir, &info.name)?;
         p.mods.push(InstalledMod {
             full_name: info.name.clone(),
             version: info.version.clone().unwrap_or_else(|| "local".into()),
@@ -789,7 +786,7 @@ pub fn adopt(app: &Core, game: GameId, id: String, key: String) -> Res<Scan> {
     let st = st(app, &game)?;
     let _ops = st.lock_ops();
     let dir = profile_dir(st, &id)?;
-    let (path, _) = local_files(&dir, &key)?;
+    let (path, _) = local_files(st.def.loader, &dir, &key)?;
     if !path.is_dir() {
         return Err("Only a mod folder can be taken over.".into());
     }
@@ -884,7 +881,7 @@ pub fn import_many(st: &BepState, items: &[ImportItem], progress: &dyn Fn(usize,
         progress(i, &item.name);
         let _ops = st.lock_ops();
         let name = import::free_name(&st.data_dir, &item.name, &item.manager);
-        match import::import_folder(&st.data_dir, Path::new(&item.path), &name, &st.indexes()) {
+        match import::import_folder(st.def.loader, &st.data_dir, Path::new(&item.path), &name, &st.indexes()) {
             Ok(p) => report.imported.push(ImportedProfile { managed: p.mods.len(), id: p.header.id, name: p.header.name }),
             Err(e) => report.failed.push((name, e)),
         }
@@ -911,7 +908,7 @@ pub fn import_folder(app: &Core, game: GameId, path: String, name: String) -> Re
     ensure_indexes(st);
     let p = {
         let _ops = st.lock_ops();
-        import::import_folder(&st.data_dir, Path::new(&path), &name, &st.indexes())?
+        import::import_folder(st.def.loader, &st.data_dir, Path::new(&path), &name, &st.indexes())?
     };
     view(st, p)
 }
@@ -930,7 +927,7 @@ pub struct Imported {
 fn import_r2z_bytes(app: &Core, st: &BepState, bytes: &[u8], name: &str) -> Res<Imported> {
     let r2z = import::read_r2z(bytes)?;
     let name = if name.trim().is_empty() { r2z.r2x.profile_name.clone() } else { name.to_string() };
-    let p = profile::create(&st.data_dir, &name)?;
+    let p = profile::create(st.def.loader, &st.data_dir, &name)?;
     let dir = profile_dir(st, &p.header.id)?;
     let indexes = st.indexes();
     let requests: Vec<Request> = r2z
@@ -942,10 +939,10 @@ fn import_r2z_bytes(app: &Core, st: &BepState, bytes: &[u8], name: &str) -> Res<
             Request { source, full_name: m.name.clone(), version: Some(m.version.text()) }
         })
         .collect();
-    let plan = resolve::plan(&indexes, &HashMap::new(), install::loader(false), &requests);
+    let plan = resolve::plan(&indexes, &HashMap::new(), st.def.loader.resolver(false), &requests);
     let mut problems: Vec<String> = plan.missing.iter().map(|m| format!("{m}: not in any source")).collect();
     let mut items = plan.items;
-    if !items.iter().any(|i| is_loader(&i.full_name)) {
+    if !items.iter().any(|i| st.def.loader.is_loader(&i.full_name)) {
         items.insert(0, loader_item(st)?);
     }
     let emit = emitter(app);
@@ -954,14 +951,14 @@ fn import_r2z_bytes(app: &Core, st: &BepState, bytes: &[u8], name: &str) -> Res<
     let mut p = profile::load(&st.data_dir, &p.header.id)?;
     for m in r2z.r2x.mods.iter().filter(|m| !m.enabled) {
         if let Some(i) = p.mods.iter_mut().find(|x| x.full_name.eq_ignore_ascii_case(&m.name)) {
-            if !is_loader(&i.full_name) {
-                install::set_enabled(&dir, i, false)?;
+            if !st.def.loader.is_loader(&i.full_name) {
+                install::set_enabled(st.def.loader, &dir, i, false)?;
                 i.enabled = false;
             }
         }
     }
     profile::save(&st.data_dir, &mut p)?;
-    let configs = import::write_configs(&dir, &r2z.files)?;
+    let configs = import::write_configs(st.def.loader, &dir, &r2z.files)?;
     Ok(Imported { view: view(st, p)?, problems, configs })
 }
 
@@ -979,10 +976,10 @@ pub fn import_code(app: &Core, game: GameId, code: String, name: String) -> Res<
 pub fn export_r2z(app: &Core, game: GameId, id: String, path: String) -> Res<usize> {
     let st = st(app, &game)?;
     let p = profile::load(&st.data_dir, &id)?;
-    import::write_r2z(&p, &profile_dir(st, &id)?, Path::new(&path))
+    import::write_r2z(st.def.loader, &p, &profile_dir(st, &id)?, Path::new(&path))
 }
 
-/// How the server starts with a profile's BepInEx, and the log it writes.
+/// How the server starts with a profile's mods, and the log it writes.
 fn server_def(st: &BepState) -> Res<&'static super::ServerDef> {
     st.def.server.as_ref().ok_or_else(|| format!("{} has no dedicated server.", st.def.name()))
 }
@@ -992,10 +989,11 @@ pub(crate) fn server_plan(st: &BepState, id: &str, server_dir: &Path) -> Res<(La
     let p = profile::load(&st.data_dir, id)?;
     let dir = profile_dir(st, id)?;
     let (server_args, log) = (sd.args)(&p.server, &dir)?;
-    if !loader_present(&dir) {
-        return Err("BepInEx is not installed in this profile. Install it on the Mods page first.".into());
+    let loader = st.def.loader;
+    if !(loader.present)(&dir) {
+        return Err(loader.missing());
     }
-    let mut args = doorstop_args(doorstop_major(&dir), Some(&dir));
+    let mut args = (loader.args)(&dir, true);
     args.extend(server_args);
     let plan = LaunchPlan {
         program: server_dir.join(sd.exe),
@@ -1006,7 +1004,7 @@ pub(crate) fn server_plan(st: &BepState, id: &str, server_dir: &Path) -> Res<(La
     Ok((plan, log))
 }
 
-/// Copies in rebuilt linked mods and puts the profile's Doorstop files in the server folder.
+/// Copies in rebuilt linked mods and puts the profile's loader files in the server folder.
 pub(crate) fn server_prepare(st: &BepState, id: &str, server_dir: &Path, replace_foreign: bool) -> Res<()> {
     sync_links(st, id)?;
     let _ops = st.lock_ops();
@@ -1061,7 +1059,7 @@ pub(crate) struct NexusFile {
     file_id: u64,
 }
 
-fn nexus_game(st: &BepState) -> Res<NexusGame> {
+pub(crate) fn nexus_game(st: &BepState) -> Res<NexusGame> {
     st.def.game.nexus().ok_or_else(|| format!("{} has no mods on Nexus Mods.", st.def.name()))
 }
 
@@ -1082,14 +1080,14 @@ pub(crate) fn nexus_fetch(st: &BepState, mod_id: u64, file_id: u64, url: &str, p
     let d = nexus::details(ng.domain, ng.id, mod_id)?;
     let label = format!("Nexus-{}", d.info.name);
     let cached = packages::fetch(&st.data_dir, NEXUS, &mod_id.to_string(), &file_id.to_string(), url, |done, total| progress(&label, "download", done, total))?;
-    Ok(nexus_file(d, mod_id, file_id, cached))
+    Ok(nexus_file(st, d, mod_id, file_id, cached))
 }
 
-fn nexus_file(d: nexus::NexusDetails, mod_id: u64, file_id: u64, cached: PathBuf) -> NexusFile {
+fn nexus_file(st: &BepState, d: nexus::NexusDetails, mod_id: u64, file_id: u64, cached: PathBuf) -> NexusFile {
     let file = d.files.iter().find(|f| f.file_id == file_id).cloned();
     let original = file.as_ref().map(|f| PathBuf::from(&f.uri)).unwrap_or_default();
-    let info = local::inspect(&cached, &original);
-    let name = if info.thunderstore { info.name } else { local::folder_name(&d.info.name) };
+    let info = local::inspect(st.def.loader, &cached, &original);
+    let name = if info.thunderstore { info.name } else { local::folder_name(st.def.loader, &d.info.name) };
     let version = file.as_ref().map(|f| f.version.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| d.info.version.clone());
     NexusFile { cached, name, version, display_name: d.info.name, mod_id, file_id }
 }
@@ -1103,26 +1101,26 @@ pub(crate) fn install_downloaded(st: &BepState, id: &str, fetch: &ModRef, path: 
         packages::unpack_into(path, &cached)?;
     }
     let ng = nexus_game(st)?;
-    let fetched = nexus_file(nexus::details(ng.domain, ng.id, mod_id)?, mod_id, file_id, cached);
+    let fetched = nexus_file(st, nexus::details(ng.domain, ng.id, mod_id)?, mod_id, file_id, cached);
     let _ops = st.lock_ops();
     let dir = profile_dir(st, id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let mut p = profile::load(&st.data_dir, id)?;
-    nexus_install_into(&dir, &mut p, fetched)?;
+    nexus_install_into(st, &dir, &mut p, fetched)?;
     profile::save(&st.data_dir, &mut p)?;
     Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
 }
 
 /// Installs a downloaded Nexus file, replacing any other file of the same mod and keeping it
 /// on or off. The caller holds `lock_ops` and saves the profile.
-pub(crate) fn nexus_install_into(dir: &Path, p: &mut Profile, f: NexusFile) -> Res<()> {
+pub(crate) fn nexus_install_into(st: &BepState, dir: &Path, p: &mut Profile, f: NexusFile) -> Res<()> {
     let mut enabled = true;
     if let Some(i) = p.mods.iter().position(|m| m.nexus.as_ref().is_some_and(|n| n.mod_id == f.mod_id) || m.full_name.eq_ignore_ascii_case(&f.name)) {
         enabled = p.mods[i].enabled;
-        install::uninstall(dir, &p.mods[i])?;
+        install::uninstall(st.def.loader, dir, &p.mods[i])?;
         p.mods.remove(i);
     }
-    let files = local::install_package(&f.cached, dir, &f.name)?;
+    let files = local::install_package(st.def.loader, &f.cached, dir, &f.name)?;
     let m = InstalledMod {
         full_name: f.name,
         version: f.version,
@@ -1135,7 +1133,7 @@ pub(crate) fn nexus_install_into(dir: &Path, p: &mut Profile, f: NexusFile) -> R
         ..Default::default()
     };
     if !enabled {
-        install::set_enabled(dir, &m, false)?;
+        install::set_enabled(st.def.loader, dir, &m, false)?;
     }
     p.mods.push(InstalledMod { enabled, ..m });
     Ok(())
@@ -1160,9 +1158,9 @@ pub fn nexus_install(app: &Core, game: GameId, id: String, mod_id: u64, file_id:
     emit("", "done", 0, None);
     let _ops = st.lock_ops();
     let dir = profile_dir(st, &id)?;
-    process::ensure_profile_free(&dir)?;
+    process::ensure_profile_free(st.def.loader, &dir)?;
     let mut p = profile::load(&st.data_dir, &id)?;
-    nexus_install_into(&dir, &mut p, fetched)?;
+    nexus_install_into(st, &dir, &mut p, fetched)?;
     profile::save(&st.data_dir, &mut p)?;
     Ok(InstallResult { scan: scan_profile(st, &p)?, errors: vec![] })
 }
@@ -1178,7 +1176,7 @@ mod tests {
         let st = &BepState::new(&crate::games::valheim::BEP, &root);
         let mut s = st.settings().clone();
         s.disabled_sources = vec!["thunderstore".into(), "hexium".into()];
-        let starter = profile::create(&st.data_dir, "Default").unwrap();
+        let starter = profile::create(st.def.loader, &st.data_dir, "Default").unwrap();
         s.active_profile = Some(starter.header.id.clone());
         st.save_settings(s).unwrap();
         for manager in ["gale", "r2"] {

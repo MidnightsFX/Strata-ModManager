@@ -7,12 +7,13 @@ mod layout;
 mod real_tests;
 
 use crate::common::config::ConfigOps;
-use crate::common::deploy::{self, Common, DeployOps, Engine, Location, Plain, Start};
+use crate::common::deploy::{self, Common, DeployOps, Engine, Location, Pack, Plain, Start};
 use crate::common::game::{Detected, Game, GameDef, LaunchRequest, Launched, NexusGame, SourceDef};
 use crate::common::mods::{InstallResult, Issue, IssueKind, LoaderInfo, ModRef, ModRow, ModsOps, Scan, NEXUS};
 use crate::common::profiles::NewProfile;
 use crate::common::Severity;
 use crate::context::{Core, States};
+use crate::modpack::ModpackOps;
 use crate::sources::resolve::{Plan, PlanItem, Request};
 use crate::steam::library;
 use crate::util::{child_ci, Res};
@@ -22,7 +23,9 @@ use std::path::{Path, PathBuf};
 use crate::common::ops::OpsGuard;
 use ts_rs::TS;
 
-pub static DEF: GameDef = GameDef { id: "grounded2", name: "Grounded 2", community: None, packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "grounded2", id: 7996 })] };
+pub static DEF: GameDef = GameDef { id: "grounded2", name: "Grounded 2", community: Some("grounded-2"), packages: false, sources: &[SourceDef::Nexus(NexusGame { domain: "grounded2", id: 7996 })] };
+
+pub static PACKS: Pack<Hooks> = Pack { def: &DEF, state, list: None };
 
 const APP_ID: u32 = 2661300;
 const EXE: &str = "Grounded2.exe";
@@ -196,6 +199,10 @@ impl Game for Grounded2 {
 
     fn deploy<'a>(&self, app: &'a Core) -> Option<&'a dyn DeployOps> {
         Some(state(app))
+    }
+
+    fn modpacks(&self) -> Option<&dyn ModpackOps> {
+        Some(&PACKS)
     }
 
     fn sources_off(&self, app: &Core) -> Vec<String> {
