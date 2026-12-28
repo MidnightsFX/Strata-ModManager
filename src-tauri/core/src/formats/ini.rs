@@ -7,7 +7,7 @@
 //! told apart by its place: the second `Key` of a section is `Key#2`.
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,6 +301,29 @@ pub fn remove(d: Dialect, text: &str, keys: &[(String, String)]) -> String {
     out + &held
 }
 
+/// Only the given (section, key) settings, under their section headings, without comments and
+/// spacing; None when the text holds a line that is neither a setting in a section nor a comment, which
+/// this would lose.
+pub fn pick(d: Dialect, text: &str, keys: &HashSet<(String, String)>) -> Option<String> {
+    let mut out = String::new();
+    let mut heading = None;
+    for line in walk(d, text) {
+        match line.kind {
+            Kind::Section(name) => heading = Some(name),
+            Kind::Setting { section, .. } if section.is_empty() => return None,
+            Kind::Setting { section, key, eq, value } if keys.contains(&(section.clone(), key.clone())) => {
+                if let Some(name) = heading.take() {
+                    out.push_str(&format!("[{name}]\n"));
+                }
+                out.push_str(&format!("{}={value}\n", line.body[..eq].trim()));
+            }
+            Kind::Other => return None,
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +389,16 @@ mod tests {
         assert!(out.starts_with("## Settings file was created by plugin X v1.0\r\n## Plugin GUID: x\r\n\r\n[General]"), "{out}");
         assert_eq!(remove(Cfg, SAMPLE, &[]), SAMPLE);
         assert_eq!(remove(Cfg, "[A]\nb = 1\n# Default value: 2\nc = 3", &[k("A", "c")]), "[A]\nb = 1\n");
+    }
+
+    #[test]
+    fn pick_keeps_only_the_settings_named() {
+        let k = |l: &[(&str, &str)]| l.iter().map(|(s, k)| (s.to_string(), k.to_string())).collect::<HashSet<_>>();
+        assert_eq!(pick(Cfg, SAMPLE, &k(&[("General", "Range"), ("Logging.Console", "Empty")])).as_deref(), Some("[General]\nRange=12.5\n[Logging.Console]\nEmpty=\n"));
+        assert_eq!(pick(Cfg, SAMPLE, &k(&[("Logging.Console", "Enabled")])).as_deref(), Some("[Logging.Console]\nEnabled=false\n"));
+        assert_eq!(pick(Cfg, "\u{feff}[A]\nItem #2 = x\n", &k(&[("A", "Item #2")])).as_deref(), Some("[A]\nItem #2=x\n"));
+        assert_eq!(pick(Cfg, "[A]\nb = 1\nfree text\n", &k(&[])), None);
+        assert_eq!(pick(Cfg, "b = 1\n[A]\nc = 2\n", &k(&[])), None);
     }
 
     #[test]

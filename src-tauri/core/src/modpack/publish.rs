@@ -109,6 +109,17 @@ fn setting_edits(d: Dialect, before: Option<&str>, now: &str) -> Vec<SettingEdit
     out
 }
 
+/// The settings of a BepInEx `.cfg` that are not at the default it declares, as a file of only
+/// those; None when there are none. BepInEx keeps the settings of such a file and adds the others
+/// at their defaults. A setting with no declared default counts as changed: BepInEx writes one
+/// that way when no mod has asked for it yet, and some mods only do once a world loads. A file
+/// that is not in BepInEx's form comes back whole.
+pub fn changed_settings(text: &str) -> Option<String> {
+    let changed = setting_edits(Dialect::Cfg, None, text).into_iter().map(|e| (e.section, e.key)).collect();
+    let picked = ini::pick(Dialect::Cfg, text, &changed).unwrap_or_else(|| text.to_string());
+    (!picked.is_empty()).then_some(picked)
+}
+
 /// The definition to publish and how it differs from the one published last (`base`, whose
 /// settings files `base_text` reads by SHA-256). A settings file that differs only in what
 /// BepInEx rewrites (order, comments, line endings, number formatting, new settings at their

@@ -3,6 +3,7 @@
 //! new revision while keeping what the subscriber changed since the revision applied before.
 //! A game supplies its mods and how to get them through [`engine::PackGame`].
 
+pub mod code;
 pub mod engine;
 mod merge;
 mod ops;

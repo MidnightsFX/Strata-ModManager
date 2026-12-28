@@ -6,6 +6,10 @@ use super::{BEP, NEXUS_DOMAIN};
 use crate::common::bepinex::commands::{haves, install_into, loader_item, scan_profile};
 use crate::common::bepinex::loader::BEPINEX;
 use crate::common::bepinex::{game, import, profile, scan, BepState};
+use crate::formats::ini::{self, Dialect};
+use crate::modpack::code::Shared;
+use crate::modpack::engine::{self, Cx};
+use crate::modpack::{changed_settings, same_value, sha256_hex, ConfigRef};
 use crate::sources::index;
 use crate::sources::resolve::{self, Request};
 use std::path::PathBuf;
@@ -20,6 +24,56 @@ fn test_root() -> PathBuf {
 fn detect_valheim() {
     let env = game::detect(&BEP, &Default::default());
     println!("{env:#?}");
+}
+
+/// Shares every profile in `STRATA_TEST_DIR`, a copy of Strata's data folder, as a code with its
+/// changed settings.
+#[test]
+#[ignore]
+fn share_codes_of_real_profiles() {
+    let st = BepState::new(&BEP, &test_root());
+    let profiles = profile::list(&st.data_dir);
+    assert!(!profiles.is_empty(), "no profiles in {}", st.data_dir.display());
+    for p in profiles {
+        let mut snap = engine::snapshot(&super::game(), &Cx { app: None, st: &st }, &p.header.id, &[], &[], &[]).unwrap();
+        let (mut settings, mut kept) = (0, 0);
+        let mut config = Vec::new();
+        for f in std::mem::take(&mut snap.definition.config).iter().filter(|f| f.path.ends_with(".cfg")) {
+            let text = String::from_utf8(snap.blobs[&f.sha256].clone()).unwrap();
+            let changed = changed_settings(&text).unwrap_or_default();
+            let (all, some) = (ini::entries(Dialect::Cfg, &text), ini::entries(Dialect::Cfg, &changed));
+            for (k, e) in &all {
+                let value = some.get(k).map(|x| x.value.as_str()).or(e.default.as_deref());
+                assert!(value.is_some_and(|v| same_value(v, &e.value)), "{}: {k:?} would come out as {value:?}, not {:?}", f.path, e.value);
+            }
+            (settings, kept) = (settings + all.len(), kept + some.len());
+            if !changed.is_empty() {
+                let sha256 = sha256_hex(changed.as_bytes());
+                config.push(ConfigRef { path: f.path.clone(), sha256: sha256.clone(), size: changed.len() as u64 });
+                snap.blobs.insert(sha256, changed.into_bytes());
+            }
+        }
+        let mods = Shared { name: p.header.name.clone(), definition: snap.definition.clone(), blobs: Default::default() };
+        snap.definition.config = config;
+        snap.blobs.retain(|sha, _| snap.definition.config.iter().any(|f| f.sha256 == *sha));
+        let full = Shared { name: p.header.name.clone(), definition: snap.definition, blobs: snap.blobs };
+        let t = Instant::now();
+        let code = full.to_code().unwrap();
+        let back = Shared::from_code(&code).unwrap();
+        let took = t.elapsed();
+        engine::check_for(&super::game(), &back.definition).unwrap();
+        assert_eq!((&back.definition.config, &back.blobs, &back.definition.sources), (&full.definition.config, &full.blobs, &full.definition.sources));
+        let named = |s: &Shared| s.definition.mods.iter().map(|m| (m.key(), m.version.clone(), m.enabled, m.file.clone())).collect::<Vec<_>>();
+        assert_eq!(named(&back), named(&full));
+        println!(
+            "{}: {} mods in {} characters; with {kept} of {settings} settings {} characters, a file of {} bytes; written and read in {took:.1?}",
+            p.header.name,
+            full.definition.mods.len(),
+            mods.to_code().unwrap().len(),
+            code.len(),
+            full.to_file().unwrap().len()
+        );
+    }
 }
 
 #[test]

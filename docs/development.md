@@ -291,7 +291,8 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          and where each kind of mod's files go (layout.rs)
   games/*/modpack.rs     a game's side of modpacks, its PackGame; `common/bepinex` and
                          `common/deploy` each have one for all their games
-  modpack/               the modpack definition and the two formats Mod Host stores (wire.rs), the
+  modpack/               the modpack definition, the two formats Mod Host stores (wire.rs) and the
+                         share codes and .strata files that carry one without a server (code.rs), the
                          3-way merge (merge.rs), what a new revision changes (publish.rs), and the
                          engine that follows and publishes for any PackGame (engine.rs)
   sources/               where mods come from, each a ModSource (mod.rs): package listings
