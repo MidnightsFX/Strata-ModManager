@@ -7,6 +7,12 @@ import type { FileChange } from "./bindings/FileChange";
 import type { FileEdit } from "./bindings/FileEdit";
 import type { ModChange } from "./bindings/ModChange";
 import type { ModEdit } from "./bindings/ModEdit";
+import type { CodeFile } from "./bindings/CodeFile";
+import type { CodeFound } from "./bindings/CodeFound";
+import type { CodeFrom } from "./bindings/CodeFrom";
+import type { CodePreview } from "./bindings/CodePreview";
+import type { ShareOptions } from "./bindings/ShareOptions";
+import type { ShareRequest } from "./bindings/ShareRequest";
 import type { Origin } from "./bindings/Origin";
 import type { Pending } from "./bindings/Pending";
 import type { PackApplied } from "./bindings/PackApplied";
@@ -69,6 +75,12 @@ import type { UpdateProgress } from "./bindings/UpdateProgress";
 export type {
   AppUpdate,
   AuthorStatus,
+  CodeFile,
+  CodeFound,
+  CodeFrom,
+  CodePreview,
+  ShareOptions,
+  ShareRequest,
   FileChange,
   FileEdit,
   ModChange,
@@ -291,6 +303,13 @@ export const api = {
   packSetExclusions: (game: GameId, profile: string, excludeMods: string[], excludeFiles: string[], excludeSettings: SettingRef[]) =>
     invoke<void>("pack_set_exclusions", { game, profile, excludeMods, excludeFiles, excludeSettings }),
   packFollowInstead: (game: GameId, profile: string) => invoke<void>("pack_follow_instead", { game, profile }),
+  /** What a profile could put in a code, and what of it starts left out. */
+  codeOptions: (game: GameId, profile: string) => invoke<ShareOptions>("code_options", { game, profile }),
+  codeMake: (game: GameId, request: ShareRequest) => invoke<string>("code_make", { game, request }),
+  codeSave: (game: GameId, request: ShareRequest, path: string) => invoke<void>("code_save", { game, request, path }),
+  /** What importing the shared profile would bring; writes nothing. */
+  codeRead: (game: GameId, from: CodeFrom) => invoke<CodeFound>("code_read", { game, from }),
+  codeImport: (game: GameId, from: CodeFrom, name: string) => invoke<PackApplied>("code_import", { game, from, name }),
   configFiles: (game: GameId, profile: string) => invoke<ConfigList>("config_files", { game, profile }),
   configRead: (game: GameId, profile: string, path: string) => invoke<ConfigContent>("config_read", { game, profile, path }),
   /** Saves `changes` (section, key, value), or the whole `text`. */

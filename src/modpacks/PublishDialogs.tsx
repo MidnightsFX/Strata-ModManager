@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Check, FileText, ImageIcon, MoreHorizontal, Upload, X } from "lucide-react";
-import { api, errorText, type AuthorStatus, type FileEdit, type GameId, type ModEdit, type PackContents, type PackServer, type PublishRequest } from "../api";
+import { api, errorText, type AuthorStatus, type FileEdit, type GameId, type ModEdit, type PackContents, type PackServer, type PublishRequest, type SettingRef } from "../api";
 import type { ShareMod } from "../bindings/ShareMod";
 import { formatBytes } from "../format";
 import { useShell } from "../shell/store";
@@ -10,7 +10,7 @@ import { ModIcon } from "../components/parts";
 import { gameUi } from "../games/registry";
 import { switchProfile } from "../pages/Profiles";
 import { editCount, sameSetting, useAuthor } from "./publish";
-import { active, fileName, packTitle, plural, someOf } from "./follow";
+import { active, fileName, packOf, packTitle, plural, someOf } from "./follow";
 
 /** A settings file's path in the modpack, from the game's settings folder. */
 function shortPath(p: string): string {
@@ -210,25 +210,55 @@ function SignInDialog({ server, browser }: { server: string; browser: boolean })
   );
 }
 
+/** A settings file as a list's row names it. */
+export const fileTitle = (path: string): React.ReactNode => fileName(path)?.replace(/^./, (c) => c.toUpperCase()) ?? <span className="mono">{shortPath(path)}</span>;
+
+/** `list` with `key` added, or taken out if it was there. */
+export const flip = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key]);
+
+/** A profile's mods to share, all but the ones whose key is in `out`, and under `localTitle` the ones nobody else could get. */
+export function ModPicks({ mods, out, onOut, localTitle }: { mods: ShareMod[]; out: string[]; onOut: (keys: string[]) => void; localTitle: string }) {
+  const local = mods.filter((m) => m.unshareable);
+  return (
+    <>
+      <div className="plan-group">Mods</div>
+      {mods
+        .filter((m) => !m.unshareable)
+        .map((m) => (
+          <label key={m.key} className="plan-item check">
+            <input type="checkbox" checked={!out.includes(m.key)} onChange={() => onOut(flip(out, m.key))} />
+            <span className="grow">
+              {m.name} <span className="faint mono">{m.version}</span>
+            </span>
+            <NeededBy mod={m} />
+          </label>
+        ))}
+      {local.length > 0 && <ModNotes title={localTitle} mods={local} />}
+    </>
+  );
+}
+
+/** Single settings to share, all but the ones in `out`. */
+export function SettingPicks({ settings, out, onOut }: { settings: SettingRef[]; out: SettingRef[]; onOut: (refs: SettingRef[]) => void }) {
+  return settings.map((x) => {
+    const kept = out.some((y) => sameSetting(x, y));
+    return (
+      <label key={`${x.path}|${x.section}|${x.key}`} className="plan-item check">
+        <input type="checkbox" checked={!kept} onChange={() => onOut(kept ? out.filter((y) => !sameSetting(x, y)) : [...out, x])} />
+        <span className="grow">
+          <span className="faint">[{x.section}]</span> {x.key}
+        </span>
+        <span className="faint mono">{shortPath(x.path)}</span>
+      </label>
+    );
+  });
+}
+
 function ShareLists({ contents, mods, files, onMods, onFiles }: { contents: PackContents; mods: string[]; files: string[]; onMods: (v: string[]) => void; onFiles: (v: string[]) => void }) {
-  const flip = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key]);
-  const local = contents.mods.filter((m) => m.unshareable);
   return (
     <>
       <div className="plan-list">
-        <div className="plan-group">Mods</div>
-        {contents.mods
-          .filter((m) => !m.unshareable)
-          .map((m) => (
-            <label key={m.key} className="plan-item check">
-              <input type="checkbox" checked={!mods.includes(m.key)} onChange={() => onMods(flip(mods, m.key))} />
-              <span className="grow">
-                {m.name} <span className="faint mono">{m.version}</span>
-              </span>
-              <NeededBy mod={m} />
-            </label>
-          ))}
-        {local.length > 0 && <ModNotes title="Can't be in a modpack" mods={local} />}
+        <ModPicks mods={contents.mods} out={mods} onOut={onMods} localTitle="Can't be in a modpack" />
       </div>
       <div className="plan-list">
         <div className="plan-group">Settings files</div>
@@ -236,7 +266,7 @@ function ShareLists({ contents, mods, files, onMods, onFiles }: { contents: Pack
         {contents.files.map((f) => (
           <label key={f.path} className="plan-item check">
             <input type="checkbox" checked={!files.includes(f.path)} onChange={() => onFiles(flip(files, f.path))} />
-            <span className="grow">{fileName(f.path)?.replace(/^./, (c) => c.toUpperCase()) ?? <span className="mono">{shortPath(f.path)}</span>}</span>
+            <span className="grow">{fileTitle(f.path)}</span>
             <span className="faint">{formatBytes(f.size)}</span>
           </label>
         ))}
@@ -317,18 +347,7 @@ function ShareChooser({ status }: { status: AuthorStatus }) {
       {status.excludeSettings.length > 0 ? (
         <div className="plan-list">
           <div className="plan-group">Settings kept out</div>
-          {status.excludeSettings.map((x) => {
-            const out = settings.some((y) => sameSetting(x, y));
-            return (
-              <label key={`${x.path}|${x.section}|${x.key}`} className="plan-item check">
-                <input type="checkbox" checked={!out} onChange={() => setSettings(out ? settings.filter((y) => !sameSetting(x, y)) : [...settings, x])} />
-                <span className="grow">
-                  <span className="faint">[{x.section}]</span> {x.key}
-                </span>
-                <span className="faint mono">{shortPath(x.path)}</span>
-              </label>
-            );
-          })}
+          <SettingPicks settings={status.excludeSettings} out={settings} onOut={setSettings} />
         </div>
       ) : (
         <div className="faint">To keep a single setting private, use the button beside it on the Config page.</div>
@@ -451,7 +470,7 @@ function PublishDialog({ initial, onClose }: { initial: string; onClose: () => v
   const shell = useShell();
   const ui = gameUi(shell.game);
   const { profiles } = ui.profiles.useProfiles();
-  const free = profiles.filter((p) => !p.modpack);
+  const free = profiles.filter((p) => !packOf(p));
   const [id, setId] = useState(free.some((p) => p.id === initial) ? initial : (free[0]?.id ?? ""));
   const profile = profiles.find((p) => p.id === id);
   const [hosts, setHosts] = useState<PackServer[]>([]);

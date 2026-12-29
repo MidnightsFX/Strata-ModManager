@@ -8,6 +8,7 @@ pub mod engine;
 mod merge;
 mod ops;
 mod publish;
+pub mod share;
 mod wire;
 
 pub use merge::*;
@@ -208,6 +209,9 @@ pub enum Origin {
     /// A Thunderstore-style modpack package: its dependencies and its config files.
     #[serde(rename_all = "camelCase")]
     Package { source: String, full_name: String },
+    /// A profile someone shared as a code. `id` names Strata's copy of what the code held; there
+    /// is never a newer revision, only what could not be installed from this one.
+    Code { id: String, name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

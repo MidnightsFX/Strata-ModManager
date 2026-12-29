@@ -337,6 +337,35 @@ mod tests {
     }
 
     #[test]
+    fn a_code_carries_the_mods_and_their_order() {
+        use crate::modpack::code::Shared;
+        use crate::modpack::engine::Cx;
+        use crate::modpack::share;
+        let (root, st) = setup("code", "Win64");
+        let new = NewProfile { name: "Main".into(), copy_of: None, options: serde_json::Value::Null };
+        let id = st.create_profile(&new).unwrap();
+        for (name, n) in [("One", 1), ("Two", 2), ("Three", 3)] {
+            let path = root.join(format!("{name}.zip"));
+            zip(&path, &[(format!("{name}_P.pak").as_str(), b"pak".as_slice())]);
+            st.install_nexus_test(&id, &path, (name, "MAIN", n, n * 100), &never).unwrap();
+        }
+        let mut p = st.load_profile(&id).unwrap();
+        p.mods.swap(0, 2);
+        p.mods[1].enabled = false;
+        st.save_profile(&mut p).unwrap();
+
+        let cx = Cx { app: None, st: &st };
+        let options = share::options(&PACKS, &cx, &id).unwrap();
+        let code = share::share(&PACKS, &cx, &options.defaults(&id)).unwrap().to_code().unwrap();
+        let shared = Shared::from_code(&code).unwrap();
+        let (copy, out) = share::import(&PACKS, &cx, &shared, "Copy", &|_, _, _, _| {}).unwrap();
+        assert!(out.problems.is_empty() && out.pending.is_empty(), "{:?}", out.problems);
+        let list = |id: &str| st.load_profile(id).unwrap().mods.iter().map(|m| (m.key.clone(), m.enabled)).collect::<Vec<_>>();
+        assert_eq!((list(&copy).len(), list(&copy)), (3, list(&id)));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn the_xbox_apps_copy_keeps_its_program_in_wingrts() {
         let (root, st) = setup("xbox", "WinGRTS");
         let env = st.env();

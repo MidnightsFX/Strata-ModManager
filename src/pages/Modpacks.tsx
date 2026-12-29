@@ -5,7 +5,7 @@ import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
 import { Modal, prompt } from "../components/ui";
 import { gameUi } from "../games/registry";
-import { packLink, packTitle, plural, usePacks } from "../modpacks/follow";
+import { packLink, packOf, packTitle, plural, usePacks } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
 import { ModNotes } from "../modpacks/PublishDialogs";
 import { ModIcon } from "../components/parts";
@@ -101,7 +101,7 @@ export function ModpacksPage() {
   const ui = gameUi(useShell((s) => s.game));
   const { profiles, current } = ui.profiles.useProfiles();
   const setView = useShell((s) => s.setView);
-  const following = profiles.filter((p) => p.modpack);
+  const following = profiles.filter(packOf);
   const [servers, setServers] = useState<PackServer[] | null>(null);
   const [server, setServer] = useState("");
   const [text, setText] = useState("");

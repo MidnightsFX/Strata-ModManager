@@ -210,12 +210,10 @@ mod tests {
         assert!((L.present)(&dir));
         assert!(!dir.join("ReturnOfModding/LogOutput.log").exists() && !dir.join("ReturnOfModding/backup").exists());
 
-        let r2z = root.join("out.r2z");
-        assert_eq!(import::write_r2z(L, &p, &dir, &r2z).unwrap(), 2);
-        let back = import::read_r2z(&fs::read(&r2z).unwrap()).unwrap();
-        assert_eq!(back.files[0].0, "ReturnOfModding/config/Owner-Mod.cfg");
+        let config = "ReturnOfModding/config/Owner-Mod.cfg";
+        assert!(dir.join(config).is_file());
         let into = root.join("into");
-        assert_eq!(import::write_configs(L, &into, &[back.files[0].clone(), ("config/b.cfg".into(), vec![]), ("BepInEx/config/c.cfg".into(), vec![])]).unwrap(), 2);
+        assert_eq!(import::write_configs(L, &into, &[(config.into(), vec![]), ("config/b.cfg".into(), vec![]), ("BepInEx/config/c.cfg".into(), vec![])]).unwrap(), 2);
         assert!(into.join("ReturnOfModding/config/Owner-Mod.cfg").is_file() && into.join("ReturnOfModding/config/b.cfg").is_file());
         assert!(import::import_folder(L, &data, &root, "No", &[]).unwrap_err().contains("not a Hell2Modding profile"));
         fs::remove_dir_all(&root).unwrap();

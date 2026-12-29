@@ -71,11 +71,6 @@ pub async fn rimworld_set_profile_launch_args(app: AppHandle, id: String, args: 
 }
 
 #[tauri::command]
-pub async fn rimworld_export_profile_code(app: AppHandle, id: String) -> Res<String> {
-    on_core(app, move |app| rimworld::export_profile_code(app, id)).await
-}
-
-#[tauri::command]
 pub async fn rimworld_export_profile_file(app: AppHandle, id: String, path: String) -> Res<()> {
     on_core(app, move |app| rimworld::export_profile_file(app, id, path)).await
 }

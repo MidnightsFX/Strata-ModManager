@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { GameId, InstallResult, ProfileSummary, Scan } from "../api";
+import type { GameId, InstallResult, ProfileSummary, Scan, ShareRequest } from "../api";
 import type { Issue } from "../bindings/Issue";
 import type { ModRow } from "../bindings/ModRow";
 import type { Origin } from "../bindings/Origin";
+import type { ShareMod } from "../bindings/ShareMod";
 import type { NexusPage } from "../mods/NexusBrowse";
 
 export type { Issue, ModRow, Origin };
@@ -210,6 +211,15 @@ export interface Imported {
   configs: number;
 }
 
+/** What making an r2modman or Gale code would upload. */
+export interface R2CodePlan {
+  host: string;
+  mods: number;
+  files: number;
+  leftOut: ShareMod[];
+  onlyHexium: string[];
+}
+
 export interface LinkInfo {
   link: { game: string; modId: number; fileId: number; key?: string | null; expires?: number | null };
   modName: string;
@@ -248,6 +258,8 @@ export function bepApi(game: GameId) {
     importR2z: (path: string, name: string) => invoke<Imported>("bepinex_import_r2z", { game, path, name }),
     importCode: (code: string, name: string) => invoke<Imported>("bepinex_import_code", { game, code, name }),
     exportR2z: (id: string, path: string) => invoke<number>("bepinex_export_r2z", { game, id, path }),
+    r2CodePlan: (request: ShareRequest) => invoke<R2CodePlan>("bepinex_r2_code_plan", { game, request }),
+    makeR2Code: (request: ShareRequest) => invoke<string>("bepinex_make_r2_code", { game, request }),
     nexusSearch: (text: string, sort: string, offset: number, adult: boolean) => invoke<NexusPage>("nexus_search", { game, text, sort, offset, adult }),
     nexusOpenDownload: (modId: number, fileId: number) => invoke<void>("nexus_open_download", { game, modId, fileId }),
     nexusLinkInfo: (link: string) => invoke<LinkInfo>("bepinex_nexus_link_info", { game, link }),

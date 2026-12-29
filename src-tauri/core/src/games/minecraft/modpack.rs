@@ -379,6 +379,34 @@ mod tests {
     }
 
     #[test]
+    fn a_code_carries_the_version_and_keeps_what_could_not_be_downloaded_on_offer() {
+        use crate::modpack::code::Shared;
+        use crate::modpack::{engine, share};
+        let dir = std::env::temp_dir().join(format!("strata-mc-code-{}", std::process::id()));
+        let (st, id, _) = following(&dir);
+        let cx = Cx { app: None, st: &st };
+        let config = |id: &str| st.dir(id).unwrap().join("config/x.ini");
+        std::fs::create_dir_all(config(&id).parent().unwrap()).unwrap();
+        std::fs::write(config(&id), "[x]\nspeed=3\n").unwrap();
+        let options = share::options(&Minecraft, &cx, &id).unwrap();
+        assert_eq!(options.files.iter().map(|f| (f.path.as_str(), f.settings, f.on)).collect::<Vec<_>>(), [("config/x.ini", None, false)]);
+        let mut req = options.defaults(&id);
+        req.files.push("config/x.ini".into());
+        let shared = Shared::from_code(&share::share(&Minecraft, &cx, &req).unwrap().to_code().unwrap()).unwrap();
+        let seen = share::preview(&Minecraft, &cx, &shared).unwrap();
+        assert_eq!((seen.name.as_str(), seen.environment.as_str(), seen.mods[0].source.as_str()), ("P 2", "Minecraft 1.20.1 · Fabric", "Modrinth"));
+
+        let (copy, out) = share::import(&Minecraft, &cx, &shared, &seen.name, &|_, _, _, _| {}).unwrap();
+        assert_eq!(out.failed, HashSet::from(["modrinth:AAA".to_string()]), "{:?}", out.problems);
+        let p = load(&st, &copy).unwrap();
+        assert_eq!((p.setup.version.as_str(), p.setup.loader), ("1.20.1", Loader::Fabric));
+        assert_eq!(std::fs::read_to_string(config(&copy)).unwrap(), "[x]\nspeed=3\n");
+        let s = engine::status(&Minecraft, &cx, &copy, &p.header.modpack.unwrap());
+        assert_eq!((s.error, s.plan.files.len(), s.plan.mods.iter().map(|m| m.key.as_str()).collect::<Vec<_>>()), (None, 0, vec!["modrinth:AAA"]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn declining_the_new_minecraft_version_holds_the_revisions_installs() {
         use crate::modpack::{engine, ENVIRONMENT};
         let dir = std::env::temp_dir().join(format!("strata-mc-pack-{}", std::process::id()));

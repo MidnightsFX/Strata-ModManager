@@ -7,15 +7,17 @@ use super::settings::Settings;
 use super::loader::ModLoader;
 use super::local::{self, LocalKind};
 use super::import;
+use super::r2code::{self, R2Code, R2CodePlan};
 use super::{deploy, logs, process, SourceStatus, BepState};
 use crate::common::trouble::{self, LogFile, Watch};
 use crate::common::import::{ImportItem, ImportReport, ImportedProfile, OtherProfile};
 use crate::common::profiles::{NewProfile, ProfileSummary};
 use crate::context::{Core, Event};
 use crate::formats::ini::{self, Dialect};
+use crate::modpack::{PackSource, ShareRequest, RESERVED};
 use crate::common::mods::{emitter, InstallResult, InstalledBy, ModRef, ProgressFn, NEXUS};
 use crate::sources::nexus::NexusSource;
-use crate::sources::{self, index, markdown, nexus, packages, Acquire, FoundListing, ModSource, SourceLink};
+use crate::sources::{self, index, markdown, nexus, packages, Acquire, FoundListing, ModSource, SourceConfig, SourceLink};
 use crate::sources::resolve::{self, Plan, PlanItem, Reason, Request};
 use crate::sources::search::{self, Have, Page, Query};
 use crate::util::{now, Ctx, Res};
@@ -223,6 +225,20 @@ pub fn save_settings(app: &Core, game: GameId, settings: Settings) -> Res<Env> {
         load_indexes(app.clone(), st.def.game.id, false);
     }
     Ok(game::detect(st.def, &st.settings()))
+}
+
+/// Adds the custom mod sources someone's profile uses. Their mod lists are not loaded yet.
+pub fn add_sources(app: &Core, game: &GameId, sources: &[PackSource]) -> Res<()> {
+    let st = st(app, game)?;
+    let mut settings = st.settings().clone();
+    for s in sources {
+        let slug: String = s.name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
+        let base = if slug.is_empty() { "source" } else { &slug };
+        let taken = |id: &str| id == "local" || RESERVED.contains(&id) || settings.sources.iter().any(|x| x.id == id);
+        let id = std::iter::once(base.to_string()).chain((2..).map(|n| format!("{base}-{n}"))).find(|id| !taken(id)).unwrap();
+        settings.sources.push(SourceConfig { id, name: s.name.clone(), listing_url: s.listing_url.clone(), api_base: s.api_base.clone() });
+    }
+    st.save_settings(settings)
 }
 
 #[derive(Serialize)]
@@ -935,8 +951,8 @@ fn import_r2z_bytes(app: &Core, st: &BepState, bytes: &[u8], name: &str) -> Res<
         .mods
         .iter()
         .map(|m| {
-            let source = indexes.iter().find(|i| i.get(&m.name).is_some()).map(|i| i.source.id.clone()).unwrap_or_else(|| crate::sources::THUNDERSTORE.into());
-            Request { source, full_name: m.name.clone(), version: Some(m.version.text()) }
+            let version = m.version.text();
+            Request { source: r2code::source_of(&indexes, &m.name, &version), full_name: m.name.clone(), version: Some(version) }
         })
         .collect();
     let plan = resolve::plan(&indexes, &HashMap::new(), st.def.loader.resolver(false), &requests);
@@ -974,9 +990,21 @@ pub fn import_code(app: &Core, game: GameId, code: String, name: String) -> Res<
 }
 
 pub fn export_r2z(app: &Core, game: GameId, id: String, path: String) -> Res<usize> {
-    let st = st(app, &game)?;
-    let p = profile::load(&st.data_dir, &id)?;
-    import::write_r2z(st.def.loader, &p, &profile_dir(st, &id)?, Path::new(&path))
+    r2code::export(st(app, &game)?, &id, Path::new(&path))
+}
+
+fn r2_code(app: &Core, game: &GameId, req: &ShareRequest) -> Res<R2Code> {
+    let packs = app.games().get(game.as_str())?.modpacks().ok_or("This game has no modpacks.")?;
+    R2Code::new(st(app, game)?, req, packs.share(app, req)?)
+}
+
+/// What making an r2modman or Gale code would upload; uploads nothing.
+pub fn r2_code_plan(app: &Core, game: GameId, req: ShareRequest) -> Res<R2CodePlan> {
+    Ok(r2_code(app, &game, &req)?.plan())
+}
+
+pub fn make_r2_code(app: &Core, game: GameId, req: ShareRequest) -> Res<String> {
+    r2_code(app, &game, &req)?.upload()
 }
 
 /// How the server starts with a profile's mods, and the log it writes.

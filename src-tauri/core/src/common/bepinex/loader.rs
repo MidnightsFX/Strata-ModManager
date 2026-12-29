@@ -63,6 +63,15 @@ impl Mods {
             Mods::Lua => name == "main.lua",
         }
     }
+
+    /// What a settings file has before the id of the mod that made it: for DLLs the GUID in the
+    /// DLL, for Lua the mod's folder.
+    pub fn owner_line(self) -> &'static str {
+        match self {
+            Mods::Dlls => "## Plugin GUID:",
+            Mods::Lua => "## Settings file was created by plugin",
+        }
+    }
 }
 
 impl ModLoader {

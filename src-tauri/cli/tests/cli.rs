@@ -1,5 +1,6 @@
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -16,14 +17,23 @@ impl Run {
 }
 
 fn cli(data: &Path, args: &[&str]) -> Run {
-    let out = Command::new(env!("CARGO_BIN_EXE_strata-cli"))
+    cli_with(data, args, "")
+}
+
+fn cli_with(data: &Path, args: &[&str], stdin: &str) -> Run {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_strata-cli"))
         .arg("--data-dir")
         .arg(data)
         .args(args)
         .env_remove("STRATA_GAME")
-        .stdin(Stdio::null())
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    // A command that reads no stdin may have closed it.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    let out = child.wait_with_output().unwrap();
     Run { code: out.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&out.stdout).into(), stderr: String::from_utf8_lossy(&out.stderr).into() }
 }
 
@@ -103,6 +113,40 @@ fn profiles_round_trip() {
     assert_eq!(r.json()["saved"], false, "nothing to move in an empty list");
     let r = c(&["remove", "nothing"]);
     assert_eq!(r.code, 1, "{}", r.stderr);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_shared_profile_comes_back() {
+    let root = data("share");
+    let d = root.join("data");
+    let c = |args: &[&str]| cli(&d, &[&["-g", "conan"], args].concat());
+    assert_eq!(c(&["profile", "create", "Our server", "--use"]).code, 0);
+
+    let r = c(&["profile", "share"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let code = r.stdout.trim().to_string();
+    assert!(code.starts_with("STRATA1-"), "{code}");
+    assert_eq!(c(&["--json", "profile", "share", "--settings", "none"]).json()["code"], code.as_str(), "it has no settings");
+    let file = root.join("Our server.strata").display().to_string();
+    let r = c(&["profile", "share", "--out", &file]);
+    assert_eq!((r.code, r.stdout.as_str()), (0, ""), "{}", r.stderr);
+
+    let r = c(&["--json", "profile", "import", &code]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["name"], "Our server 2", "the code's name, which a profile has already");
+    let r = c(&["--json", "profile", "import", &file, "--name", "From the file"]);
+    assert_eq!(r.json()["name"], "From the file", "{}", r.stderr);
+    let r = cli_with(&d, &["-g", "conan", "--json", "profile", "import", "-", "--name", "Piped"], &format!("Join us: {code}\n"));
+    assert_eq!(r.json()["name"], "Piped", "{}", r.stderr);
+
+    let r = cli(&d, &["-g", "minecraft", "profile", "import", &code]);
+    assert_eq!(r.code, 1, "{}", r.stderr);
+    assert!(r.stderr.contains("is for Conan Exiles"), "{}", r.stderr);
+    assert_eq!(c(&["profile", "import", "nonsense"]).code, 2);
+    let r = c(&["profile", "import", &code[..code.len() - 6]]);
+    assert!(r.code == 1 && r.stderr.contains("incomplete"), "{}", r.stderr);
+    assert_eq!(c(&["--json", "profile", "list"]).json()["profiles"].as_array().unwrap().len(), 4, "nothing is left of the ones that failed");
     let _ = fs::remove_dir_all(root);
 }
 

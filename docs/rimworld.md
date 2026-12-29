@@ -30,7 +30,8 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   current profile. Start a new profile from it (an isolated one can take a copy of the save to
   play on), or replace the current profile's list with it (undoable, not saved until you save).
   *Open a save file…* reads a save from any folder.
-- **Sharing**: copy a profile as a short text code, export it to a file (`.json`, or a
+- **Sharing**: *Share…* in a profile's menu, or the share button on *Mods*, makes a text code or a `.strata` file, with the mods, their
+  order and, if you choose them, settings files. You can also export a profile to a file (`.json`, or a
   `ModsConfig.xml`-style `.xml`), or import from a code, a file, a RimSort/RimPy list, a save game
   (`.rws`), or a Steam Workshop collection.
 - **Workshop**: the Steam Workshop site inside the app, as a tab of *Browse*. On a mod's page, a

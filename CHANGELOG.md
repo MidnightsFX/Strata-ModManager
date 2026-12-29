@@ -1,3 +1,11 @@
+**0.10.0**
+- A profile of any game can be shared from the Mods or Profiles page as a text code or a file, without uploading it anywhere, and importing one first shows what it holds.
+- Shared profiles leave out settings that look like passwords or tokens unless you put them in.
+- Valheim, V Rising and Hades II profiles can be uploaded to Thunderstore for a code that r2modman and Gale can import, or to Hexium for Gale when a mod is only there.
+- Profiles exported for r2modman now include the mod loader, so the game starts with its mods there.
+- RimWorld's old profile codes can still be imported, but the new ones need this version of Strata.
+- strata-cli can share a profile and import every kind of code and file the window can.
+
 **0.9.0**
 - Adds Hades II: mods from Thunderstore with a separate set for each profile, Gale and r2modman imports, and problems read from the game's log.
 - Modpacks can now be followed and published for V Rising, Hades II, both Skyrim editions and Grounded 2.

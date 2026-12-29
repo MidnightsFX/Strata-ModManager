@@ -13,7 +13,7 @@ use super::profiles::{self, NewProfile};
 use super::trouble::LogFile;
 use crate::sources::curseforge::CURSEFORGE;
 use crate::sources::modrinth::MODRINTH;
-use crate::sources::ModSource;
+use crate::sources::{ModSource, HEXIUM, THUNDERSTORE};
 use crate::util::{read_json, write_json, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -89,6 +89,8 @@ pub fn source_name(id: &str) -> &str {
         NEXUS => "Nexus Mods",
         CURSEFORGE => "CurseForge",
         MODRINTH => "Modrinth",
+        THUNDERSTORE => "Thunderstore",
+        HEXIUM => "Hexium",
         other => other,
     }
 }

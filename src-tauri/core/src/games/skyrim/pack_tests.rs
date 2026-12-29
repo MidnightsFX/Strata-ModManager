@@ -7,8 +7,9 @@ use super::PACKS_SE;
 use crate::common::deploy::fomod::{FilesCtx, Installer, Selections};
 use crate::common::deploy::store;
 use crate::common::profiles::ProfileFile;
+use crate::modpack::code::Shared;
 use crate::modpack::engine::{self, Cx, Outcome, Remote};
-use crate::modpack::{store_blob, Definition, FileAction, ModAction, Origin, PackLink, PackMod, Plan};
+use crate::modpack::{share, store_blob, Definition, FileAction, ModAction, Origin, PackLink, PackMod, Plan};
 use crate::sources::modhost::PackRef;
 use crate::util::Res;
 use std::fs;
@@ -194,6 +195,41 @@ fn a_followed_profile_gets_the_authors_mods_order_choices_and_plugins() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// The author's profile as someone else reads it from its code.
+fn code(st: &SkyrimState, author: &str) -> Shared {
+    let options = share::options(&PACKS_SE, &cx(st), author).unwrap();
+    let shared = share::share(&PACKS_SE, &cx(st), &options.defaults(author)).unwrap();
+    Shared::from_code(&shared.to_code().unwrap()).unwrap()
+}
+
+#[test]
+fn a_code_carries_order_choices_and_plugins() {
+    let (root, st) = setup("code");
+    let a = archives(&root);
+    let author = new_profile(&st);
+    st.install_nexus_test(&author, &a.lib, ("Lib", "MAIN", 10, 100), &never).unwrap();
+    st.install_nexus_test(&author, &a.patch, ("Patch 1", "OPTIONAL", 10, 101), &never).unwrap();
+    st.install_nexus_test(&author, &a.choice, ("Choice", "MAIN", 20, 200), &pick(1)).unwrap();
+    st.install_test(&author, &a.own, "From disk", &never).unwrap();
+    set_plugins(&st, &author, |p| {
+        p.mods.swap(1, 2);
+        p.mods[0].enabled = false;
+        p.plugins.iter_mut().find(|e| e.name == "Patch.esp").unwrap().active = false;
+    });
+    let (theirs, order) = (mods(&st, &author), plugins(&st.load_profile(&author).unwrap()));
+    let shared = code(&st, &author);
+    let seen = share::preview(&PACKS_SE, &cx(&st), &shared).unwrap();
+    assert_eq!(seen.name, "Main 2");
+    assert_eq!(seen.mods.iter().map(|m| (m.name.as_str(), m.enabled, m.source.as_str())).collect::<Vec<_>>(), [("Lib", false, "Nexus Mods"), ("Choice", true, "Nexus Mods"), ("Patch 1", true, "Nexus Mods")]);
+
+    let (id, out) = share::import(&PACKS_SE, &cx(&st), &shared, &seen.name, &|_, _, _, _| {}).unwrap();
+    assert!(out.problems.is_empty() && out.pending.is_empty(), "{:?}", out.problems);
+    assert_eq!(mods(&st, &id), theirs[..3]);
+    assert_eq!(choice_bytes(&st, &id), choice_bytes(&st, &author));
+    assert_eq!(plugins(&st.load_profile(&id).unwrap()), order.into_iter().filter(|p| !p.ends_with("Own.esp")).collect::<Vec<_>>());
+    fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_mod_downloaded_by_hand_goes_where_the_modpack_has_it() {
     let (root, st) = setup("pack-pending");
@@ -204,20 +240,32 @@ fn a_mod_downloaded_by_hand_goes_where_the_modpack_has_it() {
     st.install_nexus_test(&author, &a.patch, ("Patch 1", "OPTIONAL", 10, 101), &never).unwrap();
     set_plugins(&st, &author, |p| p.mods[1].enabled = false);
     let remote = publish(&st, &author, "1");
+    let shared = code(&st, &author);
     // The subscriber has none of the author's files but the last.
     st.remove(&author, &store::load(&st.data_dir).iter().filter(|(_, m)| m.name != "Patch 1").map(|(k, _)| k.clone()).collect::<Vec<_>>()).unwrap();
 
-    let (id, out) = follow(&st, &remote);
+    waits_for_its_place(&st, &a, follow(&st, &remote), &remote);
+    fs::remove_dir_all(&root).unwrap();
+
+    let (root, st) = setup("code-pending");
+    let a = archives(&root);
+    st.install_nexus_test(&new_profile(&st), &a.patch, ("Patch 1", "OPTIONAL", 10, 101), &never).unwrap();
+    let imported = share::import(&PACKS_SE, &cx(&st), &shared, "Imported", &|_, _, _, _| {}).unwrap();
+    waits_for_its_place(&st, &a, imported, &Remote { revision: "1".into(), definition: shared.definition });
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A profile whose first two mods, one of them off, wait for the user to download them.
+fn waits_for_its_place(st: &SkyrimState, a: &Archives, (id, out): (String, Outcome), remote: &Remote) {
     assert_eq!(out.pending.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Lib", "Choice"], "{:?}", out.problems);
-    assert_eq!(mods(&st, &id), [on("Patch 1")]);
+    assert_eq!(mods(st, &id), [on("Patch 1")]);
 
     // By now the page has a newer main file, and lists this one as old.
     st.install_nexus_test(&id, &a.choice, ("Choice", "OLD_VERSION", 20, 200), &never).unwrap();
     st.install_nexus_test(&id, &a.lib, ("Lib", "OLD_VERSION", 10, 100), &never).unwrap();
-    assert_eq!(mods(&st, &id), [on("Lib"), ("Choice".into(), false), on("Patch 1")]);
+    assert_eq!(mods(st, &id), [on("Lib"), ("Choice".into(), false), on("Patch 1")]);
     let plugins = plugins(&st.load_profile(&id).unwrap());
     assert_eq!(plugins[..2], ["*Lib.esm", "*Choice.esp"], "{plugins:?}");
-    let none = plan(&st, &id, &remote);
+    let none = plan(st, &id, remote);
     assert!(none.mods.is_empty() && none.files.is_empty() && none.order.is_none(), "{none:?}");
-    fs::remove_dir_all(&root).unwrap();
 }

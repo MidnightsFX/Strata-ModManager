@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Share2,
   Sparkles,
   Undo2,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { choose, Dropdown, openContextMenu, SeverityIcon, type MenuItem } from "
 import { useShell } from "../shell/store";
 import { PackBar } from "../modpacks/PackUpdate";
 import { AuthorBar } from "../modpacks/PublishDialogs";
+import { share } from "../sharing/store";
 
 const NO_LOOK: RowLook = {};
 const NONE: string[] = [];
@@ -82,6 +84,7 @@ export function OrderedModsPage() {
   const noun = ui.noun ?? MODS;
   const s = store();
   const canBrowse = usePages(game).some((p) => p.id === "browse");
+  const profile = game.profiles.useProfiles().current;
   // The page is mounted afresh for each game, so this hook is always called, or never.
   const updates = game.workshop?.store((x) => x.workshopUpdates) ?? NONE;
   const ownLook = ui.useLook?.() ?? NO_LOOK;
@@ -214,6 +217,11 @@ export function OrderedModsPage() {
         <button className="btn ghost icon" title={game.workshop ? "Rescan mod folders and check the Workshop for updates (F5)" : "Rescan mod folders (F5)"} onClick={() => ui.rescan()}>
           <RefreshCw size={15} />
         </button>
+        {game.modpacks && profile && (
+          <button className="btn ghost icon" title="Share this profile" onClick={() => share(profile)}>
+            <Share2 size={15} />
+          </button>
+        )}
         {canBrowse && (
           <button className="btn" onClick={() => useShell.getState().setView("browse")}>
             <Download size={14} /> Get mods

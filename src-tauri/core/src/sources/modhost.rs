@@ -534,7 +534,7 @@ pub fn push(r: &PackRef, token: &str, base: Option<i64>, (d, format): (&Definiti
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -556,10 +556,10 @@ mod tests {
     }
 
     /// Each request's head and body.
-    type Requests = std::thread::JoinHandle<Vec<(String, Vec<u8>)>>;
+    pub type Requests = std::thread::JoinHandle<Vec<(String, Vec<u8>)>>;
 
     /// Answers one request per (status, body), in order.
-    fn serve(answers: Vec<(&'static str, String)>) -> (String, Requests) {
+    pub fn serve(answers: Vec<(&'static str, String)>) -> (String, Requests) {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let server = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());

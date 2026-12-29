@@ -36,6 +36,7 @@ runs them. The Steam install is found on its own; otherwise set the game folder 
   leaves a `winhttp.dll` and `doorstop_config.ini` of its own in the game's `VRising_Server`
   folder, which do nothing once the vanilla game folder is restored.
 
-A profile can follow or publish a [modpack](modpacks.md).
+A profile can follow or publish a [modpack](modpacks.md), and *Share…* in its menu makes a code for
+other Strata users, or for r2modman and Gale.
 
 Not yet: joining a server from the launch options (join from the game's server list instead).

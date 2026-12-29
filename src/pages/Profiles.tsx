@@ -1,21 +1,19 @@
 import { useState, type ReactNode } from "react";
 import { Toolbar } from "../components/Toolbar";
-import { Boxes, Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Boxes, Check, Download, Files, FolderOpen, MoreHorizontal, Pencil, Play, Plus, Share2, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, type ProfileSummary } from "../api";
 import type { JsonValue } from "../bindings/serde_json/JsonValue";
 import { timeAgo } from "../format";
 import { useShell } from "../shell/store";
 import { confirmAction, Dropdown, Modal, prompt } from "../components/ui";
 import { gameUi, type GameUi } from "../games/registry";
-import { launchWith } from "../modpacks/follow";
+import { launchWith, packOf } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
+import { importFrom, share } from "../sharing/store";
 
 const shell = () => useShell.getState();
 
 export type Options = { [key: string]: JsonValue };
-
-/** Opens a dialog on the Profiles page; `render` gets the function that closes it. */
-export type OpenDialog = (render: (close: () => void) => ReactNode) => void;
 
 /** Asks about unsaved changes to the page and the profile, then switches. */
 export async function switchProfile(ui: GameUi, id: string): Promise<boolean> {
@@ -30,7 +28,8 @@ export function ProfilesPage() {
   const p = ui.profiles;
   const { profiles, current, canLaunch } = p.useProfiles();
   const [dialog, setDialog] = useState<ReactNode>(null);
-  const open: OpenDialog = (render) => setDialog(render(() => setDialog(null)));
+  /** Opens a dialog; `render` gets the function that closes it. */
+  const open = (render: (close: () => void) => ReactNode) => setDialog(render(() => setDialog(null)));
 
   const rename = async (x: ProfileSummary) => {
     const name = await prompt("Rename profile", "Name", x.name);
@@ -67,8 +66,8 @@ export function ProfilesPage() {
         <h1>Profiles</h1>
         <span className="dim">{p.blurb}</span>
         <span className="grow" />
-        {p.Import && (
-          <button className="btn" onClick={() => open((close) => p.Import && <p.Import onClose={close} />)}>
+        {ui.modpacks && (
+          <button className="btn" onClick={() => importFrom({ text: "" })}>
             <Download size={14} /> Import
           </button>
         )}
@@ -100,11 +99,12 @@ export function ProfilesPage() {
                     items={[
                       { label: "Rename…", icon: <Pencil size={14} />, onClick: () => rename(x) },
                       { label: "Duplicate…", icon: <Files size={14} />, onClick: () => duplicate(x) },
+                      ...(ui.modpacks ? [{ label: "Share…", icon: <Share2 size={14} />, onClick: () => share(x.id) }] : []),
                       ...(p.LaunchOptions
                         ? [{ label: "Launch options…", icon: <SlidersHorizontal size={14} />, onClick: () => open((close) => p.LaunchOptions && <p.LaunchOptions profileId={x.id} onClose={close} />) }]
                         : []),
-                      ...(p.menu?.(x, open) ?? []),
-                      ...(ui.modpacks ? [{ label: "Publish as a modpack…", icon: <Boxes size={14} />, disabled: !!x.modpack, onClick: () => useAuthor.getState().setPublishing(x.id) }] : []),
+                      ...(p.menu?.(x) ?? []),
+                      ...(ui.modpacks ? [{ label: "Publish as a modpack…", icon: <Boxes size={14} />, disabled: !!packOf(x), onClick: () => useAuthor.getState().setPublishing(x.id) }] : []),
                       { label: "Open profile folder", icon: <FolderOpen size={14} />, onClick: () => api.openProfileFolder(ui.id, x.id) },
                       { separator: true },
                       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, disabled: profiles.length <= 1, onClick: () => remove(x) },
@@ -117,6 +117,7 @@ export function ProfilesPage() {
                       <Check size={11} /> In use
                     </span>
                   )}
+                  {x.modpack?.kind === "code" && <span className="chip">{x.modpack.name === x.name ? "From a code" : `From the code for ${x.modpack.name}`}</span>}
                   {p.chips?.(x)}
                 </div>
                 <div className="row">

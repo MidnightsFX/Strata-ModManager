@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { create } from "zustand";
-import { api, errorText, type Origin, type PackApplied, type PackSource, type PackStatus } from "../api";
+import { api, errorText, type Origin, type PackApplied, type PackSource, type PackStatus, type ProfileSummary } from "../api";
 import { packageName } from "../format";
 import { useShell } from "../shell/store";
 import { choose, confirmAction, prompt } from "../components/ui";
@@ -38,8 +38,12 @@ const game = () => gameUi(useShell.getState().game);
 export const active = () => game().profiles.active();
 
 export function packTitle(o: Origin): string {
+  if (o.kind === "code") return o.name;
   return (o.kind === "package" ? packageName(o.fullName) : o.name).replace(/_/g, " ");
 }
+
+/** The modpack a profile follows or publishes; one imported from a code has none. */
+export const packOf = (p: ProfileSummary) => (p.modpack?.kind === "code" ? null : p.modpack);
 
 export function changeCount(s: PackStatus | null): number {
   if (!s) return 0;
@@ -48,7 +52,7 @@ export function changeCount(s: PackStatus | null): number {
 }
 
 function hasUpdate(s: PackStatus | null): s is PackStatus & { latest: string } {
-  return !!s?.latest && s.latest !== s.applied && changeCount(s) > 0;
+  return !!s?.latest && s.origin.kind !== "code" && s.latest !== s.applied && changeCount(s) > 0;
 }
 
 /** What a file that a modpack carries for the profile itself is; undefined for a settings file. */
@@ -70,6 +74,23 @@ async function afterApply(ui: GameUi, r: PackApplied, quiet: boolean) {
   await ui.modpacks!.changed(r.profile);
   if (r.problems.length) shell().toast("error", `Some changes did not work and will be offered again: ${r.problems.join("; ")}`);
   if (!quiet) showPending(ui.id, r.profile, r.pending);
+}
+
+/** Shows a profile just made from a modpack or a code. */
+export async function showNew(ui: GameUi, r: PackApplied) {
+  await afterApply(ui, r, false);
+  await switchProfile(ui, r.profile);
+  shell().setView(ui.pages[0].id);
+}
+
+/** Asks to add the mod sources that `title` has mods from. */
+export function confirmSources(title: string, missing: PackSource[]): Promise<boolean> {
+  const names = missing.map((s) => `${s.name} (${s.api_base})`).join(", ");
+  return confirmAction(
+    `Add ${missing.length === 1 ? missing[0].name : plural(missing.length, "mod source")}?`,
+    `${title} has mods from ${names}. ${missing.length === 1 ? "It is" : "They are"} added to your mod sources.`,
+    missing.length === 1 ? "Add source" : "Add sources",
+  );
 }
 
 /** Starts the game the way every game does: first offers an update of the profile's modpack that is already known. */
@@ -114,7 +135,7 @@ export const usePacks = create<PackState>((set, get) => ({
   review: async () => {
     await get().check(false);
     if (get().status && changeCount(get().status) > 0) set({ reviewing: true });
-    else shell().toast("success", "The profile matches the modpack.");
+    else shell().toast("success", `The profile matches the ${get().status?.origin.kind === "code" ? "code" : "modpack"}.`);
   },
   closeReview: () => set({ reviewing: false }),
 
@@ -126,7 +147,8 @@ export const usePacks = create<PackState>((set, get) => ({
     // The update rewrites the profile, so a draft of it would overwrite the update when saved.
     const draft = shell().unsaved;
     if (draft && (quiet || !(await draft.ask()))) return false;
-    const r = await shell().run(`Updating ${packTitle(s.origin)}…`, () => api.packApply(ui.id, p.id, s.latest!, choices));
+    const code = s.origin.kind === "code";
+    const r = await shell().run(`${code ? "Importing" : "Updating"} ${packTitle(s.origin)}…`, () => api.packApply(ui.id, p.id, s.latest!, choices));
     set({ reviewing: false });
     if (!r) {
       await get().check(true);
@@ -136,7 +158,9 @@ export const usePacks = create<PackState>((set, get) => ({
     const env = s.plan.environment;
     const held = env?.choice && !choices.environment ? s.plan.mods.filter((m) => m.version && choices[m.id]).length : 0;
     if (held) shell().toast("success", `Version ${s.latest} of ${packTitle(s.origin)} is applied, except ${plural(held, "mod")} that ${held === 1 ? "waits" : "wait"} until you switch to ${env!.to}.`);
-    else if (changeCount(s) > 0) shell().toast("success", `Updated ${packTitle(s.origin)} to version ${s.latest}.`);
+    else if (code) {
+      if (!r.problems.length && !r.pending.length) shell().toast("success", `The rest of ${packTitle(s.origin)} is installed.`);
+    } else if (changeCount(s) > 0) shell().toast("success", `Updated ${packTitle(s.origin)} to version ${s.latest}.`);
     await afterApply(ui, r, quiet);
     await get().check(true);
     return true;
@@ -157,10 +181,11 @@ export const usePacks = create<PackState>((set, get) => ({
     const p = active();
     const s = get().status;
     if (!p || !s) return;
+    const code = s.origin.kind === "code";
     const ok = await confirmAction(
-      `Stop following ${packTitle(s.origin)}?`,
-      "The profile keeps its mods and settings but no longer gets the modpack's updates.",
-      "Stop following",
+      code ? "Leave out what is not installed?" : `Stop following ${packTitle(s.origin)}?`,
+      code ? `The profile stays as it is, and the rest of what the code for ${packTitle(s.origin)} has is no longer offered.` : "The profile keeps its mods and settings but no longer gets the modpack's updates.",
+      code ? "Leave out" : "Stop following",
       true,
     );
     if (!ok) return;
@@ -175,9 +200,7 @@ export const usePacks = create<PackState>((set, get) => ({
     const ui = game();
     const r = await shell().run(`Setting up ${name}…`, () => api.packSubscribe(ui.id, origin, name));
     if (!r) return;
-    await afterApply(ui, r, false);
-    await switchProfile(ui, r.profile);
-    shell().setView(ui.pages[0].id);
+    await showNew(ui, r);
     const title = packTitle(origin);
     const made = active()?.name ?? name;
     shell().toast("success", `${made === title ? "This profile" : made} follows ${title} now; its updates arrive here.`);
@@ -192,15 +215,7 @@ export const usePacks = create<PackState>((set, get) => ({
       return;
     }
     const missing = info.missingSources;
-    if (missing.length) {
-      const names = missing.map((s) => `${s.name} (${s.api_base})`).join(", ");
-      const ok = await confirmAction(
-        `Add ${missing.length === 1 ? missing[0].name : plural(missing.length, "mod source")}?`,
-        `${title} has mods from ${names}. ${missing.length === 1 ? "It is" : "They are"} added to your mod sources.`,
-        missing.length === 1 ? "Add source" : "Add sources",
-      );
-      if (!ok) return;
-    }
+    if (missing.length && !(await confirmSources(title, missing))) return;
     const already = info.following.length ? ` ${info.following.join(", ")} already follow${info.following.length === 1 ? "s" : ""} it.` : "";
     const intro = info.origin.kind === "modhost" ? createElement(PackHeader, { pack: info.summary }) : undefined;
     const name = await prompt(`Follow ${title}`, `A new profile gets the modpack's mods and settings, and its updates as they come out.${already} Name it:`, title, intro);

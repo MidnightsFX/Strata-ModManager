@@ -2,7 +2,7 @@
 
 `strata-cli` does from a terminal what Strata's window does for mods and profiles: search the
 game's mod sources, install and update mods with the mods they need, turn them on and off, and
-make, switch, export and import profiles. It works on Windows, Linux and macOS, for every game
+make, switch, share, export and import profiles. It works on Windows, Linux and macOS, for every game
 Strata manages, and it reads and writes the same data as the window, so the two can be used side
 by side.
 
@@ -58,7 +58,9 @@ strata-cli -g valheim -p "Modded run" install RandyKnapp-EpicLoot
 | `profile create <name>` | Makes a profile. `--copy-of <profile>` copies one; `--set key=value` passes a choice the game offers (`--set isolated=true` for RimWorld, `--set setup.version=1.21.1 --set setup.loader=fabric` for Minecraft); `--use` switches to it. |
 | `profile rename <profile> <name>`, `profile delete <profile>` | Delete moves the profile to Strata's trash; it refuses the profile in use and the last one. |
 | `profile use <profile>` | Switches to it, as the window's profile switch does (RimWorld, Conan and Skyrim write their mod lists for the game). |
-| `profile export [--out <file>]`, `profile import <from> [--name <name>]` | RimWorld: a share code, an exported file or a Workshop collection. Valheim, V Rising and Hades II: r2modman `.r2z` files, profile codes, and profile folders. |
+| `profile share [<profile>] [--settings changed\|none\|all] [--out <file>]` | Prints a code that holds the profile, or writes it to a `.strata` file. It has the settings you changed; `all` adds the files that do not say what their defaults are, whole, and `none` leaves settings out. Settings that look like a password or token always stay out. |
+| `profile import <from> [--name <name>]` | Makes a profile from a code or `.strata` file; `-` reads a code from stdin, for one too long to paste. Also RimWorld's exported files, saves, older codes and Workshop collections, and for Valheim, V Rising and Hades II r2modman and Gale codes, `.r2z` files and profile folders. |
+| `profile export [<profile>] [--out <file>]` | For other programs. RimWorld: a `.json` or `ModsConfig.xml`-style file, or without `--out` a code with only the mods. Valheim, V Rising and Hades II: an r2modman `.r2z` file. |
 | `auth status [--check]` | Which keys are saved; `--check` asks each site whether it still takes its key. |
 | `auth nexus\|curseforge\|modrinth\|steam [--clear]` | Saves a key, read from a hidden prompt or from stdin, never from the command line: `strata-cli auth curseforge < key.txt`. |
 | `source list`, `source enable <id>`, `source disable <id>` | The game's mod sources, as in Settings → Mod sources. |

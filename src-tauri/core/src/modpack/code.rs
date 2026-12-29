@@ -7,13 +7,15 @@
 use super::{sha256_hex, ConfigRef, Definition, Kind, PackMod, PackSource, MAX_FILE};
 use crate::sources::check_url;
 use crate::steam::source::item_page;
-use crate::util::Res;
+use crate::util::{Ctx, Res};
 use base64::alphabet::URL_SAFE;
 use base64::engine::{general_purpose::NO_PAD, GeneralPurpose};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::io::{Read, Write};
+use std::path::Path;
 
 const MAGIC: &str = "STRATA";
 const FORMAT: u32 = 1;
@@ -130,6 +132,12 @@ fn clean(name: &str) -> String {
 }
 
 impl Shared {
+    pub fn add_file(&mut self, path: String, text: String) {
+        let sha256 = sha256_hex(text.as_bytes());
+        self.definition.config.push(ConfigRef { path, sha256: sha256.clone(), size: text.len() as u64 });
+        self.blobs.insert(sha256, text.into_bytes());
+    }
+
     fn pack(&self) -> Res<Vec<u8>> {
         let d = &self.definition;
         let mut mods: Vec<(String, Vec<Entry>)> = Vec::new();
@@ -168,6 +176,11 @@ impl Shared {
         Ok(out)
     }
 
+    /// Whether `text` has a Strata code in it, of this format or a newer one.
+    pub fn is_code(text: &str) -> bool {
+        text.match_indices(MAGIC).any(|(at, _)| split_format(&text[at + MAGIC.len()..], '-').is_some())
+    }
+
     /// Reads the code in `text`, which may have other text around it and line breaks within it.
     /// What it holds is someone else's: `engine::check_for` says whether a game can apply it.
     pub fn from_code(text: &str) -> Res<Shared> {
@@ -187,6 +200,14 @@ impl Shared {
             }
         }
         Err(problem.unwrap_or_else(|| "There is no Strata profile code in that text.".into()))
+    }
+
+    pub fn open(path: &Path) -> Res<Shared> {
+        let size = fs::metadata(path).ctx(|| format!("Could not read {}", path.display()))?.len();
+        if size > MAX_UNPACKED {
+            return Err(format!("{} is too large to be a shared profile.", path.display()));
+        }
+        Self::from_file(&fs::read(path).ctx(|| format!("Could not read {}", path.display()))?)
     }
 
     /// Reads a `.strata` file, or a text file with a code in it.
@@ -249,9 +270,7 @@ fn unpack(bytes: &[u8]) -> Res<Shared> {
         if text.len() as u64 > MAX_FILE {
             return Err(format!("The profile code's {path} is too large."));
         }
-        let sha256 = sha256_hex(text.as_bytes());
-        d.config.push(ConfigRef { path, sha256: sha256.clone(), size: text.len() as u64 });
-        out.blobs.insert(sha256, text.into_bytes());
+        out.add_file(path, text);
     }
     Ok(out)
 }
@@ -266,9 +285,7 @@ mod tests {
     fn shared(json: serde_json::Value, files: &[(&str, &str)]) -> Shared {
         let mut s = Shared { name: "Our server".into(), definition: serde_json::from_value(json).unwrap(), ..Default::default() };
         for (path, text) in files {
-            let sha256 = sha256_hex(text.as_bytes());
-            s.definition.config.push(ConfigRef { path: path.to_string(), sha256: sha256.clone(), size: text.len() as u64 });
-            s.blobs.insert(sha256, text.as_bytes().to_vec());
+            s.add_file(path.to_string(), text.to_string());
         }
         s
     }
@@ -387,10 +404,10 @@ mod tests {
         }
         let file = s.to_file().unwrap();
         assert_eq!(Shared::from_file(&file[..file.len() / 2]), Err(DAMAGED.into()));
-        assert!(Shared::from_code("STRATA2-abc").unwrap_err().contains("Update Strata"));
+        assert!(Shared::is_code("STRATA2-abc") && Shared::from_code("STRATA2-abc").unwrap_err().contains("Update Strata"));
         assert!(Shared::from_file(b"STRATA12\n\x00\x01").unwrap_err().contains("Update Strata"));
         for none in ["", "hello", "RWMM1-abc", "018f3c2a-7d1b-4c0e-9f00-000000000000", "STRATA-1", "STRATA"] {
-            assert!(Shared::from_code(none).unwrap_err().starts_with("There is no Strata profile code"), "{none}");
+            assert!(!Shared::is_code(none) && Shared::from_code(none).unwrap_err().starts_with("There is no Strata profile code"), "{none}");
         }
         assert!(Shared::from_file(&[0xff, 0xfe, 0x00]).is_err() && Shared::from_file(b"").is_err());
     }

@@ -19,6 +19,7 @@ import { PendingHost } from "../mods/PendingDialog";
 import { LogHost } from "../mods/LogDialog";
 import { ModpackWatch, PackReviewHost } from "../modpacks/PackUpdate";
 import { AuthorHost, SignInHost } from "../modpacks/PublishDialogs";
+import { SharingHost } from "../sharing";
 import { usePacks } from "../modpacks/follow";
 import { useAuthor } from "../modpacks/publish";
 import { isDirty } from "../mods/ordered";
@@ -208,6 +209,7 @@ function ModpackHosts({ content }: { content: () => unknown }) {
       <ModpackWatch content={content()} />
       <PackReviewHost />
       <AuthorHost />
+      <SharingHost />
     </>
   );
 }

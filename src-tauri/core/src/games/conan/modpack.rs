@@ -285,6 +285,38 @@ mod tests {
     }
 
     #[test]
+    fn a_code_carries_the_list_and_the_chosen_server_settings() {
+        use crate::modpack::code::Shared;
+        use crate::modpack::{share, SettingRef};
+        let dir = std::env::temp_dir().join(format!("strata-conan-code-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let c = Catalog { mods: ["1", "2", "3", "local:x.pak"].iter().map(|k| row(k, Some(1))).collect(), ..Default::default() };
+        let st = ConanState::with_mods(dir.clone(), c);
+        let cx = Cx { app: None, st: &st };
+        let mut p: Profile = profiles::create(&dir, "Server", |_: &mut Profile, _| Ok(())).unwrap();
+        p.mods = ["3", "local:x.pak", "1"].map(entry).to_vec();
+        store_profile(&st, &mut p).unwrap();
+        let ini = "[ServerSettings]\r\nAdminPassword=admin\r\nPVPEnabled=True\r\nDiscordToken=a.b\r\n";
+        let server = |id: &str| profiles::path(&dir, id).unwrap().join("server/ServerSettings.ini");
+        std::fs::create_dir_all(server(&p.header.id).parent().unwrap()).unwrap();
+        std::fs::write(server(&p.header.id), ini).unwrap();
+
+        let options = share::options(&Conan, &cx, &p.header.id).unwrap();
+        assert_eq!(options.files.iter().map(|f| (f.path.as_str(), f.settings, f.on)).collect::<Vec<_>>(), [("server/ServerSettings.ini", None, false)]);
+        assert_eq!(options.secrets, [SettingRef { path: "server/ServerSettings.ini".into(), section: "ServerSettings".into(), key: "DiscordToken".into() }]);
+        assert_eq!(options.mods.iter().filter(|m| m.unshareable.is_some()).count(), 1);
+        let mut req = options.defaults(&p.header.id);
+        assert!(share::share(&Conan, &cx, &req).unwrap().definition.config.is_empty());
+        req.files.push("server/ServerSettings.ini".into());
+        let shared = Shared::from_code(&share::share(&Conan, &cx, &req).unwrap().to_code().unwrap()).unwrap();
+        let (id, out) = share::import(&Conan, &cx, &shared, "Copy", &|_, _, _, _| {}).unwrap();
+        assert!(out.problems.is_empty(), "{:?}", out.problems);
+        assert_eq!(load_profile(&st, &id).unwrap().mods.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["3", "1"]);
+        assert_eq!(std::fs::read_to_string(server(&id)).unwrap(), "[ServerSettings]\r\nPVPEnabled=True\r\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn server_passwords_never_travel() {
         use crate::formats::ini::{self, Dialect};
         let dir = std::env::temp_dir().join(format!("strata-conan-pack-{}", std::process::id()));

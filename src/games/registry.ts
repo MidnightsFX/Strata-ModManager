@@ -1,11 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
-import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SharedSource, SteamCmdInfo } from "../api";
+import type { GameId, Issue, ModRef, ModRow, PackSource, ProfileSummary, ServerOptions, SharedSource, ShareRequest, SteamCmdInfo } from "../api";
 import type { MenuItem } from "../components/ui";
 import type { ModsStore } from "../mods/store";
 import type { ListEntry, ListName, OrderedStore } from "../mods/ordered";
 import type { WorkshopStore } from "../mods/workshop";
 import type { RowLook } from "../mods/OrderedList";
-import type { OpenDialog, Options } from "../pages/Profiles";
+import type { Options } from "../pages/Profiles";
 import type { Compat } from "../pages/RemoteBrowse";
 import type { Fitting } from "../bindings/Fitting";
 import { useShell } from "../shell/store";
@@ -69,11 +69,23 @@ export interface ProfilesUi {
   newOptions?: { defaults: Options; Component: ComponentType<{ options: Options; setOptions: (o: Options) => void; start: string }> };
   chips?: (p: ProfileSummary) => ReactNode;
   /** The game's own items in a profile's menu. */
-  menu?: (p: ProfileSummary, open: OpenDialog) => MenuItem[];
+  menu?: (p: ProfileSummary) => MenuItem[];
   /** What deleting the profile does, for the confirmation. */
   deleteText: (p: ProfileSummary) => string;
-  Import?: ComponentType<{ onClose: () => void }>;
+  /** The game's own ways to import a profile, each a tab of the import dialog. It draws the whole dialog, with `tabs` at the top of its body. */
+  imports?: { label: string; Component: ComponentType<{ tabs: ReactNode; onClose: () => void }> }[];
+  /** Codes of another kind that the import dialog takes beside Strata's, and the dialog that makes one; `run` is false when the import failed. */
+  otherCodes?: { what: string; about: string; is: (code: string) => boolean; run: (code: string, name: string) => Promise<boolean>; Make?: ComponentType<MakeCodeProps> };
   LaunchOptions?: ComponentType<{ profileId: string; onClose: () => void }>;
+}
+
+/** What the share dialog hands to the one that makes another kind of code; `note` is its warning about the chosen files. */
+export interface MakeCodeProps {
+  name: string;
+  request: ShareRequest;
+  note: ReactNode;
+  onBack: () => void;
+  onClose: () => void;
 }
 
 /** What the modpack pages, bars and dialogs need from a game. */

@@ -10,7 +10,7 @@ use crate::util::{Ctx, Res};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -114,30 +114,16 @@ pub fn enrich(entries: &mut Vec<ProfileEntry>, catalog: &Catalog) {
     entries.retain(|e| seen.insert(e.id.clone()));
 }
 
-// ---- Share codes -------------------------------------------------------------------------
-
 const CODE_PREFIX: &str = "RWMM1-";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Shared {
     n: String,
     /// `[id, workshop id]` pairs; the workshop id is empty when unknown.
     m: Vec<(String, String)>,
 }
 
-/// A compact text code for a profile that can be pasted in chat.
-pub fn to_code(p: &Profile) -> Res<String> {
-    let shared = Shared {
-        n: p.header.name.clone(),
-        m: p.mods.iter().map(|e| (e.id.clone(), e.workshop_id.clone().unwrap_or_default())).collect(),
-    };
-    let json = serde_json::to_vec(&shared).map_err(|e| e.to_string())?;
-    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
-    enc.write_all(&json).map_err(|e| e.to_string())?;
-    let bytes = enc.finish().map_err(|e| e.to_string())?;
-    Ok(format!("{CODE_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)))
-}
-
+/// Reads a code from before Strata 0.10, which held only the mod list.
 pub fn from_code(code: &str) -> Res<(String, Vec<ProfileEntry>)> {
     let body: String = code.trim().strip_prefix(CODE_PREFIX).ok_or("This is not a profile code.")?.split_whitespace().collect();
     let bytes = URL_SAFE_NO_PAD.decode(body.as_bytes()).map_err(|_| "The profile code is damaged.")?;
@@ -172,21 +158,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn code_round_trip() {
-        let p = Profile {
-            header: ProfileHeader { name: "Medieval run".into(), ..Default::default() },
-            mods: vec![
-                ProfileEntry { id: "brrainz.harmony".into(), workshop_id: Some("2009463077".into()), name: Some("Harmony".into()) },
-                ProfileEntry { id: "ludeon.rimworld".into(), workshop_id: None, name: None },
-            ],
-            ..Default::default()
-        };
-        let code = to_code(&p).unwrap();
-        assert!(code.starts_with(CODE_PREFIX));
+    fn old_codes_are_read() {
+        let code = "RWMM1-q1bKU7JS8k1NyUwtS8xRKCrNU9JRylWyio5WSioqSszMq9LLSCzKzc-rBIobGRhYmpgZG5ibK8XqRCvllKak5ufpFWXmlucX5aQAFSjFxtYCAA";
         let (name, entries) = from_code(&format!("  {code}\n")).unwrap();
         assert_eq!(name, "Medieval run");
-        assert_eq!(entries[0].workshop_id.as_deref(), Some("2009463077"));
-        assert_eq!(entries[1].workshop_id, None);
+        let entries: Vec<_> = entries.iter().map(|e| (e.id.as_str(), e.workshop_id.as_deref())).collect();
+        assert_eq!(entries, [("brrainz.harmony", Some("2009463077")), ("ludeon.rimworld", None)]);
         assert!(from_code("RWMM1-garbage!!").is_err());
         assert!(from_code("hello").is_err());
     }

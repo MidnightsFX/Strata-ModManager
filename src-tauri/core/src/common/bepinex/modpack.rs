@@ -4,7 +4,7 @@
 
 use super::commands::{ensure_indexes, fetch_items, haves, install_fetched, loader_item, nexus_fetch, nexus_game, nexus_install_into, nexus_source, profile_dir, NexusFile};
 use super::install::{self, route, Dest};
-use super::loader::ModLoader;
+use super::loader::{ModLoader, Mods};
 use super::profile::{self, InstalledMod};
 use super::{process, scan, BepGame, BepState};
 use crate::common::mods::{InstalledBy, ModRef, ProgressFn};
@@ -17,6 +17,8 @@ use crate::sources::pending::Pending;
 use crate::sources::resolve::{self, PlanItem, Request};
 use crate::sources::{nexus, packages, Acquire, ModSource, SourceConfig, HEXIUM, THUNDERSTORE};
 use crate::util::{Ctx, Res};
+use memchr::memmem;
+use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,6 +89,21 @@ pub fn snapshot_mods(mods: &[InstalledMod], sources: &[SourceConfig]) -> Snapsho
     out
 }
 
+/// The profile's mods for choosing what to share, the ones put in by hand last.
+pub fn share_mods(st: &BepState, profile: &str) -> Res<Vec<ShareMod>> {
+    let sources = st.all_sources().into_iter().map(|(s, _)| s).collect::<Vec<_>>();
+    let p = profile::load(&st.data_dir, profile)?;
+    let scan = scan::scan(st.def.loader, &profile_dir(st, profile)?, &p).mods;
+    let shown = |m: &InstalledMod| match scan.iter().find(|r| r.key == m.full_name) {
+        Some(r) => r.name.clone(),
+        None => m.full_name.rsplit_once('-').map_or(m.full_name.as_str(), |(_, n)| n).replace('_', " "),
+    };
+    let mut out: Vec<ShareMod> = p.mods.iter().map(|m| ShareMod { key: m.pack_key(), name: shown(m), version: m.version.clone(), unshareable: unshareable(m, &sources), needed_by: vec![] }).collect();
+    let by_hand = scan.iter().filter(|m| m.installed_by == InstalledBy::User);
+    out.extend(by_hand.map(|m| ShareMod { key: m.key.clone(), name: m.name.clone(), version: m.version.clone().unwrap_or_default(), unshareable: Some("It was put in the profile's folder by hand, so others could not download it."), needed_by: vec![] }));
+    Ok(out)
+}
+
 /// The definition a Thunderstore-style modpack package stands for: its dependencies at the
 /// versions it names, itself, and the config files it carries (returned with their contents).
 pub fn from_package(g: &BepGame, dir: &Path, source: &SourceConfig, full_name: &str, version: &str) -> Res<(Definition, Blobs)> {
@@ -134,6 +151,33 @@ fn needs(st: &BepState, id: &str, remote: &Definition) -> HashMap<String, Vec<St
         out.entry(row.package.to_lowercase()).or_insert(deps);
     }
     out
+}
+
+/// Which settings files name a mod that made them and is not in the profile's folder, on or off.
+fn leftovers(l: &ModLoader, dir: &Path, files: &[(String, String)]) -> HashSet<String> {
+    let owner = |text: &str| text.trim_start_matches('\u{feff}').lines().take(4).find_map(|line| line.strip_prefix(l.mods.owner_line())).map(|id| id.trim().to_string());
+    let mut owned: Vec<(&String, String)> = files.iter().filter_map(|(path, text)| Some((path, owner(text).filter(|id| !id.is_empty())?))).collect();
+    let root = dir.join(l.root);
+    match l.mods {
+        Mods::Lua => owned.retain(|(_, id)| !l.is_loader(id) && !l.mod_routes.iter().any(|r| root.join(r).join(id).is_dir())),
+        Mods::Dlls => {
+            let is_dll = |f: &PathBuf| [".dll", ".dll.old"].iter().any(|e| f.to_string_lossy().to_lowercase().ends_with(e));
+            let mut dlls: Vec<PathBuf> = l.routes.iter().flat_map(|r| walk(&root.join(r))).filter(is_dll).collect();
+            // Some mods carry hundreds of MB of assets in their DLL: with those last, most searches end before them.
+            dlls.sort_by_cached_key(|f| fs::metadata(f).map_or(0, |m| m.len()));
+            // A DLL holds its GUID as UTF-8 in the plugin's attribute, or as UTF-16 where code uses it.
+            let holds = |dll: &[u8], id: &str| memmem::find(dll, id.as_bytes()).is_some() || memmem::find(dll, &id.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()).is_some();
+            for f in dlls {
+                if owned.is_empty() {
+                    break;
+                }
+                // One that cannot be read could be the owner of any of them.
+                let Ok(dll) = fs::read(&f) else { return HashSet::new() };
+                owned = owned.into_par_iter().filter(|(_, id)| !holds(&dll, id)).collect();
+            }
+        }
+    }
+    owned.into_iter().map(|(path, _)| path.clone()).collect()
 }
 
 /// The index of a modpack package's source, which must still list it.
@@ -216,22 +260,16 @@ impl PackGame for BepGame {
         }
     }
 
+    fn leftovers(&self, cx: &Cx<BepState>, profile: &str, files: &[(String, String)]) -> Res<HashSet<String>> {
+        Ok(leftovers(self.def.loader, &profile_dir(cx.st, profile)?, files))
+    }
+
     fn snapshot_mods(&self, cx: &Cx<BepState>, profile: &str) -> Res<SnapshotMods> {
         Ok(snapshot_mods(&profile::load(&cx.st.data_dir, profile)?.mods, &self.sources(cx, true)))
     }
 
     fn share_mods(&self, cx: &Cx<BepState>, profile: &str) -> Res<Vec<ShareMod>> {
-        let sources = self.sources(cx, true);
-        let p = profile::load(&cx.st.data_dir, profile)?;
-        let scan = scan::scan(self.def.loader, &profile_dir(cx.st, profile)?, &p).mods;
-        let shown = |m: &InstalledMod| match scan.iter().find(|r| r.key == m.full_name) {
-            Some(r) => r.name.clone(),
-            None => m.full_name.rsplit_once('-').map_or(m.full_name.as_str(), |(_, n)| n).replace('_', " "),
-        };
-        let mut out: Vec<ShareMod> = p.mods.iter().map(|m| ShareMod { key: m.pack_key(), name: shown(m), version: m.version.clone(), unshareable: unshareable(m, &sources), needed_by: vec![] }).collect();
-        let by_hand = scan.iter().filter(|m| m.installed_by == InstalledBy::User);
-        out.extend(by_hand.map(|m| ShareMod { key: m.key.clone(), name: m.name.clone(), version: m.version.clone().unwrap_or_default(), unshareable: Some("It was put in the profile's folder by hand, so others could not download it."), needed_by: vec![] }));
-        Ok(out)
+        share_mods(cx.st, profile)
     }
 
     fn fetch(&self, cx: &Cx<BepState>, profile: &str, job: &Job, out: &mut Outcome, progress: ProgressFn) -> Res<Fetched> {
@@ -275,7 +313,7 @@ impl PackGame for BepGame {
         // bring back the ones the subscriber removed or declined.
         let pack_itself = match job.origin {
             Origin::Package { full_name, .. } => requests.iter().position(|q| q.full_name.eq_ignore_ascii_case(full_name)).map(|i| requests.remove(i)),
-            Origin::Modhost(_) => None,
+            Origin::Modhost(_) | Origin::Code { .. } => None,
         };
         let mut items = resolve::plan(&indexes, &have, l.resolver((l.present)(&dir)), &requests);
         if let Some(q) = pack_itself {
@@ -818,6 +856,9 @@ mod follow_tests {
     use crate::common::bepinex::loader::BEPINEX;
     use crate::games::valheim::{game, BEP};
     use crate::formats::ini::{self, Dialect};
+    use crate::games::{hades2, vrising};
+    use crate::modpack::code::Shared;
+    use crate::modpack::share;
     use crate::sources::index;
     use std::io::Write;
 
@@ -994,6 +1035,134 @@ mod follow_tests {
         assert_eq!(names(&made.local), ["Loose"]);
         assert!(made.other.is_empty() && made.absent.is_empty());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The game's loader and `mods` of the owner O, whose DLLs hold the GUID `com.o.<name>`.
+    fn listing_for(st: &BepState, g: &BepGame, mods: &[&str]) -> index::Index {
+        let (owner, pack) = g.def.pack.split_once('-').unwrap();
+        let files: &[(&str, &str)] = match g.def.loader.mods {
+            Mods::Lua => &[("Pack/d3d12.dll", "d")],
+            Mods::Dlls => &[("Pack/winhttp.dll", "w"), ("Pack/doorstop_config.ini", "d"), ("Pack/BepInEx/core/BepInEx.Preloader.dll", "p"), ("Pack/BepInEx/core/BepInEx.Unity.IL2CPP.dll", "p")],
+        };
+        let mut all = vec![format!(r#"{{"name":"{pack}","owner":"{owner}","versions":[{}]}}"#, package(st, g.def.pack, "1.0.0", &[], files))];
+        for n in mods {
+            let file = if g.def.loader.mods == Mods::Lua { "plugins/main.lua" } else { "plugins/Mod.dll" };
+            let versions = ["2.0.0", "1.0.0"].map(|v| package(st, &format!("O-{n}"), v, &[], &[(file, &format!("com.o.{}", n.to_lowercase()))]));
+            all.push(format!(r#"{{"name":"{n}","owner":"O","versions":[{}]}}"#, versions.join(",")));
+        }
+        index::tests::fixture(source(), &format!("[{}]", all.join(",")))
+    }
+
+    fn a_code_brings_a_profile_over(g: BepGame) {
+        let l = g.def.loader;
+        let at = |f: &str| format!("{}{f}", l.config_dir);
+        let root = std::env::temp_dir().join(format!("strata-code-{}-{}", g.def.game.id, std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let noop = |_: &str, _: &'static str, _: u64, _: Option<u64>| {};
+        let computer = |name: &str, sources: Vec<SourceConfig>| {
+            let st = BepState::new(g.def, &root.join(name));
+            let s = super::super::settings::Settings { disabled_sources: vec!["thunderstore".into(), "hexium".into()], sources, ..st.settings().clone() };
+            st.save_settings(s).unwrap();
+            st
+        };
+
+        let st = computer("author", vec![source()]);
+        st.set_index(listing_for(&st, &g, &["A", "B"]));
+        let id = profile::create(l, &st.data_dir, "Our server").unwrap().header.id;
+        let ask = |n: &str| Request { source: "test".into(), full_name: n.into(), version: Some("1.0.0".into()) };
+        let items = resolve::plan(&st.indexes(), &HashMap::new(), l.resolver(true), &[ask(g.def.pack), ask("O-A"), ask("O-B")]).items;
+        assert!(crate::common::bepinex::commands::install_into(&st, &id, &items, &noop).unwrap().is_empty());
+        let dir = profile_dir(&st, &id).unwrap();
+        let mut p = profile::load(&st.data_dir, &id).unwrap();
+        let b = p.mods.iter_mut().find(|m| m.full_name == "O-B").unwrap();
+        install::set_enabled(l, &dir, b, false).unwrap();
+        b.enabled = false;
+        profile::save(&st.data_dir, &mut p).unwrap();
+        let cfg = |n: &str, speed: u8| {
+            let owner = match l.mods {
+                Mods::Lua => format!("O-{n}"),
+                Mods::Dlls => format!("{n} v1.0.0\n## Plugin GUID: com.o.{}", n.to_lowercase()),
+            };
+            format!("## Settings file was created by plugin {owner}\n\n[Main]\n\n# Default value: 1\nSpeed = {speed}\n\n# Default value: 4\nSize = 4\n")
+        };
+        let secret = format!("{}\n# Default value: \nBotToken = x.y\n", cfg("A", 2));
+        fs::create_dir_all(dir.join(l.config_dir)).unwrap();
+        for (file, text) in [("a.cfg", secret.as_str()), ("b.cfg", &cfg("B", 3)), ("same.cfg", &cfg("A", 1)), ("gone.cfg", &cfg("Gone", 5)), ("whole.json", "{}")] {
+            fs::write(dir.join(at(file)), text).unwrap();
+        }
+        fs::write(dir.join(at("odd.json")), [0xff, 0xfe]).unwrap();
+
+        let options = share::options(&g, &cx(&st), &id).unwrap();
+        let files: Vec<_> = options.files.iter().map(|f| (f.path.clone(), f.settings, f.leftover, f.unshareable.is_some(), f.on)).collect();
+        // (path, changed settings, of a mod that is gone, cannot be shared, ticked)
+        assert_eq!(files, [(at("a.cfg"), Some(2), false, false, true), (at("b.cfg"), Some(1), false, false, true), (at("gone.cfg"), Some(1), true, false, false), (at("odd.json"), None, false, true, false), (at("whole.json"), None, false, false, false)]);
+        assert_eq!(options.secrets, [SettingRef { path: at("a.cfg"), section: "Main".into(), key: "BotToken".into() }]);
+        let everything = ShareRequest { id: id.clone(), files: files.into_iter().map(|f| f.0).collect(), ..Default::default() };
+        assert!(share::share(&g, &cx(&st), &everything).unwrap_err().contains("odd.json"));
+        let chosen = share::share(&g, &cx(&st), &ShareRequest { id: id.clone(), exclude_mods: vec!["o-b".into()], files: vec![at("whole.json")], ..Default::default() }).unwrap().definition;
+        assert_eq!((chosen.mods.len(), chosen.config.len()), (2, 1));
+        let code = share::share(&g, &cx(&st), &options.defaults(&id)).unwrap().to_code().unwrap();
+        let theirs = mods(&st, &id);
+
+        // The other computer does not have the mod source, and later that offers only one of the mods.
+        let shared = Shared::from_code(&code).unwrap();
+        let st = computer("friend", vec![]);
+        let seen = share::preview(&g, &cx(&st), &shared).unwrap();
+        assert_eq!(seen.missing_sources.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Test"]);
+        assert_eq!((seen.name.as_str(), seen.mods.len(), seen.files.len()), ("Our server", 3, 2));
+        assert!(seen.mods.iter().any(|m| (m.name.as_str(), m.version.as_str(), m.enabled, m.source.as_str()) == ("O-B", "1.0.0", false, "Test")));
+        assert!(profile::list(&st.data_dir).is_empty() && !st.data_dir.join("modpacks").exists(), "a preview writes nothing");
+        let st = computer("friend", vec![source()]);
+        st.set_index(listing_for(&st, &g, &["A"]));
+        assert!(share::preview(&g, &cx(&st), &shared).unwrap().missing_sources.is_empty());
+
+        let (id, out) = share::import(&g, &cx(&st), &shared, &seen.name, &noop).unwrap();
+        assert_eq!(out.failed, HashSet::from(["o-b".to_string()]), "{:?}", out.problems);
+        assert!(mods(&st, &id).contains(&m("O-A", "1.0.0", true)), "the version of the code, not the newest");
+        let dir = profile_dir(&st, &id).unwrap();
+        let text = fs::read_to_string(dir.join(at("a.cfg"))).unwrap();
+        assert_eq!(ini::entries(Dialect::Cfg, &text).into_iter().map(|((_, k), e)| (k, e.value)).collect::<Vec<_>>(), [("Speed".to_string(), "2".to_string())]);
+        assert!(dir.join(at("b.cfg")).is_file());
+        assert!(["same.cfg", "gone.cfg", "whole.json"].iter().all(|f| !dir.join(at(f)).exists()));
+
+        // The mod that failed stays on offer until it can be had.
+        let link = || profile::load(&st.data_dir, &id).unwrap().header.modpack.unwrap();
+        assert!(matches!(&link().origin, Origin::Code { name, .. } if name == "Our server"));
+        let s = engine::status(&g, &cx(&st), &id, &link());
+        assert_eq!((s.error.as_deref(), s.latest.as_deref(), s.applied.as_str()), (None, Some("1"), "1"));
+        assert_eq!(s.plan.mods.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["o-b"]);
+        st.set_index(listing_for(&st, &g, &["A", "B"]));
+        let remote = engine::fetch_remote(&g, &cx(&st), &link().origin, "1").unwrap();
+        let out = engine::apply(&g, &cx(&st), &id, &remote, None, &noop).unwrap();
+        assert!(out.problems.is_empty(), "{:?}", out.problems);
+        assert_eq!(mods(&st, &id), theirs);
+        let s = engine::status(&g, &cx(&st), &id, &link());
+        assert!(s.error.is_none() && s.plan.mods.is_empty() && s.plan.files.is_empty(), "{:?}", s.plan);
+
+        let publish = crate::modpack::PublishRequest { id: id.clone(), server: "https://x.test".into(), owner: String::new(), name: String::new(), description: String::new(), readme: None, icon: None, auto: false, exclude_mods: vec![], exclude_files: vec![], overwrite: false };
+        let refused = engine::publish(&g, &cx(&st), publish).err().unwrap();
+        assert!(!refused.contains("already follows"), "{refused}");
+
+        assert_eq!(share::preview(&g, &cx(&st), &shared).unwrap().name, "Our server 2");
+        let mut other = shared;
+        other.definition.community = "rimworld".into();
+        assert_eq!(share::import(&g, &cx(&st), &other, "X", &noop).err(), Some(format!("This profile code is for RimWorld, not {}.", g.title())));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_code_brings_a_valheim_profile_over() {
+        a_code_brings_a_profile_over(game());
+    }
+
+    #[test]
+    fn a_code_brings_a_v_rising_profile_over() {
+        a_code_brings_a_profile_over(vrising::game());
+    }
+
+    #[test]
+    fn a_code_brings_a_hades_ii_profile_over() {
+        a_code_brings_a_profile_over(hades2::game());
     }
 
     #[test]

@@ -89,8 +89,11 @@ Obsidian) and how large mods are drawn in the browse and installed lists.
   size; the ones made for ValheimAutoTest runs start unticked. Importing copies a profile (the original is untouched),
   leaving out BepInEx's caches, dumped assemblies and logs, and makes way for the empty Default
   profile if that was never used. *Don't ask again* stops the question; *Profiles → Import* copies
-  a Gale or r2modman profile by hand any time, and also imports an `.r2z` export or a Thunderstore
-  profile code. A profile exports as `.r2z`.
+  a Gale or r2modman profile by hand any time, and also imports an `.r2z` export or an
+  r2modman/Gale code. A profile exports as `.r2z`, and *Share… → Make an r2modman/Gale code…*
+  uploads it to Thunderstore for users of those apps, or to Hexium when a mod in it is only there,
+  which r2modman cannot read. Anyone with the code can read the mods and settings in it. Mods neither
+  site has, such as Nexus and local ones, are left out.
 - **Config**: every config file of the profile, BepInEx `.cfg` and `.ini` files as forms with each setting's
   description, type, allowed values and default (only the changed values are written back), or as
   text with syntax colours for `.cfg`, `.ini`, `.json`, `.yaml` and `.toml`. JSON and YAML files

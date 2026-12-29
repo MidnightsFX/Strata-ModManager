@@ -5,7 +5,7 @@ import { useShell } from "../shell/store";
 import type { ProfilesUi } from "../games/registry";
 import type { Bep } from "./store";
 import { LaunchDialog } from "./LaunchDialog";
-import { ImportDialog } from "./ImportDialog";
+import { bepImports } from "./ImportDialog";
 
 const shell = () => useShell.getState();
 
@@ -41,7 +41,7 @@ export function bepProfilesUi(b: Bep, namePlaceholder: string): ProfilesUi {
     creating: `Creating profile and installing ${b.loader.name}…`,
     menu: (p) => [{ label: "Export as .r2z…", icon: <Upload size={14} />, onClick: () => exportR2z(p) }],
     deleteText: () => "Its folder, with its mods and their settings, moves to the deleted-profiles folder.",
-    Import: ({ onClose }) => <ImportDialog b={b} onClose={onClose} />,
+    ...bepImports(b),
     LaunchOptions: ({ profileId, onClose }) => <LaunchDialog b={b} profileId={profileId} onClose={onClose} />,
   };
 }

@@ -239,6 +239,17 @@ impl PackGame for RimWorld {
         is_official(key)
     }
 
+    /// A profile that shares the game's settings folder finds the files of every mod ever used
+    /// there. The game names them `Mod_<the mod's folder>_<class>.xml`, and a Workshop mod's folder
+    /// is its number.
+    fn leftovers(&self, cx: &Cx<AppState>, profile: &str, files: &[(String, String)]) -> Res<HashSet<String>> {
+        let p = profiles::load(&cx.st.data_dir, profile)?;
+        let c = catalog(cx);
+        let listed: HashSet<String> = p.mods.iter().map(|e| entry_key(e, &c)).collect();
+        let item = |path: &str| path.strip_prefix(CONFIG)?.strip_prefix("Mod_")?.split_once('_').map(|(folder, _)| folder.to_string()).filter(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()));
+        Ok(files.iter().filter(|(path, _)| item(path).is_some_and(|id| !listed.contains(&format!("{WORKSHOP}:{id}")))).map(|(path, _)| path.clone()).collect())
+    }
+
     fn snapshot_mods(&self, cx: &Cx<AppState>, profile: &str) -> Res<SnapshotMods> {
         let p = profiles::load(&cx.st.data_dir, profile)?;
         Ok(snapshot_mods(&p, &catalog(cx), &game_version(cx)))
@@ -328,6 +339,34 @@ mod tests {
         let harmony = ModRow { dependencies: vec![dep("ludeon.rimworld")], ..workshop("brrainz.harmony", "2009463077") };
         let ui = ModRow { dependencies: vec![dep("brrainz.harmony")], ..workshop("ui.mod", "3") };
         Catalog::new(vec![official("ludeon.rimworld"), official("ludeon.rimworld.royalty"), harmony, ui, ModRow { installed_by: InstalledBy::User, ..m("my.local", "Mine") }, broken, workshop("off.member", "4")])
+    }
+
+    #[test]
+    fn a_code_carries_the_load_order_and_the_chosen_settings() {
+        use crate::modpack::code::Shared;
+        use crate::modpack::share;
+        let root = std::env::temp_dir().join(format!("strata-rimworld-code-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let st = AppState::with_mods(root.clone(), catalog());
+        let cx = Cx { app: None, st: &st };
+        let author = profiles::create(&st.data_dir, "Main", ["ludeon.rimworld", "ui.mod", "my.local", "brrainz.harmony"].map(entry).to_vec(), true).unwrap().header.id;
+        let config = |id: &str| profiles::save_data_dir(&st.data_dir, id).join("Config");
+        for file in ["Mod_3_UiMod.xml", "Mod_4_Off.xml", "Mod_Mine_Settings.xml", "Prefs.xml"] {
+            std::fs::write(config(&author).join(file), format!("<{file}/>")).unwrap();
+        }
+        let options = share::options(&RimWorld, &cx, &author).unwrap();
+        assert_eq!(options.files.iter().map(|f| (f.path.as_str(), f.leftover, f.on)).collect::<Vec<_>>(), [("Config/Mod_3_UiMod.xml", false, false), ("Config/Mod_4_Off.xml", true, false), ("Config/Mod_Mine_Settings.xml", false, false)]);
+        let mut req = options.defaults(&author);
+        req.files.push("Config/Mod_3_UiMod.xml".into());
+        let shared = Shared::from_code(&share::share(&RimWorld, &cx, &req).unwrap().to_code().unwrap()).unwrap();
+        let seen = share::preview(&RimWorld, &cx, &shared).unwrap();
+        assert_eq!((seen.name.as_str(), seen.environment.as_str(), seen.mods[0].source.as_str(), seen.mods[1].source.as_str()), ("Main 2", "RimWorld 1.6.4518", "RimWorld", "Steam Workshop"));
+        let (id, out) = share::import(&RimWorld, &cx, &shared, &seen.name, &|_, _, _, _| {}).unwrap();
+        assert!(out.problems.is_empty(), "{:?}", out.problems);
+        let p = profiles::load(&st.data_dir, &id).unwrap();
+        assert_eq!(p.mods.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["ludeon.rimworld", "ui.mod", "brrainz.harmony"]);
+        assert!(p.isolated && config(&id).join("Mod_3_UiMod.xml").is_file());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

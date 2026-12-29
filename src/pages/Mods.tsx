@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Toolbar } from "../components/Toolbar";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, EyeOff, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
+import { ArrowUpCircle, ChevronDown, ChevronUp, Download, ExternalLink, EyeOff, FileCog, FolderOpen, Globe, Link2, Power, RefreshCw, ScrollText, Search, Share2, Trash2, X } from "lucide-react";
 import { api, type ConfigFile, type Issue, type ModRow } from "../api";
 import { formatDate, packageName } from "../format";
 import { useShell } from "../shell/store";
@@ -13,6 +13,7 @@ import { Markdown, ModIcon, Switch } from "../components/parts";
 import { PackBar } from "../modpacks/PackUpdate";
 import { AuthorBar } from "../modpacks/PublishDialogs";
 import { usePacks } from "../modpacks/follow";
+import { share } from "../sharing/store";
 import { useAppearance } from "../appearance";
 import { openConfig, useModConfigs } from "./Config";
 
@@ -33,7 +34,7 @@ export function ModsPage() {
   const scan = v.scan;
   const [issuesOpen, setIssuesOpen] = useState(true);
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  const members = usePacks((p) => p.status?.members);
+  const members = usePacks((p) => (p.status?.origin.kind === "code" ? undefined : p.status?.members));
   const inPack = useMemo(() => new Set(members ?? []), [members]);
   const canBrowse = ui.pages.some((p) => p.id === "browse");
   const modNames = useMemo(() => scan?.mods.map((m) => m.name).join("\n") ?? "", [scan]);
@@ -128,6 +129,11 @@ export function ModsPage() {
         <button className="btn ghost icon" title="Open the profile folder" onClick={() => api.openProfileFolder(ui.id, profile)}>
           <FolderOpen size={15} />
         </button>
+        {ui.modpacks && (
+          <button className="btn ghost icon" title="Share this profile" onClick={() => share(profile)}>
+            <Share2 size={15} />
+          </button>
+        )}
         {mods.Toolbar && <mods.Toolbar />}
         {canBrowse && (
           <button className="btn" onClick={() => s.setView("browse")}>

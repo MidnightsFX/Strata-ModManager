@@ -49,12 +49,24 @@ Missing a game? [Request it](https://github.com/MidnightsFX/Strata-ModManager/is
 
 ## Command line
 
-`strata-cli` searches, installs and updates mods and manages profiles from a terminal, for every game, on
+`strata-cli` searches, installs and updates mods and manages and shares profiles from a terminal, for every game, on
 Windows, Linux and macOS, and works beside an open window. For example
 `strata-cli -g valheim install RandyKnapp-EpicLoot` installs Epic Loot and the mods it needs into Valheim's
 profile in use. It comes with the app: the Windows installer puts it on your PATH, the `.deb` installs
 `/usr/bin/strata-cli`, and on macOS **Settings → Command line** shows how to link it. Each release also has it
 alone, for servers and computers without the app. See [Command line](docs/cli.md).
+
+## Share a profile
+
+**Share…** in a profile's menu on **Profiles**, or the share button on **Mods**, makes a code to paste in a chat,
+or a `.strata` file when that is too long, with the profile's mods and the settings you changed. It holds the
+profile itself, so nothing is uploaded. Settings that look like passwords or tokens stay out unless you put them
+in, and mods others could not download are left out and listed. To use one, choose **Profiles → Import**: it shows
+what the code holds, then makes a new profile.
+
+For friends who use r2modman or Gale, the same dialog can upload a Valheim, V Rising or Hades II profile to
+Thunderstore for a code those apps read. If a mod is only on Hexium, the profile goes there instead, and only Gale
+and Strata can read its code. Anyone with the code can read the mods and settings in it.
 
 ## Modpacks
 

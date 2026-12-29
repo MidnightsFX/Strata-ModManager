@@ -69,6 +69,17 @@ impl ConanState {
         ConanState { data_dir, inner: Mutex::new(Inner { env: Env::default(), settings, catalog: Arc::default(), required, loaded: false }), ops }
     }
 
+    /// One that has found its mods already, so a test does not look for the real game.
+    #[cfg(test)]
+    pub fn with_mods(data_dir: PathBuf, catalog: Catalog) -> Self {
+        let st = ConanState::new(data_dir);
+        {
+            let mut g = st.lock();
+            (g.catalog, g.loaded) = (Arc::new(catalog), true);
+        }
+        st
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }

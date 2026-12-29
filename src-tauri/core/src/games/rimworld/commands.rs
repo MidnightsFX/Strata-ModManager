@@ -55,6 +55,18 @@ impl AppState {
         }
     }
 
+    /// One that has found its mods already, so a test does not look for the real game.
+    #[cfg(test)]
+    pub fn with_mods(root_dir: PathBuf, catalog: Catalog) -> Self {
+        let st = AppState::new(root_dir);
+        {
+            let mut g = st.lock();
+            (g.catalog, g.loaded) = (Arc::new(catalog), true);
+            g.env.version = "1.6.4518".into();
+        }
+        st
+    }
+
     pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -488,13 +500,6 @@ pub fn switch_profile(state: &AppState, id: &str) -> Res<Option<String>> {
     };
     state.save_settings(&settings)?;
     settings.apply_on_save.then(|| apply(state, &p)).transpose()
-}
-
-pub fn export_profile_code(app: &Core, id: String) -> Res<String> {
-    let state = app.state::<AppState>();
-    let mut p = profiles::load(&state.data_dir, &id)?;
-    profiles::enrich(&mut p.mods, &state.lock().catalog);
-    profiles::to_code(&p)
 }
 
 pub fn export_profile_file(app: &Core, id: String, path: String) -> Res<()> {

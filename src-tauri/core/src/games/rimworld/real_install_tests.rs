@@ -105,3 +105,31 @@ fn real_install() {
         println!("  {}: {} mods, {} not installed, read in {:?}", newest.name, mods.len(), missing, t.elapsed());
     }
 }
+
+/// Shares every profile in `STRATA_TEST_DIR`, a copy of Strata's data folder, as a code, and
+/// imports it there again. The game's own folders are only read, and Steam is asked for names.
+#[test]
+#[ignore]
+fn codes_of_real_profiles() {
+    use crate::context::{tests::Quiet, Core};
+    use crate::games::rimworld::{commands::AppState, profiles, RimWorld};
+    use crate::modpack::code::Shared;
+    use crate::modpack::ModpackOps;
+    let Some(root) = std::env::var_os("STRATA_TEST_DIR") else { return };
+    let app = Core::new(root.into(), crate::games::all(), Quiet::default());
+    let data = app.state::<AppState>().data_dir.clone();
+    for p in crate::common::profiles::list::<profiles::Profile>(&data) {
+        let options = RimWorld.share_options(&app, &p.header.id).unwrap();
+        let code = RimWorld.share(&app, &options.defaults(&p.header.id)).unwrap().to_code().unwrap();
+        let shared = Shared::from_code(&code).unwrap();
+        let seen = RimWorld.read_code(&app, &shared).unwrap();
+        let unnamed = seen.mods.iter().filter(|m| m.name.parse::<u64>().is_ok()).count();
+        let out = RimWorld.import_code(&app, &shared, &seen.name).unwrap();
+        let ids = |p: &profiles::Profile| p.mods.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let kept = ids(&profiles::load(&data, &out.profile).unwrap());
+        let unshareable = options.mods.iter().filter(|m| m.unshareable.is_some()).count();
+        println!("{}: {} mods, {unshareable} that cannot be shared, in {} characters; {} came over; Steam did not name {unnamed}; {} of {} settings files are of mods it does not have; {:?}", p.header.name, p.mods.len(), code.len(), kept.len(), options.files.iter().filter(|f| f.leftover).count(), options.files.len(), out.problems);
+        assert!(out.problems.is_empty() && kept.len() + unshareable == p.mods.len());
+        assert_eq!(ids(&p).into_iter().filter(|m| kept.contains(m)).collect::<Vec<_>>(), kept, "the load order");
+    }
+}

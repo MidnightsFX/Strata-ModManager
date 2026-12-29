@@ -268,22 +268,45 @@ pub enum ProfileCommand {
     Use { profile: String },
     /// Print a profile's folder.
     Path { profile: Option<String> },
-    /// Export a profile: RimWorld as a share code or a file, Valheim, V Rising and Hades II as an
-    /// r2modman .r2z file.
+    /// Print a code others can make the same profile from, or write it to a file. The code holds
+    /// the profile itself, so nothing is uploaded.
+    Share {
+        profile: Option<String>,
+        /// The settings to put in. Ones that look like a password or token always stay out.
+        #[arg(long, value_enum, default_value_t = ShareSettings::Changed)]
+        settings: ShareSettings,
+        /// The .strata file to write, for a profile whose code is too long to paste.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+    },
+    /// Export a profile for other programs: RimWorld as a mod list, or its code without a file,
+    /// Valheim, V Rising and Hades II as an r2modman .r2z file.
     Export {
         profile: Option<String>,
         /// The file to write.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
-    /// Make a profile from a share code, an exported file, or (Valheim, V Rising, Hades II) a
-    /// profile folder.
+    /// Make a profile from a code or .strata file, or from the game's other forms: RimWorld mod
+    /// lists, saves and Workshop collections; r2modman and Gale codes, .r2z files and profile
+    /// folders for Valheim, V Rising and Hades II.
     Import {
+        /// The code, file, folder or link. - reads a code from stdin.
         from: String,
         /// The new profile's name.
         #[arg(long)]
         name: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShareSettings {
+    /// The settings that are not at their default.
+    Changed,
+    /// Only the mods.
+    None,
+    /// Also the files that do not say what their defaults are, whole.
+    All,
 }
 
 #[derive(Subcommand)]

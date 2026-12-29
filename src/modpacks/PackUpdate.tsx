@@ -53,6 +53,9 @@ export function PackBar() {
   const n = changeCount(s);
   const newer = !!s.latest && s.latest !== s.applied;
   const missing = s.missingSources;
+  const code = s.origin.kind === "code";
+  // A code has no updates, so it shows only until everything in it is installed.
+  if (code && !n && !missing.length && !s.error) return null;
   const addSources = async () => {
     if (await p.addSources(missing)) await p.check(false);
   };
@@ -64,14 +67,14 @@ export function PackBar() {
         Its mods also come from {missing.map((m) => m.name).join(", ")}, which {missing.length === 1 ? "is not one of your mod sources" : "are not among your mod sources"}
       </span>
     );
-  else if (n && newer) state = <span>Version {s.latest} is out · {plural(n, "change")}{s.conflicts ? ", some you changed too" : ""}</span>;
-  else if (n) state = <span>{plural(n, "change")} not applied yet</span>;
+  else if (n && newer && !code) state = <span>Version {s.latest} is out · {plural(n, "change")}{s.conflicts ? ", some you changed too" : ""}</span>;
+  else if (n) state = <span>{code ? `${plural(n, "item")} not installed yet` : `${plural(n, "change")} not applied yet`}</span>;
   else state = <span className="faint">{p.checking ? "Checking…" : "Up to date"}</span>;
   return (
     <div className="banner pack">
       <Boxes size={15} />
       <span className="ellipsis">
-        Follows <b>{packTitle(s.origin)}</b> {s.applied && <span className="faint">version {s.applied}</span>}
+        {code ? "Imported from the code for" : "Follows"} <b>{packTitle(s.origin)}</b> {!code && s.applied && <span className="faint">version {s.applied}</span>}
       </span>
       <span className="grow ellipsis">{state}</span>
       {missing.length > 0 && !s.error && (
@@ -87,11 +90,11 @@ export function PackBar() {
       <Dropdown
         align="right"
         button={(toggle) => (
-          <button className="btn small ghost icon" onClick={toggle} title="Modpack options">
+          <button className="btn small ghost icon" onClick={toggle} title={code ? "Code options" : "Modpack options"}>
             <MoreHorizontal size={14} />
           </button>
         )}
-        items={[
+        items={code ? [{ label: "Leave out the rest…", danger: true, onClick: () => p.unlink() }] : [
           { label: "Check for updates", onClick: () => p.review() },
           { label: "Update automatically", icon: s.auto ? <Check size={14} /> : <span style={{ width: 14 }} />, onClick: () => p.setOptions(!s.auto, s.mirror) },
           { label: "Match the modpack exactly", icon: s.mirror ? <Check size={14} /> : <span style={{ width: 14 }} />, onClick: () => p.setOptions(s.auto, !s.mirror) },
@@ -109,19 +112,20 @@ export function PackReviewHost() {
   return <PackUpdateDialog status={p.status} onApply={(c) => p.apply(c)} onClose={() => p.closeReview()} />;
 }
 
-function modText(c: ModChange): React.ReactNode {
+/** `pack` is what the change comes from: "modpack" or "code". */
+function modText(c: ModChange, pack: string): React.ReactNode {
   const on = c.enabled === false ? " (off)" : "";
   switch (c.action) {
     case "install":
       return <>Add <b>{c.name}</b> {c.version}{on}</>;
     case "adopt":
-      return <>Use the modpack's <b>{c.name}</b>{c.version ? ` ${c.local} → ${c.version}` : ""}{c.enabled != null ? (c.enabled ? ", turned on" : ", turned off") : ""}</>;
+      return <>Use the {pack}'s <b>{c.name}</b>{c.version ? ` ${c.local} → ${c.version}` : ""}{c.enabled != null ? (c.enabled ? ", turned on" : ", turned off") : ""}</>;
     case "update":
       return <><b>{c.name}</b> {c.local} → {c.version}{c.enabled != null ? (c.enabled ? ", turned on" : ", turned off") : ""}</>;
     case "reinstall":
       return <>Reinstall <b>{c.name}</b> {c.version}{on} <span className="faint">(you removed it)</span></>;
     case "remove":
-      return <>Remove <b>{c.name}</b> <span className="faint">(the modpack dropped it)</span></>;
+      return <>Remove <b>{c.name}</b> <span className="faint">(the {pack} dropped it)</span></>;
     case "toggle":
       return <>Turn <b>{c.name}</b> {c.enabled ? "on" : "off"}</>;
   }
@@ -144,12 +148,14 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
       {conflict && <span className="chip tiny accent">You changed it too</span>}
     </label>
   );
-  const newer = status.latest && status.latest !== status.applied;
+  const code = status.origin.kind === "code";
+  const pack = code ? "code" : "modpack";
+  const newer = !code && status.latest && status.latest !== status.applied;
   const { order, environment: env } = status.plan;
   return (
     <Modal
       wide
-      title={newer ? `Update ${packTitle(status.origin)} to version ${status.latest}` : `Apply ${packTitle(status.origin)}'s changes`}
+      title={newer ? `Update ${packTitle(status.origin)} to version ${status.latest}` : code ? `Install the rest of ${packTitle(status.origin)}` : `Apply ${packTitle(status.origin)}'s changes`}
       onClose={onClose}
       footer={
         <>
@@ -165,12 +171,12 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
       <div className="dim">
         {status.mirror
           ? "This profile matches the modpack exactly, so everything different from it is changed."
-          : `Changes you made yourself stay. Ticked changes are applied; unticked ones are skipped for good${env?.choice ? ", except the game switch, which is offered again" : ""}. Where you and the modpack changed the same thing, the modpack's change is ticked.`}
+          : `Changes you made yourself stay. Ticked changes are applied; unticked ones are skipped for good${env?.choice ? ", except the game switch, which is offered again" : ""}. Where you and the ${pack} changed the same thing, the ${pack}'s change is ticked.`}
       </div>
       {status.inUse && <div className="sev-warning">{status.inUse} is running with this profile. Close it to apply the update.</div>}
       {env && !env.choice && (
         <div className="sev-warning">
-          The modpack is made for {env.to}, and this profile has {env.from}.
+          The {pack} is made for {env.to}, and this profile has {env.from}.
         </div>
       )}
       {env?.choice && (
@@ -189,7 +195,7 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
         <div className="plan-list">
           <div className="plan-group">Mods</div>
           {status.plan.mods.map((c) =>
-            row(c.id, <>{modText(c)}{c.conflict && c.local ? <span className="faint"> · yours is {c.local}</span> : null}</>, c.conflict),
+            row(c.id, <>{modText(c, pack)}{c.conflict && c.local ? <span className="faint"> · yours is {c.local}</span> : null}</>, c.conflict),
           )}
         </div>
       )}
@@ -199,7 +205,7 @@ export function PackUpdateDialog({ status, onApply, onClose }: { status: PackSta
           {row(
             "order",
             <>
-              Take the modpack's load order <span className="faint">(moves {someOf(order.moved)})</span>
+              Take the {pack}'s load order <span className="faint">(moves {someOf(order.moved)})</span>
             </>,
             order.conflict,
           )}

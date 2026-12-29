@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
-import { Copy, Share2, Upload } from "lucide-react";
-import { errorText, type ProfileSummary } from "../../api";
+import { Upload } from "lucide-react";
+import type { ProfileSummary } from "../../api";
 import { rw } from "./api";
 import { useRimWorld } from "./store";
 import { Modal } from "../../components/ui";
@@ -10,7 +10,7 @@ import { orderedUi } from "./ordered";
 import { LaunchArgsDialog } from "./LaunchArgsDialog";
 import { useShell } from "../../shell/store";
 import type { ProfilesUi } from "../registry";
-import type { OpenDialog, Options } from "../../pages/Profiles";
+import type { Options } from "../../pages/Profiles";
 
 const shell = () => useShell.getState();
 
@@ -41,22 +41,25 @@ export const profilesUi: ProfilesUi = {
   creating: "Creating profile…",
   newOptions: { defaults: { isolated: true, copySettings: true }, Component: NewOptions },
   chips: (p) => <span className="chip">{isolated(p) ? "Own saves & mod settings" : "Game's saves & mod settings"}</span>,
-  menu: (p, open) => [
-    { label: "Copy share code", icon: <Share2 size={14} />, onClick: () => shareCode(p, open) },
+  menu: (p) => [
     { label: "Export to file…", icon: <Upload size={14} />, onClick: () => exportFile(p) },
   ],
   deleteText: (p) =>
     isolated(p)
       ? "Its mod list, mod settings and its saves are moved to the app's deleted-profiles folder."
       : "Its mod list is moved to the app's deleted-profiles folder. The game's own saves are not touched.",
-  Import: ImportDialog,
+  imports: [
+    { label: "File or save", Component: (p) => <ListImport kind="file" {...p} /> },
+    { label: "Workshop collection", Component: (p) => <ListImport kind="collection" {...p} /> },
+  ],
+  otherCodes: {
+    what: "an older RWMM1 code",
+    about: "A code from an older Strata, with the mod list and its order.",
+    is: (code) => code.startsWith("RWMM1-"),
+    run: (code, name) => importList("code", code, name, true),
+  },
   LaunchOptions: LaunchArgsDialog,
 };
-
-async function shareCode(p: ProfileSummary, open: OpenDialog) {
-  const code = await shell().run("Creating code…", () => rw.exportProfileCode(p.id));
-  if (code) open((close) => <ShareCodeDialog name={p.name} code={code} onClose={close} />);
-}
 
 async function exportFile(p: ProfileSummary) {
   const path = await saveFile({
@@ -70,34 +73,6 @@ async function exportFile(p: ProfileSummary) {
   if (!path) return;
   const ok = await shell().run("Exporting…", () => rw.exportProfileFile(p.id, path));
   if (ok !== undefined) shell().toast("success", `Exported to ${path}`);
-}
-
-function ShareCodeDialog({ name, code, onClose }: { name: string; code: string; onClose: () => void }) {
-  return (
-    <Modal
-      title={`Share code for ${name}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn ghost" onClick={onClose}>
-            Close
-          </button>
-          <button
-            className="btn primary"
-            onClick={() => {
-              navigator.clipboard.writeText(code);
-              shell().toast("success", "Code copied.");
-            }}
-          >
-            <Copy size={14} /> Copy
-          </button>
-        </>
-      }
-    >
-      <div className="dim">Anyone with this app can import the code to get the same mod list and order.</div>
-      <textarea className="input mono selectable" readOnly rows={5} value={code} onFocus={(e) => e.target.select()} />
-    </Modal>
-  );
 }
 
 function NewOptions({ options, setOptions }: { options: Options; setOptions: (o: Options) => void }) {
@@ -134,9 +109,18 @@ function NewOptions({ options, setOptions }: { options: Options; setOptions: (o:
   );
 }
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
-  const s = useRimWorld();
-  const [kind, setKind] = useState<"code" | "file" | "collection">("code");
+async function importList(kind: "code" | "file" | "collection", value: string, name: string, isolated: boolean): Promise<boolean> {
+  const s = useRimWorld.getState();
+  const r = await shell().run("Importing…", () => rw.importProfile({ kind, value, name: name || undefined, isolated }));
+  if (!r) return false;
+  s.setProfiles(r.profiles);
+  const missing = r.profile.mods.filter((e) => !s.byId.has(e.id)).length;
+  shell().toast("success", `Imported ${r.profile.name}: ${r.profile.mods.length} mods${missing ? `, ${missing} not installed yet` : ""}.`);
+  if (await askToLeave()) await s.switchProfile(r.profile.id);
+  return true;
+}
+
+function ListImport({ kind, tabs, onClose }: { kind: "file" | "collection"; tabs: ReactNode; onClose: () => void }) {
   const [value, setValue] = useState("");
   const [name, setName] = useState("");
   const [own, setOwn] = useState(true);
@@ -149,23 +133,13 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
     });
     if (typeof path === "string") setValue(path);
   };
-
   const run = async () => {
-    try {
-      const r = await shell().run("Importing…", () => rw.importProfile({ kind, value, name: name || undefined, isolated: own }));
-      if (!r) return;
-      s.setProfiles(r.profiles);
-      const missing = r.profile.mods.filter((e) => !s.byId.has(e.id)).length;
-      shell().toast("success", `Imported ${r.profile.name}: ${r.profile.mods.length} mods${missing ? `, ${missing} not installed yet` : ""}.`);
-      onClose();
-      if (await askToLeave()) await s.switchProfile(r.profile.id);
-    } catch (e) {
-      shell().toast("error", errorText(e));
-    }
+    if (await importList(kind, value, name, own)) onClose();
   };
 
   return (
     <Modal
+      wide
       title="Import a profile"
       onClose={onClose}
       footer={
@@ -179,30 +153,8 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="tabs" style={{ alignSelf: "flex-start" }}>
-        {(
-          [
-            ["code", "Share code"],
-            ["file", "File or save"],
-            ["collection", "Workshop collection"],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            className={`tab${kind === k ? " active" : ""}`}
-            onClick={() => {
-              setKind(k);
-              setValue("");
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {kind === "code" && (
-        <textarea className="input mono" rows={4} placeholder="RWMM1-…" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-      )}
-      {kind === "file" && (
+      {tabs}
+      {kind === "file" ? (
         <div className="col">
           <div className="row">
             <input className="input grow" readOnly value={value} placeholder="No file chosen" />
@@ -214,8 +166,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
             An exported profile (.json), a ModsConfig.xml or RimSort/RimPy list (.xml), or a save game (.rws) to load its mods.
           </div>
         </div>
-      )}
-      {kind === "collection" && (
+      ) : (
         <input
           className="input"
           autoFocus

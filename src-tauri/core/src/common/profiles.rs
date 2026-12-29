@@ -179,6 +179,14 @@ fn check_name(data: &Path, name: &str, except: Option<&str>) -> Res<String> {
     Ok(name.to_string())
 }
 
+/// `name`, numbered if a profile has it already.
+pub fn free_name(data: &Path, name: &str) -> String {
+    let taken: Vec<String> = list::<AnyProfile>(data).into_iter().map(|p| p.header.name.to_lowercase()).collect();
+    let name = name.trim();
+    let numbered = (2..).map(|n| format!("{name} {n}"));
+    std::iter::once(name.to_string()).chain(numbered).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or_default()
+}
+
 pub fn slug(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");

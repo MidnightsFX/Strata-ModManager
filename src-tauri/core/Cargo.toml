@@ -15,6 +15,7 @@ ts-rs.workspace = true
 roxmltree = "0.20"
 semver = "1"
 rayon = "1"
+memchr = "2"
 ureq = { version = "2", features = ["json"] }
 dirs = "7"
 flate2 = "1"

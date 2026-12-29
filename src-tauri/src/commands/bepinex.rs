@@ -4,11 +4,13 @@ use strata_core::common::bepinex::commands as bepinex;
 use strata_core::common::bepinex::commands::{Imported, Init, LinkInfo, LocalFolder, LocalRequest, ProfileView, SourceLinkInfo, Synced};
 use strata_core::common::bepinex::game::{Env, LaunchOptions};
 use strata_core::common::bepinex::profile::Profile;
+use strata_core::common::bepinex::r2code::R2CodePlan;
 use strata_core::common::bepinex::scan::Scan;
 use strata_core::common::bepinex::settings::Settings;
 use strata_core::common::game::GameId;
 use strata_core::common::import::OtherProfile;
 use strata_core::common::mods::InstallResult;
+use strata_core::modpack::ShareRequest;
 use strata_core::sources::FoundListing;
 use strata_core::sources::search::{Page, Query};
 use strata_core::util::Res;
@@ -142,6 +144,16 @@ pub async fn bepinex_import_code(app: AppHandle, game: GameId, code: String, nam
 #[tauri::command]
 pub async fn bepinex_export_r2z(app: AppHandle, game: GameId, id: String, path: String) -> Res<usize> {
     on_core(app, move |app| bepinex::export_r2z(app, game, id, path)).await
+}
+
+#[tauri::command]
+pub async fn bepinex_r2_code_plan(app: AppHandle, game: GameId, request: ShareRequest) -> Res<R2CodePlan> {
+    on_core(app, move |app| bepinex::r2_code_plan(app, game, request)).await
+}
+
+#[tauri::command]
+pub async fn bepinex_make_r2_code(app: AppHandle, game: GameId, request: ShareRequest) -> Res<String> {
+    on_core(app, move |app| bepinex::make_r2_code(app, game, request)).await
 }
 
 #[tauri::command]

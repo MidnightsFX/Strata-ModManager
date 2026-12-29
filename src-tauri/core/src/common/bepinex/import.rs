@@ -2,6 +2,7 @@
 //! exports, and Thunderstore profile codes (an `.r2z` stored on Thunderstore or Hexium).
 
 use crate::common::import::OtherProfile;
+use crate::common::profiles;
 use crate::files::{is_disabled_name, rel, walk};
 use super::loader::ModLoader;
 use super::profile::{self, InstalledMod, Profile};
@@ -13,7 +14,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -95,18 +96,11 @@ fn copy_profile(l: &ModLoader, src: &Path, dst: &Path) -> Res<()> {
 /// A name for an imported profile that no profile has yet: its own, else with the manager's
 /// name added, else numbered.
 pub fn free_name(data: &Path, name: &str, manager: &str) -> String {
-    let taken: Vec<String> = profile::list(data).into_iter().map(|p| p.header.name.to_lowercase()).collect();
-    let mut candidate = name.trim().to_string();
-    if taken.contains(&candidate.to_lowercase()) {
-        candidate = format!("{} ({manager})", name.trim());
+    let name = name.trim();
+    match profiles::free_name(data, name) {
+        free if free == name => free,
+        _ => profiles::free_name(data, &format!("{name} ({manager})")),
     }
-    let base = candidate.clone();
-    let mut n = 2;
-    while taken.contains(&candidate.to_lowercase()) {
-        candidate = format!("{base} {n}");
-        n += 1;
-    }
-    candidate
 }
 
 /// The profile the app makes on its first start, still unused: worth replacing by imports.
@@ -126,7 +120,7 @@ impl R2Version {
         format!("{}.{}.{}", self.major, self.minor, self.patch)
     }
 
-    fn parse(v: &str) -> R2Version {
+    pub fn parse(v: &str) -> R2Version {
         let mut p = v.split('.').map(|x| x.parse().unwrap_or(0));
         R2Version { major: p.next().unwrap_or(0), minor: p.next().unwrap_or(0), patch: p.next().unwrap_or(0) }
     }
@@ -160,6 +154,9 @@ pub struct R2xMod {
     pub version: R2Version,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// The site to prefer, which only Gale names and reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// The source a package is taken from: the first index (in priority order) that has it.
@@ -295,29 +292,18 @@ pub fn write_configs(l: &ModLoader, dir: &Path, files: &[(String, Vec<u8>)]) -> 
     Ok(n)
 }
 
-/// An `.r2z` of a profile: its source packages (local and Nexus mods have no place in it) and
-/// its config files.
-pub fn write_r2z(l: &ModLoader, p: &Profile, dir: &Path, to: &Path) -> Res<usize> {
-    let mods: Vec<R2xMod> = p
-        .mods
-        .iter()
-        .filter(|m| m.source != "local" && m.source != "nexus")
-        .map(|m| R2xMod { name: m.full_name.clone(), version: R2Version::parse(&m.version), enabled: m.enabled })
-        .collect();
-    let r2x = R2x { profile_name: p.header.name.clone(), mods };
-    let file = fs::File::create(to).ctx(|| format!("Could not write {}", to.display()))?;
-    let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+/// Writes an `.r2z`: the mod list, and config files by their path in the profile. The same
+/// contents make the same bytes.
+pub fn write_r2z<W: Write + Seek>(out: W, r2x: &R2x, files: &[(String, Vec<u8>)]) -> Res<W> {
+    let mut zip = zip::ZipWriter::new(out);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).last_modified_time(zip::DateTime::default());
     zip.start_file("export.r2x", opts).map_err(|e| e.to_string())?;
-    zip.write_all(serde_yaml_ng::to_string(&r2x).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
-    let config = dir.join(l.config_dir);
-    for f in walk(&config) {
-        let rel = crate::files::rel(&config, &f);
-        zip.start_file(format!("{}{rel}", l.config_dir), opts).map_err(|e| e.to_string())?;
-        zip.write_all(&fs::read(&f).ctx(|| format!("Could not read {}", f.display()))?).map_err(|e| e.to_string())?;
+    zip.write_all(serde_yaml_ng::to_string(r2x).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
+    for (path, body) in files {
+        zip.start_file(path.as_str(), opts).map_err(|e| e.to_string())?;
+        zip.write_all(body).map_err(|e| e.to_string())?;
     }
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(r2x.mods.len())
+    zip.finish().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -377,15 +363,8 @@ mod tests {
         let all: u64 = walk(&src).iter().map(|f| fs::metadata(f).unwrap().len()).sum();
         assert_eq!(found[0].size, all - cache_size - "log".len() as u64, "the size counts what is copied");
 
-        let r2z = root.join("out.r2z");
-        assert_eq!(write_r2z(&BEPINEX, &p, &dir, &r2z).unwrap(), 3);
-        let back = read_r2z(&fs::read(&r2z).unwrap()).unwrap();
-        assert_eq!(back.r2x.profile_name, "From r2");
-        assert_eq!(back.r2x.mods[2].version, R2Version { major: 2, minor: 9, patch: 0 });
-        assert!(!back.r2x.mods[2].enabled);
-        assert_eq!(back.files.len(), 1);
         let into = root.join("into");
-        assert_eq!(write_configs(&BEPINEX, &into, &back.files).unwrap(), 1);
+        assert_eq!(write_configs(&BEPINEX, &into, &[("BepInEx/config/x.cfg".into(), vec![])]).unwrap(), 1);
         assert!(into.join("BepInEx/config/x.cfg").is_file());
         assert_eq!(write_configs(&BEPINEX, &into, &[("BepInEx/config/../../evil.txt".into(), vec![])]).unwrap(), 0);
         fs::remove_dir_all(&root).unwrap();

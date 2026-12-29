@@ -6,10 +6,11 @@ use super::{BEP, NEXUS_DOMAIN};
 use crate::common::bepinex::commands::{haves, install_into, loader_item, scan_profile};
 use crate::common::bepinex::loader::BEPINEX;
 use crate::common::bepinex::{game, import, profile, scan, BepState};
+use crate::files::{rel, walk};
 use crate::formats::ini::{self, Dialect};
 use crate::modpack::code::Shared;
 use crate::modpack::engine::{self, Cx};
-use crate::modpack::{changed_settings, same_value, sha256_hex, ConfigRef};
+use crate::modpack::{same_value, share, ShareRequest};
 use crate::sources::index;
 use crate::sources::resolve::{self, Request};
 use std::path::PathBuf;
@@ -31,49 +32,94 @@ fn detect_valheim() {
 #[test]
 #[ignore]
 fn share_codes_of_real_profiles() {
-    let st = BepState::new(&BEP, &test_root());
-    let profiles = profile::list(&st.data_dir);
-    assert!(!profiles.is_empty(), "no profiles in {}", st.data_dir.display());
-    for p in profiles {
-        let mut snap = engine::snapshot(&super::game(), &Cx { app: None, st: &st }, &p.header.id, &[], &[], &[]).unwrap();
-        let (mut settings, mut kept) = (0, 0);
-        let mut config = Vec::new();
-        for f in std::mem::take(&mut snap.definition.config).iter().filter(|f| f.path.ends_with(".cfg")) {
-            let text = String::from_utf8(snap.blobs[&f.sha256].clone()).unwrap();
-            let changed = changed_settings(&text).unwrap_or_default();
-            let (all, some) = (ini::entries(Dialect::Cfg, &text), ini::entries(Dialect::Cfg, &changed));
-            for (k, e) in &all {
-                let value = some.get(k).map(|x| x.value.as_str()).or(e.default.as_deref());
-                assert!(value.is_some_and(|v| same_value(v, &e.value)), "{}: {k:?} would come out as {value:?}, not {:?}", f.path, e.value);
-            }
-            (settings, kept) = (settings + all.len(), kept + some.len());
-            if !changed.is_empty() {
-                let sha256 = sha256_hex(changed.as_bytes());
-                config.push(ConfigRef { path: f.path.clone(), sha256: sha256.clone(), size: changed.len() as u64 });
-                snap.blobs.insert(sha256, changed.into_bytes());
-            }
-        }
-        let mods = Shared { name: p.header.name.clone(), definition: snap.definition.clone(), blobs: Default::default() };
-        snap.definition.config = config;
-        snap.blobs.retain(|sha, _| snap.definition.config.iter().any(|f| f.sha256 == *sha));
-        let full = Shared { name: p.header.name.clone(), definition: snap.definition, blobs: snap.blobs };
+    let (g, st) = (super::game(), BepState::new(&BEP, &test_root()));
+    let cx = Cx { app: None, st: &st };
+    for p in profile::list(&st.data_dir) {
+        let id = &p.header.id;
         let t = Instant::now();
+        let options = share::options(&g, &cx, id).unwrap();
+        let looked = t.elapsed();
+        let full = share::share(&g, &cx, &options.defaults(id)).unwrap();
+        let mods = share::share(&g, &cx, &ShareRequest { id: id.clone(), ..Default::default() }).unwrap();
         let code = full.to_code().unwrap();
         let back = Shared::from_code(&code).unwrap();
-        let took = t.elapsed();
-        engine::check_for(&super::game(), &back.definition).unwrap();
+        engine::check_for(&g, &back.definition).unwrap();
         assert_eq!((&back.definition.config, &back.blobs, &back.definition.sources), (&full.definition.config, &full.blobs, &full.definition.sources));
         let named = |s: &Shared| s.definition.mods.iter().map(|m| (m.key(), m.version.clone(), m.enabled, m.file.clone())).collect::<Vec<_>>();
         assert_eq!(named(&back), named(&full));
+
+        let dir = profile::path(&st.data_dir, id).unwrap();
+        let held = |path: &str| back.definition.config.iter().find(|f| f.path == path).map(|f| String::from_utf8_lossy(&back.blobs[&f.sha256]).into_owned()).unwrap_or_default();
+        let out = |path: &str| options.files.iter().any(|f| f.path == path && !f.on);
+        let (mut settings, mut kept) = (0, 0);
+        for f in walk(&dir.join(BEPINEX.config_dir)) {
+            let path = rel(&dir, &f);
+            if !path.ends_with(".cfg") || out(&path) {
+                continue;
+            }
+            let (all, some) = (ini::entries(Dialect::Cfg, &std::fs::read_to_string(&f).unwrap()), ini::entries(Dialect::Cfg, &held(&path)));
+            for ((section, key), e) in &all {
+                let value = some.get(&(section.clone(), key.clone())).map(|x| x.value.as_str()).or(e.default.as_deref());
+                let secret = options.secrets.iter().any(|s| (&s.path, &s.section, &s.key) == (&path, section, key));
+                assert!(secret || value.is_some_and(|v| same_value(v, &e.value)), "{path}: {key} would come out as {value:?}, not {:?}", e.value);
+            }
+            (settings, kept) = (settings + all.len(), kept + some.len());
+        }
+        let leftovers: Vec<&str> = options.files.iter().filter(|f| f.leftover).map(|f| f.path.as_str()).collect();
         println!(
-            "{}: {} mods in {} characters; with {kept} of {settings} settings {} characters, a file of {} bytes; written and read in {took:.1?}",
+            "{}: {} mods in {} characters; with {kept} of {settings} settings {}; looked through in {looked:.1?}\n  of mods that are gone: {leftovers:?}\n  left out as secret: {:?}",
             p.header.name,
             full.definition.mods.len(),
             mods.to_code().unwrap().len(),
             code.len(),
-            full.to_file().unwrap().len()
+            options.secrets.iter().map(|s| (&s.path, &s.key)).collect::<Vec<_>>()
         );
     }
+}
+
+/// Imports the code of the profile with the id `STRATA_TEST_PROFILE` in `STRATA_TEST_DIR` into the new data
+/// folder `friend` there, downloading its mods, and compares the two.
+#[test]
+#[ignore]
+fn import_the_code_of_a_real_profile() {
+    let (g, root) = (super::game(), test_root());
+    let st = BepState::new(&BEP, &root);
+    let cx = Cx { app: None, st: &st };
+    let Some(id) = std::env::var("STRATA_TEST_PROFILE").ok().filter(|id| profile::load(&st.data_dir, id).is_ok()) else {
+        println!("STRATA_TEST_PROFILE names no profile in {}", st.data_dir.display());
+        return;
+    };
+    let options = share::options(&g, &cx, &id).unwrap();
+    let code = share::share(&g, &cx, &options.defaults(&id)).unwrap().to_code().unwrap();
+    let theirs = profile::load(&st.data_dir, &id).unwrap();
+
+    let friend = BepState::new(&BEP, &root.join("friend"));
+    friend.save_settings(crate::common::bepinex::settings::Settings { sources: st.settings().sources.clone(), ..Default::default() }).unwrap();
+    let cx = Cx { app: None, st: &friend };
+    let shared = Shared::from_code(&code).unwrap();
+    let seen = share::preview(&g, &cx, &shared).unwrap();
+    assert!(seen.missing_sources.is_empty(), "{:?}", seen.missing_sources);
+    let t = Instant::now();
+    let (new, out) = share::import(&g, &cx, &shared, &seen.name, &|_, _, _, _| {}).unwrap();
+    println!("imported {} mods in {:.1?}; problems {:?}; to download by hand {:?}", seen.mods.len(), t.elapsed(), out.problems, out.pending.iter().map(|p| &p.name).collect::<Vec<_>>());
+    let mine = profile::load(&friend.data_dir, &new).unwrap();
+    for m in &theirs.mods {
+        let got = mine.mods.iter().find(|x| x.pack_key() == m.pack_key());
+        if got.map(|x| (&x.version, x.enabled)) != Some((&m.version, m.enabled)) {
+            println!("  {} {} (on: {}) came over as {:?}", m.full_name, m.version, m.enabled, got.map(|x| (&x.version, x.enabled)));
+            assert!(out.failed.contains(&m.pack_key()) || options.mods.iter().any(|o| o.key == m.pack_key() && o.unshareable.is_some()) || !out.problems.is_empty());
+        }
+    }
+    for m in mine.mods.iter().filter(|m| !theirs.mods.iter().any(|x| x.pack_key() == m.pack_key())) {
+        println!("  {} {} came along as a dependency", m.full_name, m.version);
+    }
+    let (from, to) = (profile::path(&st.data_dir, &id).unwrap(), profile::path(&friend.data_dir, &new).unwrap());
+    for f in &shared.definition.config {
+        let read = |dir: &std::path::Path| ini::entries(Dialect::Cfg, &std::fs::read_to_string(dir.join(&f.path)).unwrap());
+        let (before, after) = (read(&from), read(&to));
+        assert!(!after.is_empty() && after.iter().all(|(k, e)| before[k].value == e.value), "{}", f.path);
+    }
+    println!("{} settings files written; profile folder: {}", shared.definition.config.len(), to.display());
 }
 
 #[test]

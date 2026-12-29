@@ -14,6 +14,7 @@ pub mod logs;
 mod modpack;
 pub mod process;
 pub mod profile;
+pub mod r2code;
 pub mod scan;
 pub mod settings;
 

@@ -2,6 +2,7 @@
 //! merge, applying the changes a subscriber takes, and publishing an author's profile. A game
 //! supplies its mods and how to download and install them ([`PackGame`]).
 
+use super::code::Shared;
 use super::*;
 use crate::common::mods::ProgressFn;
 use crate::common::profiles::{self, AnyProfile};
@@ -215,6 +216,11 @@ pub trait PackGame: Send + Sync + 'static {
         false
     }
     fn adjust_plan(&self, _cx: &Cx<Self::State>, _plan: &mut Plan) {}
+    /// Which of the settings files, given as (path, text), are of mods the profile does not
+    /// have, as far as the files say whose they are.
+    fn leftovers(&self, _cx: &Cx<Self::State>, _profile: &str, _files: &[(String, String)]) -> Res<HashSet<String>> {
+        Ok(HashSet::new())
+    }
     fn snapshot_mods(&self, cx: &Cx<Self::State>, profile: &str) -> Res<SnapshotMods>;
     fn share_mods(&self, cx: &Cx<Self::State>, profile: &str) -> Res<Vec<ShareMod>>;
     /// Downloads what the job's installs need, without the profile lock. A mod that cannot be
@@ -274,7 +280,7 @@ fn secret_keys<G: PackGame>(g: &G, path: &str, texts: &[&str]) -> Vec<(String, S
     out
 }
 
-fn link_of<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<Option<PackLink>> {
+pub(super) fn link_of<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str) -> Res<Option<PackLink>> {
     Ok(profiles::load::<AnyProfile>(g.data_dir(cx.st), profile)?.header.modpack)
 }
 
@@ -293,6 +299,7 @@ pub fn latest<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: &Origin) -> Res<Str
             0 => Err(format!("{} has nothing published yet.", r.name)),
             n => Ok(n.to_string()),
         },
+        Origin::Code { .. } => Ok(share::REVISION.into()),
     }
 }
 
@@ -307,6 +314,7 @@ pub(crate) fn revision_path(data: &Path, r: &PackRef, revision: &str) -> PathBuf
 pub fn applied_definition(data: &Path, link: &PackLink) -> Option<Definition> {
     match &link.origin {
         Origin::Modhost(r) if !link.author => crate::util::read_json(&revision_path(data, r, &link.applied)).ok(),
+        Origin::Code { id, .. } => crate::util::read_json(&share::code_path(data, id)).ok(),
         _ => None,
     }
 }
@@ -343,6 +351,7 @@ pub fn fetch_remote<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: &Origin, revi
             d
         }
         Origin::Modhost(r) => modhost_revision(g, cx, r, revision)?,
+        Origin::Code { id, name } => crate::util::read_json(&share::code_path(g.data_dir(cx.st), id)).map_err(|e| format!("Strata's copy of the profile code for {name} could not be read: {e}"))?,
     };
     check_for(g, &definition)?;
     Ok(Remote { revision: revision.to_string(), definition })
@@ -482,8 +491,10 @@ fn write_files<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, plan: &Plan
 fn remove_unused_blobs<G: PackGame>(g: &G, cx: &Cx<G::State>, current: &Definition) {
     let data = g.data_dir(cx.st);
     let mut used: HashSet<String> = current.config.iter().map(|f| f.sha256.clone()).collect();
-    for p in profiles::list::<AnyProfile>(data) {
-        used.extend(p.header.modpack.into_iter().flat_map(|l| l.base.config).map(|f| f.sha256));
+    for link in profiles::list::<AnyProfile>(data).into_iter().filter_map(|p| p.header.modpack) {
+        // A file that could not be written is not in the base, and a code has no server to get it from again.
+        let applied = applied_definition(data, &link).map(|d| d.config).unwrap_or_default();
+        used.extend(link.base.config.into_iter().chain(applied).map(|f| f.sha256));
     }
     let Ok(files) = fs::read_dir(blob_path(data, "")) else { return };
     for f in files.flatten() {
@@ -495,7 +506,7 @@ fn remove_unused_blobs<G: PackGame>(g: &G, cx: &Cx<G::State>, current: &Definiti
 }
 
 /// The custom sources a definition's mods come from that are not among the game's sources.
-fn missing_sources<G: PackGame>(g: &G, cx: &Cx<G::State>, d: &Definition) -> Vec<PackSource> {
+pub(super) fn missing_sources<G: PackGame>(g: &G, cx: &Cx<G::State>, d: &Definition) -> Vec<PackSource> {
     let mine = g.sources(cx, true);
     d.sources.iter().filter(|s| d.mods.iter().any(|m| m.source == s.id) && local_source(d, &s.id, &mine).is_none()).cloned().collect()
 }
@@ -541,10 +552,15 @@ pub fn subscribe<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: Origin, name: &s
     }
     let revision = latest(g, cx, &origin)?;
     let remote = fetch_remote(g, cx, &origin, &revision)?;
+    follow(g, cx, origin, true, &remote, name, progress)
+}
+
+/// A new profile tied to `origin`, with `remote` applied.
+pub(super) fn follow<G: PackGame>(g: &G, cx: &Cx<G::State>, origin: Origin, auto: bool, remote: &Remote, name: &str, progress: ProgressFn) -> Res<(String, Outcome)> {
     let id = g.create_profile(cx, name, &remote.definition.environment)?;
     let base = Definition { community: g.community().into(), ..Default::default() };
-    store_link(g, cx, &id, PackLink { origin, author: false, applied: String::new(), base, auto: true, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] })?;
-    let out = apply(g, cx, &id, &remote, None, progress)?;
+    store_link(g, cx, &id, PackLink { origin, author: false, applied: String::new(), base, auto, mirror: false, exclude_mods: vec![], exclude_files: vec![], exclude_settings: vec![] })?;
+    let out = apply(g, cx, &id, remote, None, progress)?;
     Ok((id, out))
 }
 
@@ -571,7 +587,7 @@ pub fn servers<G: PackGame>(g: &G, cx: &Cx<G::State>) -> Vec<PackServer> {
     let mut list = g.source_servers(cx);
     let linked = profiles::list::<AnyProfile>(g.data_dir(cx.st)).into_iter().filter_map(|p| match p.header.modpack?.origin {
         Origin::Modhost(r) => Some(r.server),
-        Origin::Package { .. } => None,
+        Origin::Package { .. } | Origin::Code { .. } => None,
     });
     let same = |a: &str, b: &str| a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/'));
     for server in modhost::server_entries(&root_dir(g, cx)).into_iter().map(|e| e.server).chain(linked) {
@@ -587,7 +603,7 @@ pub fn servers<G: PackGame>(g: &G, cx: &Cx<G::State>) -> Vec<PackServer> {
 }
 
 /// The settings files a profile could share, by path in the modpack.
-fn config_files<G: PackGame>(g: &G, dir: &Path) -> Vec<(String, PathBuf)> {
+pub(super) fn config_files<G: PackGame>(g: &G, dir: &Path) -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = walk(&dir.join(g.config_root())).into_iter().map(|f| (rel(dir, &f), f)).filter(|(p, _)| is_config_path(g, p)).collect();
     out.sort();
     out
@@ -781,7 +797,7 @@ fn published<G: PackGame>(g: &G, cx: &Cx<G::State>, profile: &str, (d, snap): (D
 }
 
 pub fn publish<G: PackGame>(g: &G, cx: &Cx<G::State>, q: PublishRequest) -> Res<PushOutcome> {
-    if link_of(g, cx, &q.id)?.is_some() {
+    if link_of(g, cx, &q.id)?.is_some_and(|l| !matches!(l.origin, Origin::Code { .. })) {
         return Err("This profile already follows or publishes a modpack.".into());
     }
     let r = PackRef { server: q.server.trim().trim_end_matches('/').to_string(), community: g.community().into(), owner: q.owner.trim().to_string(), name: q.name.trim().to_string() };
@@ -866,6 +882,24 @@ impl<G: PackGame> ModpackOps for G {
     fn subscribe(&self, app: &Core, origin: Origin, name: &str) -> Res<PackApplied> {
         let cx = Cx { app: Some(app), st: self.state(app) };
         let (id, out) = subscribe(self, &cx, origin, name, &crate::common::mods::emitter(app))?;
+        Ok(applied(&id, out))
+    }
+
+    fn share_options(&self, app: &Core, profile: &str) -> Res<ShareOptions> {
+        share::options(self, &Cx { app: Some(app), st: self.state(app) }, profile)
+    }
+
+    fn share(&self, app: &Core, req: &ShareRequest) -> Res<Shared> {
+        share::share(self, &Cx { app: Some(app), st: self.state(app) }, req)
+    }
+
+    fn read_code(&self, app: &Core, code: &Shared) -> Res<CodePreview> {
+        share::preview(self, &Cx { app: Some(app), st: self.state(app) }, code)
+    }
+
+    fn import_code(&self, app: &Core, code: &Shared, name: &str) -> Res<PackApplied> {
+        let cx = Cx { app: Some(app), st: self.state(app) };
+        let (id, out) = share::import(self, &cx, code, name, &crate::common::mods::emitter(app))?;
         Ok(applied(&id, out))
     }
 

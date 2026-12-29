@@ -30,6 +30,7 @@ Hell2Modding leaves a `ReturnOfModdingFirstEnabledReason.txt` in the `Ship` fold
 runs. While it is there, a copy of Hell2Modding you install into the game folder yourself does not
 load mods when the game is started from Steam; delete the file to go back to that.
 
+*Share…* in a profile's menu makes a code for other Strata users, or for r2modman and Gale.
 A profile can follow or publish a [modpack](modpacks.md), and Thunderstore's modpack packages are
 followed from *Browse*.
 

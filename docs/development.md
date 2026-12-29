@@ -72,7 +72,9 @@ another build or `npm run dev` has them open. `-SkipInstall` keeps `node_modules
 `cargo test --workspace --release -- --ignored --nocapture` (in `src-tauri`) also runs tests against this
 machine: it scans the RimWorld install and sorts its current mod list (read only), finds Valheim,
 downloads the Thunderstore and Hexium listings, builds a Valheim test profile with BepInEx and a few
-mods, imports a Gale and an r2modman profile, searches Nexus Mods, stores a test secret in Windows'
+mods, imports a Gale and an r2modman profile, shares the Valheim and RimWorld
+profiles in `STRATA_TEST_DIR` as codes (put a copy of Strata's data folder there) and imports them
+again, searches Nexus Mods, stores a test secret in Windows'
 Credential Manager, sets up SteamCMD and installs a small Steam app with it, reads the Conan Exiles
 install and its `modlist.txt` (read only), asks Steam what its Workshop mods require and downloads
 one with SteamCMD, writes Fabric and Quilt version files, installs a Minecraft mod with what it
@@ -201,13 +203,15 @@ src/                     UI (React + TypeScript)
                          drop, the install plan, the dialog for downloads only the user can start,
                          and the log a problem was found in (LogDialog.tsx)
   modpacks/              following and publishing modpacks
+  sharing/               the dialogs that share a profile as a code or .strata file and import one,
+                         with the games' own ways to import as tabs
   deploy/                what games whose mods Strata puts into the game folder share: their
                          commands (api.ts), stores (store.ts), Mods page parts, settings fields,
                          profile texts, and the FOMOD installer dialog (fomod.tsx)
   bepinex/               what BepInEx games, and Hades II, with a folder per profile share: their
                          commands (api.ts), stores (store.ts), the Mods, Browse, Profiles and
-                         Settings parts, the launch, import, linked-folder and version dialogs, and the
-                         GameUi they are built from (index.tsx)
+                         Settings parts, the launch, import, r2modman/Gale code, linked-folder and
+                         version dialogs, and the GameUi they are built from (index.tsx)
   components/            dialogs, menus, the page toolbar (Toolbar.tsx: what does not fit moves into
                          its "…" menu) and the settings sections games share, and the Config page's
                          text editor (CodeEditor.tsx, CodeMirror) with its JSON and YAML checks
@@ -255,8 +259,8 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          about itself (`Def`) and its `Game` (mod.rs), what sets a mod loader apart
                          (`ModLoader`, loader.rs), profiles, install rules, scanning,
                          launching and Doorstop (game.rs), the loader copy (deploy.rs), local mods,
-                         imports, config files, the BepInEx log (logs.rs), and the `bepinex_*`
-                         commands (commands.rs)
+                         imports, making r2modman/Gale codes and .r2z files (r2code.rs), config
+                         files, the BepInEx log (logs.rs), and the `bepinex_*` commands (commands.rs)
   common/deploy/         games whose mods are archives kept once each in a mods folder and put into
                          the game folder: the engine and its `Hooks`, each game's own part
                          (mod.rs), installs from Nexus Mods and disk (install.rs), FOMOD installers
@@ -265,7 +269,7 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
   games/                 the list of games (mod.rs), one folder each
   games/rimworld/        About.xml parsing, mod scanning, ModsConfig.xml, saves, game paths, launch,
                          imports, the rule graph and sorting (sorter.rs), community and user rules
-                         (rules.rs), problem checks (issues.rs), profiles and share codes
+                         (rules.rs), problem checks (issues.rs), profiles and old share codes
                          (profiles.rs), the shared mods interface (mods.rs), and its commands
                          (commands.rs)
   games/valheim/         Valheim on `common/bepinex`: its `Def` (mod.rs), and the
@@ -293,8 +297,9 @@ src-tauri/core/src/      strata-core: the games, sources and profiles, without T
                          `common/deploy` each have one for all their games
   modpack/               the modpack definition, the two formats Mod Host stores (wire.rs) and the
                          share codes and .strata files that carry one without a server (code.rs), the
-                         3-way merge (merge.rs), what a new revision changes (publish.rs), and the
-                         engine that follows and publishes for any PackGame (engine.rs)
+                         3-way merge (merge.rs), what a new revision changes (publish.rs), the
+                         engine that follows and publishes for any PackGame (engine.rs), and
+                         sharing a profile as a code and importing one (share.rs)
   sources/               where mods come from, each a ModSource (mod.rs): package listings
                          (index.rs), search, dependencies, Thunderstore, Nexus Mods, CurseForge
                          (curseforge.rs), Modrinth (modrinth.rs), downloads only the user can
@@ -375,7 +380,8 @@ that has the capabilities they need, so a new game writes only what is its own.
      `common/server.rs`. Without `logs()`, a game simply has no problems from logs.
    - Modpacks: the game implements `PackGame` (`modpack/engine.rs`) in its `modpack.rs`, and the
      engine gives it `ModpackOps`. A `BepGame` has it already, and a game on `common/deploy` hands out
-     a `Pack`. Its Mod Host community needs to be among Mod Host's Strata games,
+     a `Pack`. Sharing profiles as codes comes with it; `leftovers` says which settings files
+     are of mods the profile no longer has, for a game that can tell. Its Mod Host community needs to be among Mod Host's Strata games,
      and in the communities of the shared `modpack-definitions.json`.
    - Mods kept in a mods folder and put into the game folder: the game implements `Hooks`
      (`common/deploy/mod.rs`) for where it is, how an archive's files lay out and where each goes,
@@ -417,7 +423,6 @@ that has the capabilities they need, so a new game writes only what is its own.
   into it.
 - Nexus Mods sign-in through its SSO needs the app registered with Nexus Mods; until then it uses
   your personal API key. Nexus collections are not supported.
-- Uploading a profile as a Thunderstore profile code (importing codes works).
 - More games; see *Adding a game*.
 - Problems from logs for RimWorld (`Player.log` in
   `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios`) and Conan Exiles
