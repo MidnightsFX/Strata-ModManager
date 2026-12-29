@@ -3,7 +3,7 @@ members = ["core", "cli"]
 
 # The release version, which package.json and tauri.conf.json repeat.
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 authors = ["Carl Creeden-Stutz"]
 license = "MIT"
 edition = "2021"
